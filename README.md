@@ -7,8 +7,8 @@ A UCI chess engine in Rust, built as a set of small, composable libraries.
 | Crate | Path | Role |
 | --- | --- | --- |
 | `voyager-core` | `crates/core` | Vocabulary types (`Color`, `Piece`, `Square`, …). No dependencies. |
-| `voyager-bitboard` | `crates/bitboard` | `Bitboard(u64)` set operations and board state. |
-| `voyager-fen` | `crates/fen` | FEN/EPD parsing and serialization. |
+| `voyager-bitboard` | `crates/bitboard` | `Bitboard(u64)` set operations, and the `Position` board state every other crate parses into and reasons about. |
+| `voyager-fen` | `crates/fen` | FEN/EPD parsing and serialization, into and out of `Position`. |
 | `voyager-uci` | `crates/uci` | UCI protocol codec — no I/O, no search. |
 | `voyager` | `crates/engine` | The `voyager` binary: stdin/stdout UCI loop and search. |
 

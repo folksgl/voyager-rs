@@ -17,6 +17,7 @@ voyager-fen = { path = "crates/fen", version = "0.1.0" }
 voyager-uci = { path = "crates/uci", version = "0.1.0" }
 
 thiserror = "2"
+criterion = "0.5"
 anyhow = "1"
 
 [workspace.lints.rust]
@@ -30,3 +31,7 @@ pedantic = { level = "warn", priority = -1 }
 lto = "thin"
 codegen-units = 1
 panic = "abort"
+
+[profile.bench]
+lto = "thin"
+codegen-units = 1
