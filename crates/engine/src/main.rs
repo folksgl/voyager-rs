@@ -1,0 +1,38 @@
+//! The Voyager chess engine binary.
+//!
+//! Owns stdin/stdout and the UCI event loop; parsing and rendering live in
+//! `voyager-uci`, board state in `voyager-bitboard`, and position setup in
+//! `voyager-fen`.
+
+use std::io::{BufRead, Write};
+
+use anyhow::Result;
+use voyager_uci::{Command, Response};
+
+const NAME: &str = concat!("Voyager ", env!("CARGO_PKG_VERSION"));
+const AUTHOR: &str = "Garrett Folks";
+
+fn main() -> Result<()> {
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout().lock();
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        match line.parse::<Command>() {
+            Ok(Command::Uci) => {
+                writeln!(stdout, "{}", Response::IdName(NAME.to_owned()))?;
+                writeln!(stdout, "{}", Response::IdAuthor(AUTHOR.to_owned()))?;
+                writeln!(stdout, "{}", Response::UciOk)?;
+            }
+            Ok(Command::IsReady) => writeln!(stdout, "{}", Response::ReadyOk)?,
+            Ok(Command::Quit) => break,
+            // Accepted but not yet acted on; the engine has no search yet.
+            Ok(Command::UciNewGame | Command::Debug(_) | Command::Stop) => {}
+            // The protocol requires unknown input be ignored, not fatal.
+            Err(error) => writeln!(stdout, "info string {error}")?,
+        }
+        stdout.flush()?;
+    }
+
+    Ok(())
+}

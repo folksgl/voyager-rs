@@ -1,0 +1,15 @@
+[package]
+name = "voyager-bitboard"
+description = "Bitboard representation and board state for the Voyager chess engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+voyager-core.workspace = true

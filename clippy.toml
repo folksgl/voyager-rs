@@ -1,0 +1,2 @@
+# Chess code is full of small numeric constants (squares, files, ranks).
+allow-unwrap-in-tests = true
