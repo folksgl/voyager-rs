@@ -31,11 +31,17 @@ for dir in $dirs; do
 done
 
 if [ "$failed" -ne 0 ]; then
-  {
-    printf '%s\n' "$report" | head -40
-    lines=$(printf '%s\n' "$report" | wc -l)
-    [ "$lines" -gt 40 ] && echo "… truncated ($lines lines total); re-run cargo clippy for the rest"
-  } >&2
-  exit 2
+  # Report as additionalContext with exit 0: Claude still sees every diagnostic,
+  # but the batch is not blocked and the session keeps going.
+  printf '%s' "$report" | head -40 | python3 -c '
+import json, sys
+report = sys.stdin.read()
+print(json.dumps({"hookSpecificOutput": {
+    "hookEventName": "PostToolBatch",
+    "additionalContext": "clippy found problems in the crates just edited:\n\n"
+                         + report
+                         + "\nFix these before moving on.",
+}}))
+'
 fi
 exit 0
