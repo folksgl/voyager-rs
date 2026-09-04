@@ -22,10 +22,21 @@ live in `.claude/rules/` and load when you open a file in that crate.
 ## Verify
 
 ```sh
-cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol check
 ```
 
-Hooks in `.claude/settings.json` run this automatically: package-scoped
-`cargo clippy` after each batch of edits, and the full sequence above as a `Stop` gate.
-Don't invoke them by hand — you'd pay for the same run twice.
+Hooks in `.claude/settings.json` run this automatically: package-scoped `cargo clippy`
+after each batch of edits, the full sequence above as a `Stop` gate, and a re-injection
+of the invariants above after a compaction. Don't invoke them by hand — you'd pay for
+the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`, so a manual
+`cargo` command uses a different target dir and will recompile from scratch.
+
+## Benchmarks
+
+```sh
+cargo bench -p voyager-fen           # criterion; `--` args go to the criterion harness
+```
+
+A new bench target needs `harness = false` in its `[[bench]]` section, or criterion's
+CLI args collide with libtest's.
