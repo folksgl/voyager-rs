@@ -17,7 +17,8 @@ target. See README.md for the module map.
   answer to everything else.
 
 Per-module rules — what each may and may not do, and which vendored spec governs it — live in
-`.claude/rules/` and load when you open a file in that module.
+`.claude/rules/` and load when you open a file in that module. The `paths:` glob is what loads
+them and fails **silently** when files move — after any rename, check every glob still matches.
 
 The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
 lists the rules code must obey, `CONSTANTS.md` the fixed numbers, and `BUILD_ORDER.md` what comes
@@ -37,6 +38,7 @@ Only `voyager-rs/` and `chessprogramming-org-reference-data/` are git repos. The
 - `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment.
 - Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.
+- Doc examples compile as an **external** consumer: write `voyager::notation::fen::parse`, never `crate::`. Ordinary code in the same file uses `crate::`/`super::`.
 
 ## Verify
 
@@ -49,7 +51,17 @@ Hooks in `.claude/settings.json` run this automatically: `cargo clippy -p voyage
 after each batch of edits, the full sequence above as a `Stop` gate, and a re-injection
 of the invariants above after a compaction. Don't invoke them by hand — you'd pay for
 the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`, so a manual
-`cargo` command uses a different target dir and will recompile from scratch.
+`cargo` command uses a different target dir and will recompile from scratch. That path is
+**relative** — always run `cargo` from the repo root, or it writes a stray `target/` into
+whatever directory you're in.
+
+```sh
+cargo doc --no-deps -p voyager   # rustdoc warnings; audit the public surface
+```
+
+Not run by the hooks, and it catches what they can't: broken or redundant intra-doc links,
+and anything that leaked into the public API (read `board/struct.Position.html` — it should
+list read accessors only).
 
 ## Benchmarks
 
