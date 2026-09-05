@@ -26,8 +26,10 @@ refs:
 
 ## Decision
 
-A single stack of D-11 main keys, shared by the game history and the search path, living alongside
-D-9's `StateInfo` stack in D-24's `ThreadData`. It is scanned backward by at most the halfmove clock.
+A single stack of D-11 main keys, shared by the game history and the search path, living in D-24's
+`ThreadData`. It is a **separate** structure from D-9's undo records, and necessarily so: those are
+linear per-ply `Undo` tokens held in recursion frames, and they stop at the search root, whereas
+repetition must see the positions played before the search began. It is scanned backward by at most the halfmove clock.
 A position repeated **once** above the root — twofold, not threefold — returns a draw score, and that
 return goes through D-30's single `draw_score(ply)` function rather than a hardcoded zero.
 

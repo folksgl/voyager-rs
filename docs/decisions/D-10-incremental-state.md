@@ -32,8 +32,9 @@ refs:
 ## Decision
 
 Incremental inside make/unmake: the **main, pawn, and material Zobrist keys** (D-11) and **per-kind
-material counts**. **Game phase is derived from those counts, not stored.** Check and pin masks are
-recomputed per node. The **piece-square-table accumulator is deferred** to a profile (D-44) rather
+material counts**. **Game phase is derived from those counts, not stored.** Check and pin masks are recomputed per node, into a node-local `CheckInfo` value passed to
+generation and to D-12's `is_legal`; they are **not** carried in the undo record, because
+recomputed state has no inverse to apply (D-9, amended). The **piece-square-table accumulator is deferred** to a profile (D-44) rather
 than shipped in v1. Every incremental field carries a `debug_assert!` recompute (see INVARIANTS).
 
 ## Departure

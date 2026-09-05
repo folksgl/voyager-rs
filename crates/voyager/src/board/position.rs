@@ -6,9 +6,9 @@ use super::{Bitboard, Color, Piece, PieceKind, Square};
 const KIND_BASE: usize = 2;
 
 /// The a1..h1 rank.
-const RANK_1: Bitboard = Bitboard(0x0000_0000_0000_00ff);
+const RANK_1: Bitboard = Bitboard::from_bits(0x0000_0000_0000_00ff);
 /// The a8..h8 rank.
-const RANK_8: Bitboard = Bitboard(0xff00_0000_0000_0000);
+const RANK_8: Bitboard = Bitboard::from_bits(0xff00_0000_0000_0000);
 
 /// Builds the king-attack table used by the kings-adjacent rule.
 const fn king_attack_table() -> [Bitboard; 64] {
@@ -34,7 +34,7 @@ const fn king_attack_table() -> [Bitboard; 64] {
             }
             df += 1;
         }
-        table[index] = Bitboard(attacks);
+        table[index] = Bitboard::from_bits(attacks);
         index += 1;
     }
     table
@@ -371,7 +371,7 @@ fn first_square(board: Bitboard) -> Option<Square> {
     if board.is_empty() {
         return None;
     }
-    u8::try_from(board.0.trailing_zeros())
+    u8::try_from(board.bits().trailing_zeros())
         .ok()
         .and_then(Square::new)
 }

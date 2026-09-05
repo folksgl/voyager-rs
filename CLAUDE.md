@@ -13,8 +13,9 @@ target. See README.md for the module map.
   mutation (`empty`, `put`, the setters, `check_legality`) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
 - A new **package** is warranted only by dependencies the engine must not link — that means
-  D-40's SQLite perft harness and D-29's tuner, and nothing else. A new **module** is the
-  answer to everything else.
+  D-40's SQLite perft harness and D-29's tuner, and nothing else. A developer tool that links
+  nothing forbidden is an **example** (`crates/voyager/examples/`, outside the `src/` I/O grep):
+  D-40's perft CLI and D-7's magic searcher. A new **module** is the answer to everything else.
 
 Per-module rules — what each may and may not do, and which vendored spec governs it — live in
 `.claude/rules/` and load when you open a file in that module. The `paths:` glob is what loads

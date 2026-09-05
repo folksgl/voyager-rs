@@ -3,14 +3,26 @@
 **There are no open decisions.** All 45 are settled and recorded in [INDEX.md](INDEX.md). What
 follows is build order, not a decision queue: each stage depends on the ones above it.
 
+This file says what the stages are and why they are ordered that way. **Where the work has actually
+got to lives in [BUILD_STATUS.md](BUILD_STATUS.md)**, which carries one row per item with its
+blockers and is queried with `python3 docs/decisions/status.py --ready`. Keeping the answer in one
+place is the point: prose describing current state drifts the moment work starts.
+
 ## Order
 
 1. **Perft, before a line of search.** D-40 is the gate: the standard suite with divide, a slow
-   non-bulk unhashed authoritative mode, D-10's `debug_assert!` recomputes enabled, and **both**
+   non-bulk unhashed ray-walk-backed authoritative mode, D-10's `debug_assert!` recomputes enabled, and **both**
    required differentials over `derived.db` — D-12's legal-move check, because pseudo-legal
    generation makes perft self-consistent rather than independent, and D-20's evasion set-equality
    check. CI runs depth 5 plus a sampled differential per push; depth 6+ and the full corpus run
    nightly.
+
+   **Amended:** this stage is a stage, not an item. Perft cannot begin until `Move`, attack
+   generation, make/unmake and a bulk generator exist, none of which did when this was written, so
+   the line above named a gate rather than any work that could be started. It decomposes into items
+   S1.1–S1.12 in [BUILD_STATUS.md](BUILD_STATUS.md). **D-20's evasion generator is part of it**
+   (S1.9), pulled forward from stage 4: this stage requires the evasion differential, and a gate
+   cannot run before the thing it gates exists.
 2. **The minimum protocol surface.** D-35's command set, D-38's FEN and EPD I/O, D-37's reader thread
    and stop flag, D-31's soft/hard time manager, and D-36's v1 option surface (`Hash`, `Threads`,
    `Move Overhead`, `Ponder`), which D-31 reads for `Move Overhead`. The engine must be *playable*
@@ -22,9 +34,10 @@ follows is build order, not a decision queue: each stage depends on the ones abo
    lands with the search in stage 4; what lands here is the harness, the pinned position list, and the
    timing protocol it will run. Stand this up before the search gets interesting — it is what makes
    every later change measurable rather than argued.
-4. **The search core** — D-16, D-17, D-18, D-19, D-23, D-20, D-21, D-14. Two obligations land before
-   the first node is searched: `Position::is_pseudo_legal(Move)` (D-19) and the evasion generator plus
-   its D-40 differential (D-20).
+4. **The search core** — D-16, D-17, D-18, D-19, D-23, D-21, D-14. One obligation lands before
+   the first node is searched: `movegen::is_pseudo_legal(&Position, Move)` (D-19). The second — the evasion
+   generator plus its D-40 differential (D-20) — **moved to stage 1**, where the differential that
+   requires it is a gate.
 5. **The evaluation core** — D-25 (v1 = HCE), D-26, D-27, D-28, D-30, then D-29. The first Texel pass
    additionally depends on D-20's quiescence search existing, which places it later than this stage
    suggests.
@@ -40,11 +53,13 @@ follows is build order, not a decision queue: each stage depends on the ones abo
 
 ## Code obligations carried forward
 
-Five primitives are required by settled decisions and exist nowhere yet:
+Six primitives are required by settled decisions and exist nowhere yet:
 
-- **`Position::is_pseudo_legal(Move)`** (D-19) — every TT move is validated before it is played,
-  because two positions sharing a 64-bit Zobrist key are indistinguishable to the table and D-12
-  leaves no generated list to check membership against.
+- **`movegen::is_pseudo_legal(&Position, Move)`** (D-19) — every TT move is validated before it is
+  played, because two positions sharing a 64-bit Zobrist key are indistinguishable to the table and
+  D-12 leaves no generated list to check membership against. A free function rather than a
+  `Position` method: `Move` is a `movegen` type, and a `board` method taking one would invert the
+  layering.
 - **The moving-piece lookup from the mailbox** (D-21) — ordering needs it because D-13's `Move(u16)`
   does not carry a piece.
 - **The `ThreadData` layout** (D-24) — heap-allocated, keeping D-18's 128 KB PV table off a search
@@ -53,6 +68,10 @@ Five primitives are required by settled decisions and exist nowhere yet:
   symmetry test as strong as it looks.
 - **The committed bench FEN list** (D-39) — selected once from `derived.db` by a recorded rule, then
   pinned as `const` so a corpus rebuild cannot move the engine's functional signature.
+- **`movegen::legal_destinations(&Position, Color)`** (D-40) — the entry point D-40's first
+  differential needs, returning the 64 from-square-indexed destination bitboards for one colour by
+  cloning, setting the side to move and clearing en passant. Nothing in the engine's own paths ever
+  generates for the side not to move.
 
 ## Sequencing facts the order does not show
 
@@ -94,28 +113,18 @@ plays and can be measured.
 
 ## Current implementation status
 
-Observed state of the workspace, not ratified design — except where a decision ratifies it: D-6's
-bitboards-plus-mailbox representation and eight-board layout, D-8's LERF numbering, D-35's UCI-only
-command surface, and D-38's FEN/EPD I/O. Everything else below is a fact about the code. There is no
-`Move` type, no movegen crate, no search, no transposition table, no move picker, no evaluation, no
-`Score` type, and no tuner.
+Moved to **[BUILD_STATUS.md](BUILD_STATUS.md)**, which is checked by CI rather than maintained by
+hand. Ask it directly:
 
-The module map is in [../../README.md](../../README.md); what exists today, beyond it:
+```sh
+python3 docs/decisions/status.py            # percent complete per stage
+python3 docs/decisions/status.py --ready    # what can be started right now
+python3 docs/decisions/status.py --blocked  # what cannot, and what is holding it
+```
 
-- `board` — `Color`, `Piece`, `PieceKind`, `Square`/`File`/`Rank` newtypes, LERF, `const` tables;
-  `Bitboard(u64)` set operations; `Position` with piece bitboards, per-color occupancy, 4-bit
-  `CastlingRights`, remaining FEN state; a `const` king-attack table. Construction and mutation are
-  `pub(crate)`; the public surface is the read accessors.
-- `notation::fen` — FEN and EPD parse/serialize via a hand-written DFA, with a criterion benchmark.
-  Rule S4 is not applied yet: it needs attack generation, and is marked `TODO(D-40)` on
-  `Options::stage_b` and on `LegalityRule::SideNotToMoveInCheck`.
-- `uci` — `Command` parsing and `Response` rendering. No I/O, no search. Missing: `position`, `go`,
-  `setoption`, `bestmove`, `info`, `option`.
-- the `voyager` binary target — stdin/stdout loop handling `uci`, `isready`, `ucinewgame`, `debug`,
-  `stop`, `quit`. **No search, no move generation.**
-
-The `movegen`, `eval` and `search` modules do not exist yet; the `pext` and `tune` features are
-declared in `crates/voyager/Cargo.toml` with nothing behind them.
+Four facts here were ratified design rather than observation, and stay: D-6's bitboards-plus-mailbox
+representation and eight-board layout, D-8's LERF numbering, D-35's UCI-only command surface, and
+D-38's FEN/EPD I/O. The module map is in [../../README.md](../../README.md).
 
 Workspace-wide lint and error conventions, the verify command, and the vendored protocol specs are in
 [../../CLAUDE.md](../../CLAUDE.md).

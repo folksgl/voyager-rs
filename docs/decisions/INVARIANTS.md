@@ -39,7 +39,11 @@ decision is). Changing a rule means amending its record, with a stated reason �
 ## Board and move generation
 
 7. No raw `<<8` (or any bare direction shift) appears outside the single module of named shift
-   helpers. (D-8)
+   helpers. `Bitboard`'s field is private — go through `bits()` / `from_bits()` — so a bare shift
+   has to be written on a `u64` that was deliberately unwrapped. CI greps for it, in the style of
+   INVARIANT 3. The grep covers the multi-square offsets (6, 7, 8, 9, 10, 15, 17) and **cannot**
+   cover the ±1 east/west shifts without unacceptable false positives, so those stay
+   review-enforced. (D-8)
 8. Every incrementally maintained field carries a `debug_assert!` that recomputes it from scratch,
    enabled in perft and test builds. `Position`'s bitboards and mailbox stay private to
    `board::position`, and construction and mutation (`empty`, `put`, the setters,
@@ -66,8 +70,9 @@ decision is). Changing a rule means amending its record, with a stated reason �
     to be stored as a genuine bound. (D-17, D-22)
 14. The triangular PV table lives in heap-allocated `ThreadData`, never on the search stack. (D-18,
     D-24)
-15. Every transposition-table move is validated by `Position::is_pseudo_legal(Move)` before it is
-    played, followed by the normal `is_legal` test. Two positions sharing a 64-bit Zobrist key are
+15. Every transposition-table move is validated by `movegen::is_pseudo_legal(&Position, Move)` — a
+    free function, because `Move` is a `movegen` type and a `board` method taking one would invert
+    the layering in INVARIANT 3 — before it is played, followed by the normal `is_legal` test. Two positions sharing a 64-bit Zobrist key are
     indistinguishable to the table, and under D-12 there is no generated list to check membership
     against. (D-19)
 16. Mate scores are adjusted by ply on **both** store and probe; the tablebase band is **exempt** from
@@ -118,7 +123,8 @@ decision is). Changing a rule means amending its record, with a stated reason �
 31. `tune` options must not appear in a release build's `uci` output — two builds advertising
     different option sets are two different engines to a harness. (D-36)
 32. Exactly one `bestmove` follows every `go`, and `quit` cannot deadlock against a running search.
-    (D-37)
+    **`go perft <depth>` is the one exception** — D-35's single sanctioned extension is not a search
+    and returns no `bestmove`. (D-35, D-37, D-40)
 33. Polling the stop flag every 1024 nodes may end a search *earlier*, but must never change *what is
     searched* at a fixed depth. (D-37, D-39)
 34. Castling emits `e1g1` / `e1c1`, never `e1h1`; the FEN castling field is the standard `KQkq` form;

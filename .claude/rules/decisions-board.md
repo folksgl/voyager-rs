@@ -6,7 +6,7 @@ paths:
 # Board representation decisions
 
 Settled in `docs/decisions/` — D-6 (bitboards + redundant mailbox, eight-board layout), D-8 (LERF
-square mapping), D-9 (make/unmake with a `StateInfo` stack), D-10 (what is incremental), D-11 (three
+square mapping), D-9 (make/unmake with a linear per-ply `Undo` token), D-10 (what is incremental), D-11 (three
 Zobrist keys). Read the record before changing any of them; they are the least reversible decisions
 in the project.
 
@@ -24,5 +24,12 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - `Position`'s bitboards and mailbox stay private to `board::position`; `empty`, `put`, the setters
   and `check_legality` stay `pub(crate)`. The public API is the read accessors — this is what D-5's
   single-crate layout buys, and re-exposing a mutator gives it back (D-5, D-6, D-10).
-- Required primitives that do not exist yet: `Position::is_pseudo_legal(Move)` (D-19) and
-  `Position::mirror()` (D-28, castling rights and en passant included).
+- `Bitboard`'s field is private — go through `bits()` / `from_bits()`. Every `u64` is a valid
+  bitboard, so this is not an invariant; it is what makes INVARIANT 7's ban on bare direction shifts
+  greppable, and CI greps for it (D-8).
+- The undo record is a linear per-ply `Undo` token, not a `StateInfo` frame: `make_move` returns it,
+  `unmake_move` consumes it, and it derives neither `Clone` nor `Copy`. Check and pin masks are
+  **not** in it — they are recomputed per node into a node-local `CheckInfo` (D-9 amended, D-10).
+- Required primitives that do not exist yet: `Position::mirror()` (D-28, castling rights and en
+  passant included). `is_pseudo_legal` is **not** one of them — under D-5's layering it is
+  `movegen::is_pseudo_legal(&Position, Move)`, a free function, because `Move` is a `movegen` type.

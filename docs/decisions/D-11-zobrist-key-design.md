@@ -44,6 +44,14 @@ time**: no checked-in literals, no build script.
   otherwise-identical positions different keys and silently loses every transposition between them.
 - Compile-time generation from a fixed seed gives the exact reproducibility D-39's `bench` needs,
   without ~800 opaque literals under review or a build script in the dependency chain.
+- The "a pseudo-legal en-passant capture actually exists" test is a **pawn-shift test over D-8's
+  named direction helpers** — enemy pawns on the squares flanking the double-pushed pawn — not a
+  call into D-7's attack generation. It is recorded here because the distinction sets a blocker:
+  the test needs the shift helpers and nothing else, so make/unmake does not wait on the attack
+  generator. Without it the build order reads as though make/unmake could proceed with no way to
+  satisfy the rule, and the path of least resistance is hashing the file unconditionally — which
+  this record calls a bug rather than a nicety. A test asserts it agrees with the pawn attacks once
+  those land.
 
 ## Rejected
 

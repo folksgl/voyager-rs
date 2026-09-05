@@ -26,9 +26,16 @@ refs:
 
 ## Decision
 
-Perft is the first thing written after the board, **before any search**. Ship a `perft` binary with
-divide, keep a slow non-bulk unhashed mode as the authoritative correctness run, and enable D-10's
-`debug_assert!` recomputes of every incremental field in these builds. A differential fuzzer compares
+Perft is the first thing written after the board, **before any search**. Expose it as
+**`go perft <depth>`** with divide — D-35's one sanctioned protocol extension, emitting no
+`bestmove` (INVARIANT 32) — plus a thin **`examples/perft.rs`** CLI over the same library function.
+`examples/` rather than a second package or a `src/` binary: INVARIANT 3's `std::io` grep is scoped
+to `src/`, so a dev binary there needs no exemption, and D-5 warrants a package only for
+dependencies the engine must not link, which perft has none of.
+
+Keep a slow non-bulk unhashed run as the authoritative correctness mode, and **run it on D-7's
+`RayWalk` backend** so no magic table participates in it. Enable D-10's `debug_assert!` recomputes
+of every incremental field in these builds. A differential fuzzer compares
 random legal playouts against D-7's permanently-kept classical ray-walk generator; python-chess
 through the corpus tooling is the second opinion.
 
@@ -36,15 +43,27 @@ through the corpus tooling is the second opinion.
 
 1. **Legality (D-12).** Pseudo-legal generation with a lazy filter means perft applies the *same*
    filter the search applies — a bug in that filter agrees with itself and perft passes.
-   `derived.db`'s `movegen` blob holds 64 precomputed **legal**-move bitboards per position for
-   **both** colours over 200,000 FENs, produced by Stockfish and never exposed to Voyager's filter; a
-   depth-1 differential against it is the independent legality check.
+      `derived.db`'s `movegen` blob holds, per FEN, **one 512-byte array of 64 legal-move bitboards
+   indexed by from-square**, merged across **both** colours — each occupied square's entry generated
+   with the turn set to that piece's own colour. It is produced by **python-chess**, an independent
+   implementation, and never exposed to Voyager's filter; a depth-1 differential against it is the
+   independent legality check. (Corrected on both counts: the previous wording invited reading it as
+   128 bitboards, and credited Stockfish, which produces `derived.db`'s `eval` table but not this
+   one.)
+
+   Voyager produces the non-mover's half through **`movegen::legal_destinations(&Position, Color)`**,
+   which clones the position, sets the side to move and **clears the en-passant square**. Three
+   things the corpus imposes on the match: the non-mover contributes **no** en-passant captures (in
+   the flipped copy the EP square sits on the wrong rank, so python-chess emits none); castling
+   appears as king-to-G1/C1, matching D-13; and the flipped clone can leave the *other* king
+   capturable, which is harmless under pseudo-legal generation but is a state the search never
+   produces — so any position-sanity `debug_assert!` must tolerate it.
 2. **Evasions (D-20).** For every in-check position, evasions filtered by `is_legal` must be
    **set-equal** — not count-equal — to full generation filtered by `is_legal`.
 
 **The gating is tiered.** Per push: the standard suite to depth 5, plus both differentials over a
 fixed sample. Nightly or on demand: depth 6 and beyond, the full 200,000-position differentials, and
-the slow non-bulk unhashed run.
+the slow non-bulk unhashed ray-walk-backed run.
 
 ## Why
 
@@ -68,6 +87,23 @@ the slow non-bulk unhashed run.
 - **Hashed perft as the authoritative mode** — same objection.
 - **Treating the `derived.db` differential as a cheap first check** — its original framing, upgraded
   to required once D-12 removed perft's independence.
+- **A magic-backed authoritative run** — faster, and it lets a magic-table bug be self-consistent
+  across every mode perft has.
+
+## Why this was reopened
+
+INDEX requires a stated reason to revisit a settled decision, "in practice an SPRT result (D-41) or a
+profile (D-44), not an argument." Neither applies to either change here, and both are deliberate
+bends of that rule, recorded so it is not quietly weakened — the allowance D-5 took for itself.
+
+- **The entry point** was described as a `perft` binary, which D-5 contradicts ("the in-engine
+  `perft` command … lives in `crates/voyager`"). One of the two had to give; the resolution keeps
+  D-5's package rule intact and adds the CLI where it costs nothing.
+- **The ray-walk-backed authoritative run** is new work this record did not previously require. It
+  became available rather than merely desirable when D-7 was clarified to make the *generator*
+  generic over its attack backend, and it closes a gap this record already worries about in a
+  neighbouring form: perft can be self-consistent and still wrong. It is a strengthening of the gate,
+  which is the direction this record errs in by design.
 
 ## Constrains
 

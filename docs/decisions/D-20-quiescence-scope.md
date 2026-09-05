@@ -41,6 +41,11 @@ and interpositions along the check ray — not the capture-only path and not the
 written it serves in-check nodes in the **main** search too, and D-14's picker gains an evasion stage
 set that replaces the normal stages when the side to move is in check.
 
+**Amended — scheduling only, the decision is unchanged.** The evasion generator lands in **stage 1**,
+not stage 4. Reason: D-40 makes the evasion set-equality differential a stage-1 gate, and the gate
+cannot run before the generator it checks exists. Tracked as S1.9 in
+[BUILD_STATUS.md](BUILD_STATUS.md); BUILD_ORDER's stages 1 and 4 are amended to match.
+
 ## Departure
 
 The evasion generator departs from the recommendation to reuse the full generator. It produces far

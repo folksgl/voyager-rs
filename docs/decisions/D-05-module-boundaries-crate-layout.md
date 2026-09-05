@@ -8,15 +8,16 @@ status: settled
 decided: 2026-09-04
 departs_from_recommendation: false
 ratifies_existing_code: false
-one_line: One `voyager` crate holds the engine as modules; separate packages only for tools
+one_line:
+  One `voyager` crate holds the engine as modules; separate packages only for tools
   with dependencies the engine must not link
 depends_on: []
 constrains:
-- D-29
-- D-40
+  - D-29
+  - D-40
 refs:
-- Hiding_the_Implementation.md
-- Design_Principles.md
+  - Hiding_the_Implementation.md
+  - Design_Principles.md
 ---
 
 ## Decision
@@ -39,13 +40,25 @@ crates/voyager-perft/    later (D-40) — rusqlite differentials against derived
 crates/voyager-tuner/    later (D-29) — Texel and SPSA, rayon/serde/clap
 ```
 
+**That tree is illustrative, not normative.** What it fixes is the layering and the package
+boundary; the filenames are a sketch of the shape, and the module a piece of work actually lands in
+is governed by the BUILD_STATUS item that creates it. A record that pins filenames goes stale on
+every refactor, and nothing this decision actually decides — one crate, one-way layering, packages
+only for dependencies the engine must not link — depends on the list.
+
 Modules are layered one way: `board` depends on nothing above it, `movegen` on `board`,
 `eval` on both, `search` on all three; `notation` and `uci` are leaf codecs. `crates/voyager`
 depends on no workspace package; tool packages depend on it and never on each other.
 
 Invariants (see INVARIANTS): the internal layering stays one-way and acyclic; the binary
-target is the only place that owns I/O; a new *package* is warranted only by dependencies
+target is the only place that owns I/O; a new _package_ is warranted only by dependencies
 the engine must not link.
+
+**A developer tool that links nothing the engine must not goes in `crates/voyager/examples/`** —
+not a package, and not a second `src/` binary. Two decisions have now landed there for the same
+pair of reasons: D-40's perft CLI and D-7's magic searcher. A package would be unearned under the
+rule above, and `examples/` sits outside the `src/` tree INVARIANT 3 greps, so a tool whose whole
+job is writing to stdout needs no exemption from the I/O rule.
 
 ## Why
 
@@ -65,7 +78,7 @@ Judged against the four things a Rust package boundary actually decides:
   split bought semver obligations on internals with no consumer.
 - **Multi-package management.** The real need is keeping the tuner's and perft harness's
   dependencies out of the engine's graph and its release build — which calls for separate
-  packages around the *tools*, not around the engine.
+  packages around the _tools_, not around the engine.
 
 Two costs the previous record did not weigh: the `pext` (D-2, D-7) and `tune` (D-29, D-36)
 features cut across board, movegen, search and the option surface, and forwarding a feature

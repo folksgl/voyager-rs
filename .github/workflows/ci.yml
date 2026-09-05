@@ -24,9 +24,23 @@ jobs:
         run: |
           if grep -rn 'std::io' crates/voyager/src --include='*.rs' \
                | grep -v '^crates/voyager/src/main.rs:'; then
-            echo "::error::std::io outside src/main.rs — see INVARIANT 3"
+                        echo "::error::std::io outside src/main.rs — see INVARIANT 3"
             exit 1
           fi
+      # INVARIANT 7 (D-8): direction shifts live only in board::shift, so the LERF mapping
+      # cannot leak as an unreviewable bare shift. Covers the multi-square offsets only —
+      # the +/-1 east/west shifts cannot be matched without unacceptable false positives,
+      # and stay review-enforced.
+      - name: no bare direction shifts outside board::shift
+        run: |
+          if grep -rnE '(<<|>>) ?(6|7|8|9|10|15|17)' crates/voyager/src --include='*.rs'                | grep -v '^crates/voyager/src/board/shift.rs:'; then
+            echo "::error::bare direction shift outside board::shift — see INVARIANT 7"
+            exit 1
+          fi
+      # The schedule is a checked artifact, not prose: BUILD_STATUS.md may not claim an
+      # item is done while its blockers are not. See docs/decisions/status.py.
+      - name: build status is consistent
+        run: python3 docs/decisions/status.py --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo build --workspace --release

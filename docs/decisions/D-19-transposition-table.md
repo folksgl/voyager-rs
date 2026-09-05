@@ -27,7 +27,7 @@ constrains:
 - D-2
 - D-39
 obligations:
-- Position::is_pseudo_legal(Move)
+- movegen::is_pseudo_legal(&Position, Move)
 refs:
 - Transposition_Table.md
 - Shared_Hash_Table.md
@@ -53,7 +53,9 @@ alignment — `#[repr(align(64))] struct Bucket([AtomicU64; 8])`, which a bare `
 guarantee — and the table is an `Arc<Vec<Bucket>>`. It is the only *search data* shared between
 threads (D-24); D-37's `AtomicBool` stop flag is control rather than data.
 
-A probe requires a validator that does not yet exist: **`Position::is_pseudo_legal(Move)`**, applied
+A probe requires a validator that does not yet exist: **`movegen::is_pseudo_legal(&Position, Move)`**
+— a free function in `movegen`, not a method on `Position`, because `Move` is a `movegen` type and a
+`board` method taking one would invert D-5's one-way layering — applied
 to every TT move before it is played, followed by the normal `is_legal` test (see INVARIANTS).
 
 ## Departure

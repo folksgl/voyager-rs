@@ -10,14 +10,31 @@ use std::ops::{
 use crate::board::Square;
 
 /// A set of squares, one bit per square.
+///
+/// The field is private, and not because it carries an invariant — every `u64` is a valid
+/// bitboard. It is private so that a bare direction shift has to be written on a `u64` that
+/// was deliberately unwrapped, which is what makes INVARIANT 7 greppable. Use [`Bitboard::bits`]
+/// and [`Bitboard::from_bits`] to cross the boundary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub struct Bitboard(pub u64);
+pub struct Bitboard(u64);
 
 impl Bitboard {
     /// The empty set.
     pub const EMPTY: Self = Self(0);
     /// Every square on the board.
     pub const FULL: Self = Self(u64::MAX);
+
+    /// The underlying bits, one per square.
+    #[must_use]
+    pub const fn bits(self) -> u64 {
+        self.0
+    }
+
+    /// A bitboard from raw bits, one per square.
+    #[must_use]
+    pub const fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
 
     /// A bitboard containing only `square`.
     #[must_use]

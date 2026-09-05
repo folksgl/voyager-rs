@@ -19,4 +19,10 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   before shipping (D-2, D-7).
 - No allocation anywhere in the search path (D-15).
 - Perft comes before any search, and under D-12 it is self-consistent rather than independent — the
-  `derived.db` legality differential is what makes it an oracle again (D-40).
+  `derived.db` legality differential is what makes it an oracle again (D-40). The blob is 64
+  from-square-indexed bitboards merged over both colours, from python-chess; the non-mover's half
+  comes from `movegen::legal_destinations(&Position, Color)` (D-40, D-43).
+- The generator is generic over D-7's attack backend (`RayWalk` / `Magic`, statically dispatched);
+  `Gen = Magic` ships and the ray-walk backs D-40's authoritative perft run (D-7, D-40).
+- Required primitives that do not exist yet: `movegen::is_pseudo_legal(&Position, Move)` (D-19),
+  which lives in `legality.rs` beside `is_legal`, and `movegen::legal_destinations` (D-40).

@@ -68,7 +68,7 @@ material counts — never stored.
 | depth 6+, full 200,000-position differentials, slow non-bulk unhashed run | Nightly / on-demand perft gate | D-40 |
 | ~30 Elo | Accumulated SPRT gain that triggers a release | D-45 |
 | Stockfish 16.1, depth 14, `Threads=1` | `derived.db` provenance, `ucinewgame` before every position, reproducible 400/400 | D-43 |
-| 200,000 FENs × 64 legal-move bitboards × both colours | `derived.db`'s `movegen` blob — the independent legality oracle | D-43, D-40 |
+| 200,000 FENs × one 512-byte blob = 64 bitboards, from-square indexed, both colours merged | `derived.db`'s `movegen` blob — the independent legality oracle, produced by python-chess (not Stockfish) | D-43, D-40 |
 | 47 | Terminal positions in the corpus (the only rows where `result` is non-null) | D-43 |
 | ~55 min on 10 workers | Cost of a full `derived.db` rebuild | D-43 |
 

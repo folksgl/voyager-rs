@@ -38,8 +38,14 @@ computed once per node (D-10). En passant is special-cased.
 A deliberate departure from the recommendation of fully legal generation. **The cost it accepts:**
 perft stops being an independent oracle — perft must apply the same `is_legal` filter the search
 applies, so a filter bug agrees with itself and perft still passes. The mitigation is not optional:
-`derived.db` holds 64 precomputed **legal**-move bitboards per position for *both* colours over
-200,000 real FENs (D-43), produced by Stockfish and never exposed to Voyager's filter. D-40 requires
+`derived.db`'s `movegen` blob holds, for each of 200,000 real FENs (D-43), **one 512-byte array of
+64 legal-move bitboards indexed by from-square**, merged across *both* colours — each occupied
+square's entry generated with the turn set to that piece's own colour, which collides with nothing
+because a from-square holds at most one piece. It is produced by **python-chess**, an independent
+implementation, and never exposed to Voyager's filter. (Corrected: this previously read "64
+bitboards … for both colours", which invites reading it as 128 bitboards, and credited Stockfish,
+which produces the `eval` table but not this one — `build_derived.py`'s `static_rows` is
+"everything derivable without the engine".) D-40 requires
 that differential rather than suggesting it. D-7's ray-walk oracle does not substitute — it
 validates attack generation, not legality.
 

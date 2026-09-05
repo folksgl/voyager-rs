@@ -16,7 +16,7 @@ than being forced public by a crate boundary. See
 | `movegen` | `src/movegen/` | *Not written yet.* `Move`, attack generation, the picker. |
 | `eval` | `src/eval/` | *Not written yet.* `Score`, phase, the hand-crafted evaluation. |
 | `search` | `src/search/` | *Not written yet.* Alpha-beta, transposition table, ordering, time. |
-| `notation` | `src/notation/` | FEN/EPD parsing and serialization; UCI long algebraic moves. |
+| `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s. |
 | `uci` | `src/uci/` | UCI protocol codec — no I/O, no search. |
 | — | `src/main.rs` | The `voyager` binary: the stdin/stdout UCI loop. **The only I/O in the workspace.** |
 

@@ -50,9 +50,15 @@ that is never linked into or distributed with Voyager (D-4).
 - **The corpus is load-bearing for the functional signature, not only for tuning and testing** — D-39
   draws the bench positions from it, which is precisely why D-39 commits the selected FENs as a
   `const` list instead of a query.
-- Two traps to encode in the harness: SQLite returns bitboards as *signed* 64-bit, so round-trip
-  anything with h8 set; and `result` is non-null only for the 47 terminal positions, where a mate
-  score of 0 carries no sign.
+- Four traps to encode in the harness. SQLite returns bitboards as *signed* 64-bit, so round-trip
+  anything with h8 set. `result` is non-null only for the 47 terminal positions, where a mate score
+  of 0 carries no sign. The `movegen` blob is **512 bytes — 64 bitboards indexed by from-square,
+  merged over both colours**, not 128 bitboards; each occupied square's entry was generated with the
+  turn set to that piece's own colour. And that blob comes from **python-chess, not Stockfish** —
+  `build_derived.py`'s `static_rows` is "everything derivable without the engine", so the legality
+  oracle is an independent implementation rather than the engine that produced the `eval` labels.
+  Two consequences for matching it: the non-mover contributes no en-passant captures, and castling
+  appears as king-to-G1/C1.
 
 ## Rejected
 

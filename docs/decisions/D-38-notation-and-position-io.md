@@ -29,6 +29,16 @@ a hand-written DFA. Per D-3 the castling field is the standard `KQkq` form — n
 Shredder-FEN — and castling moves emit `e1g1` / `e1c1`, never the `e1h1` king-takes-rook form. SAN is
 a debug convenience and never appears on the protocol path (see INVARIANTS).
 
+**Incoming move tokens are resolved by generation.** Each token on `position … moves` is matched
+against the position's generated moves on from-square, to-square and promotion piece; a token that
+matches nothing is rejected and reported as `info string`, never reconstructed from board rules and
+played anyway.
+
+**Where the two halves live.** `Move` and its *pure spelling* codec — `Display` and `FromStr` over
+D-13's 16 bits, which are unambiguous on their own — are `movegen::moves`. *Position-aware*
+resolution is `uci::command`, beside its only caller. `notation` handles FEN and EPD only, which is
+what keeps it a leaf codec over `board` (INVARIANT 3) rather than a consumer of `movegen`.
+
 ## Why
 
 - FEN is mandatory, EPD is what test suites are distributed in, and coordinate notation is what UCI
@@ -38,6 +48,12 @@ a debug convenience and never appears on the protocol path (see INVARIANTS).
   in exactly the code that reports what the engine did.
 - The castling emission rule is worth stating explicitly because both forms appear in the wild and
   GUIs disagree about which they accept.
+- Resolving incoming tokens by generation rather than from board rules means the castling and
+  en-passant flags come out of the generator, so there is no second implementation of those rules to
+  keep in sync with it. A divergence between two such implementations is exactly the class D-12
+  already makes hard to catch, and it would corrupt the position silently — the harness at D-41
+  would then measure a corrupt game with nothing reported. The cost is nil: this runs once per GUI
+  message, not per node.
 
 ## Rejected
 
