@@ -1,47 +1,28 @@
 #!/usr/bin/env bash
-# PostToolBatch: package-scoped clippy over crates touched in the working tree.
+# PostToolBatch: clippy over the engine when its sources changed.
 # Short-format diagnostics keep the feedback to one line per problem.
 cat >/dev/null
 
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 
-dirs=$(git status --porcelain -uall -- crates/ 2>/dev/null |
-  cut -c4- |
-  sed 's/.* -> //' |
-  grep '\.rs$' |
-  cut -d/ -f1,2 |
-  sort -u)
-[ -z "$dirs" ] && exit 0
+# D-5: the engine is one package. Tool packages, when they exist, are checked by the
+# Stop hook's --workspace run rather than here.
+git status --porcelain -uall -- crates/voyager 2>/dev/null | grep -q '\.rs$' || exit 0
 
-failed=0
-report=""
-for dir in $dirs; do
-  manifest="$dir/Cargo.toml"
-  [ -f "$manifest" ] || continue
-  pkg=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$manifest" | head -1)
-  [ -z "$pkg" ] && continue
+out=$(CARGO_TARGET_DIR=target/claude cargo clippy -q -p voyager --all-targets \
+  --message-format short -- -D warnings 2>&1)
+[ $? -eq 0 ] && exit 0
 
-  out=$(CARGO_TARGET_DIR=target/claude cargo clippy -q -p "$pkg" --all-targets \
-    --message-format short -- -D warnings 2>&1)
-  rc=$?
-  if [ "$rc" -ne 0 ]; then
-    failed=1
-    report="$report$out"$'\n'
-  fi
-done
-
-if [ "$failed" -ne 0 ]; then
-  # Report as additionalContext with exit 0: Claude still sees every diagnostic,
-  # but the batch is not blocked and the session keeps going.
-  printf '%s' "$report" | head -40 | python3 -c '
+# Report as additionalContext with exit 0: Claude still sees every diagnostic,
+# but the batch is not blocked and the session keeps going.
+printf '%s' "$out" | head -40 | python3 -c '
 import json, sys
 report = sys.stdin.read()
 print(json.dumps({"hookSpecificOutput": {
     "hookEventName": "PostToolBatch",
-    "additionalContext": "clippy found problems in the crates just edited:\n\n"
+    "additionalContext": "clippy found problems in the engine:\n\n"
                          + report
                          + "\nFix these before moving on.",
 }}))
 '
-fi
 exit 0

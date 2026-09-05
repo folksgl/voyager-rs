@@ -1,28 +1,44 @@
 # Voyager
 
-A UCI chess engine in Rust, built as a set of small, composable libraries.
+A UCI chess engine in Rust.
 
-## Crate map
+## Layout
 
-| Crate | Path | Role |
+The engine is **one crate**. Board state, move generation, evaluation and search are a
+single optimization domain: they inline into each other without relying on link-time
+optimization, and `Position`'s representation invariants stay private to `board` rather
+than being forced public by a crate boundary. See
+[D-5](docs/decisions/D-05-module-boundaries-crate-layout.md).
+
+| Module | Path | Role |
 | --- | --- | --- |
-| `voyager-core` | `crates/core` | Vocabulary types (`Color`, `Piece`, `Square`, …). No dependencies. |
-| `voyager-bitboard` | `crates/bitboard` | `Bitboard(u64)` set operations, and the `Position` board state every other crate parses into and reasons about. |
-| `voyager-fen` | `crates/fen` | FEN/EPD parsing and serialization, into and out of `Position`. |
-| `voyager-uci` | `crates/uci` | UCI protocol codec — no I/O, no search. |
-| `voyager` | `crates/engine` | The `voyager` binary: stdin/stdout UCI loop and search. |
+| `board` | `src/board/` | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
+| `movegen` | `src/movegen/` | *Not written yet.* `Move`, attack generation, the picker. |
+| `eval` | `src/eval/` | *Not written yet.* `Score`, phase, the hand-crafted evaluation. |
+| `search` | `src/search/` | *Not written yet.* Alpha-beta, transposition table, ordering, time. |
+| `notation` | `src/notation/` | FEN/EPD parsing and serialization; UCI long algebraic moves. |
+| `uci` | `src/uci/` | UCI protocol codec — no I/O, no search. |
+| — | `src/main.rs` | The `voyager` binary: the stdin/stdout UCI loop. **The only I/O in the workspace.** |
 
-Dependencies flow one way and nothing depends on the binary:
+Modules layer one way, and the binary target sits on top of all of them:
 
 ```
-core <- bitboard <- fen
-  ^
-  \--- uci
-engine -> { core, bitboard, fen, uci }
+board <- movegen <- eval <- search
+notation, uci      (leaf codecs over board)
+main.rs -> everything
 ```
 
-Keeping `voyager-core` dependency-free is what makes that graph acyclic; new
-crates should depend on `core` rather than on each other where possible.
+Separate **packages** exist only for tools carrying dependencies the engine must not link:
+`crates/voyager-perft` (D-40's SQLite differential harness) and `crates/voyager-tuner`
+(D-29's Texel and SPSA drivers). Neither exists yet. The in-engine `perft` command is not
+one of them — it lives in `crates/voyager`.
+
+## Features
+
+| Feature | Default | What it does |
+| --- | --- | --- |
+| `pext` | off | BMI2 `PEXT` sliding attacks. Never the default (D-2, D-7). |
+| `tune` | off | The SPSA search-parameter registry, compiled out of releases (D-29, D-36). |
 
 ## Building
 

@@ -1,0 +1,54 @@
+---
+id: D-4
+title: License and originality policy
+group: A
+group_name: Project frame
+hard_to_reverse: false
+status: settled
+decided: 2026-09-04
+ratifies_existing_code: true
+one_line: MIT OR Apache-2.0 dual, with a written read-and-reimplement rule
+depends_on:
+- D-45
+constrains:
+- D-25
+- D-29
+- D-45
+- D-33
+- D-43
+refs:
+- Getting_Started.md
+---
+
+## Decision
+
+**MIT OR Apache-2.0** (dual, already declared in `voyager-rs/Cargo.toml`), plus a written
+originality rule:
+
+- Algorithms and ideas may be read from any engine and **reimplemented** from the wiki description
+  or from first principles.
+- **Never copied:** source code, magic tables, tuned parameter sets, opening books, and neural nets.
+- The provenance of any net, book, or tuned parameter set that ships is recorded in-repo.
+- The vendored Stockfish binary under `test-chess-positions/stockfish/` is **GPLv3** and is a
+  **test fixture only** — never linked into Voyager, never bundled with a release (see INVARIANTS).
+
+## Why
+
+- Permissive licensing keeps the engine usable by anyone, but it is only honest if no GPL-derived
+  artifact ever enters the tree.
+- The community treats clones as a serious offense; "read and reimplement" is the line that keeps
+  the distinction clear and checkable.
+
+## Rejected
+
+- **GPLv3** — Stockfish-compatible, and the only license under which a Stockfish-derived NNUE
+  trainer output could be used; rejected because permissive licensing keeps the engine usable by
+  anyone.
+- **Never-read** — needlessly strict; the wiki exists to be read.
+- **Free copying** — produces a clone, which the community treats as a serious offense.
+
+## Constrains
+
+Stockfish-lineage NNUE nets and trainer outputs are **not** usable (D-25, D-29) — Voyager's net,
+when it exists, is trained from Voyager's own data pipeline. Determines what may be distributed at
+all (D-45).

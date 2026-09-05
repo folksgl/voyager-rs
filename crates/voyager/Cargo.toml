@@ -1,0 +1,29 @@
+[package]
+name = "voyager"
+description = "Voyager, a UCI chess engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[features]
+# BMI2 PEXT sliding attacks. Never the default: D-2, D-7, INVARIANT 2.
+pext = []
+# The SPSA search-parameter registry. Compiled out of releases: D-29, D-36, INVARIANT 31.
+tune = []
+
+[dependencies]
+anyhow.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+
+[[bench]]
+name = "fen_parse"
+harness = false
+
+[lints]
+workspace = true

@@ -18,6 +18,15 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
+      # INVARIANT 3 (D-5): the binary target is the only place that owns I/O. The
+      # single-crate layout has no package boundary to enforce this, so CI does.
+      - name: the library owns no I/O
+        run: |
+          if grep -rn 'std::io' crates/voyager/src --include='*.rs' \
+               | grep -v '^crates/voyager/src/main.rs:'; then
+            echo "::error::std::io outside src/main.rs — see INVARIANT 3"
+            exit 1
+          fi
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       - run: cargo build --workspace --release

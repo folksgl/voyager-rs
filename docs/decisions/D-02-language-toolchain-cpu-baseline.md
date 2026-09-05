@@ -1,0 +1,83 @@
+---
+id: D-2
+title: Language, toolchain, unsafe policy, and CPU baseline
+group: A
+group_name: Project frame
+hard_to_reverse: true
+status: settled
+decided: 2026-09-04
+amended_by:
+- D-19
+departs_from_recommendation: true
+ratifies_existing_code: true
+one_line: Rust stable edition 2024, confined unsafe behind an allowlist, x86-64-v3 baseline with optional v4
+depends_on:
+- D-19
+- D-25
+constrains:
+- D-7
+- D-8
+- D-25
+- D-45
+refs:
+- Rust.md
+- SIMD_and_SWAR_Techniques.md
+- Optimization.md
+- Avoiding_Branches.md
+- BitScan.md
+---
+
+## Decision
+
+- **Rust**, `stable` toolchain, edition 2024, `rust-version = "1.85"`.
+- **Confined unsafe** — the workspace lint stays `unsafe_code = "forbid"`; a named allowlist of
+  crates opts out and sets `deny` locally, every block carrying a `// SAFETY:` comment
+  (see INVARIANTS).
+- **CPU baseline `x86-64-v3`** — AVX2, BMI1/BMI2, FMA, MOVBE on top of v2's `popcnt` (`lzcnt`,
+  `tzcnt` come with BMI1). Optional `v4` (AVX-512) release build on top. **No runtime dispatch in
+  v1** and **no `v2` build** — pre-Haswell Intel and pre-Excavator AMD are unsupported.
+
+## Departure
+
+Departs from the originally recommended `v2` baseline, to put AVX2 in the baseline for D-25's NNUE
+inference without a second code path.
+
+**Amended 2026-09-04 by D-19.** The policy is unchanged; the expected allowlist membership narrows.
+D-19 implements the lockless-XOR TT in safe Rust, so the TT is **not** an allowlist site. Expected
+membership is now attack-table indexing (and only as a D-44 speedup, not by necessity) and D-25's
+SIMD inference — which means the workspace may reach a playing engine with zero `unsafe` in it.
+
+## Why
+
+- Rust gives memory safety by default everywhere that is not a hot path, and the hot paths are few
+  and identifiable in advance.
+- Forbidding unsafe everywhere would foreclose SIMD NNUE inference; a blanket allowance gives up the
+  property that makes Rust worth choosing. An allowlist keeps the audit surface small and namable.
+- `x86-64-v3` is a 2013+ Intel / 2015+ AMD requirement — a safe floor for any machine that would run
+  a competitive engine. Per-arch builds avoid runtime dispatch's indirect-call cost.
+- **A v3 baseline does not make `PEXT` the default.** `PEXT` is microcoded and slow on Zen 1–2,
+  which are themselves v3 parts; the development machine is a Zen 3 (Ryzen 5 5600X) where `PEXT` is
+  fast — exactly the configuration that would hide a Zen 1–2 regression (bears on D-7).
+
+## Rejected
+
+- **C/C++** — the community default with the most reference code and tooling, and the most
+  copy-paste risk against D-4.
+- **Unsafe forbidden everywhere** — 100% safe Rust; forecloses SIMD NNUE inference (per D-19 it
+  would not have foreclosed the lock-free TT).
+- **Deferring the unsafe question to the first profile** — risks re-auditing hot code after it is
+  written.
+- **Baseline `v1` or `v2`** — more portable, no AVX2 in the baseline.
+- **Runtime dispatch from one binary** — avoids shipping several artifacts, at the cost of indirect
+  calls in hot paths.
+
+## Constrains
+
+Everything; reversal is a rewrite.
+
+## Follow-ups
+
+- The workspace `forbid` cannot be relaxed by an inner attribute — `forbid` outranks any local
+  `allow`/`deny`. The first crate needing unsafe must opt out of `[lints] workspace = true` and
+  declare its own lint table, when that crate is created and not before.
+- Document the `v3`/`v4` `RUSTFLAGS` (or release profiles) when the first release is cut (D-45).

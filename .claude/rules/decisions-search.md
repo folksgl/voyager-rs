@@ -1,0 +1,26 @@
+---
+paths:
+  - "crates/voyager/src/search/**/*.rs"
+---
+
+# Search decisions
+
+Settled in `docs/decisions/` — D-16 (negamax alpha-beta), D-17 (PVS, fail-soft), D-18 (iterative
+deepening, triangular PV), D-19 (transposition table), D-20 (quiescence), D-21 (move ordering), D-22
+(selectivity, one SPRT at a time), D-23 (repetition), D-24 (state ownership for Lazy SMP), D-31
+(time management), D-39 (`bench` and `info`).
+
+Binding here (full list in `docs/decisions/INVARIANTS.md`):
+
+- The TT bound flag is derived at a **single store site** from the original window — this is what stops
+  a pruned score being stored as a genuine bound (D-17, D-22).
+- Every TT move is validated by `is_pseudo_legal` before it is played (D-19).
+- Mate scores are ply-adjusted on store *and* probe; the tablebase band is exempt (D-19, D-26, D-33).
+- The abort flag is checked **before a TT store**, not only at the return (D-31).
+- Every draw return goes through `draw_score(ply)`, whose v1 value is exactly 0 (D-23, D-30).
+- No global mutable state: the TT is the only shared search data, the stop flag the only shared control
+  state, everything else is per-thread heap `ThreadData` — including the PV table, which never sits on
+  the search stack (D-24, D-18).
+- Search arithmetic is `i32`, storage `i16` (D-26).
+- Selectivity lands one SPRT at a time, in D-22's order, against an unpruned baseline that cannot be
+  reconstructed later.

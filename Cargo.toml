@@ -11,10 +11,9 @@ repository = "https://github.com/folksgl/voyager-rs"
 authors = ["Garrett Folks <gfolks14@gmail.com>"]
 
 [workspace.dependencies]
-voyager-core = { path = "crates/core", version = "0.1.0" }
-voyager-bitboard = { path = "crates/bitboard", version = "0.1.0" }
-voyager-fen = { path = "crates/fen", version = "0.1.0" }
-voyager-uci = { path = "crates/uci", version = "0.1.0" }
+# The engine. Tool packages (perft harness, tuner) depend on this; it depends on
+# no workspace package. See docs/decisions/D-05.
+voyager = { path = "crates/voyager", version = "0.1.0" }
 
 thiserror = "2"
 criterion = "0.5"

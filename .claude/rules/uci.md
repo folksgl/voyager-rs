@@ -1,13 +1,13 @@
 ---
 paths:
-  - "crates/uci/**/*.rs"
+  - "crates/voyager/src/uci/**/*.rs"
 ---
 
-# voyager-uci
+# uci (src/uci/)
 
 - **Codec only.** The public surface is `Command: FromStr` and `Response: Display`, nothing
-  more. No `std::io`, no event loop, no search state, no engine identity — the binary in
-  `crates/engine` owns all of that and passes strings in and out.
+  more. No `std::io`, no event loop, no search state, no engine identity — `src/main.rs`
+  owns all of that and passes strings in and out.
 - Consult `docs/uci.md` for exact token spelling, argument order, and which responses are
   required rather than recalling the protocol from memory. Token text is not negotiable;
   a GUI parses it literally.

@@ -1,22 +1,41 @@
 # Voyager
 
-A UCI chess engine: a Cargo workspace of `voyager-*` libraries plus the `voyager` binary.
-See README.md for the crate map.
+A UCI chess engine: **one crate**, `crates/voyager`, with a lib target and the `voyager` bin
+target. See README.md for the module map.
 
 ## Invariants
 
-- The dep graph is acyclic and one-way: `voyager-core` has **no dependencies**, and nothing
-  depends on `crates/engine`. New shared types go in `core`, not into cross-crate deps.
-- `crates/engine` is the only crate that owns I/O.
+- Modules layer one way and acyclically: `board` depends on nothing above it, `movegen` on
+  `board`, `eval` on both, `search` on all three. `notation` and `uci` are leaf codecs.
+- `src/main.rs` is the **only** place that owns I/O. `std::io` appears nowhere else under
+  `src/`; CI greps for it.
+- `Position`'s bitboards and mailbox are private to `board::position`. Construction and
+  mutation (`empty`, `put`, the setters, `check_legality`) are `pub(crate)` — the public API
+  is the read accessors. This is what the single-crate layout buys; don't give it back.
+- A new **package** is warranted only by dependencies the engine must not link — that means
+  D-40's SQLite perft harness and D-29's tuner, and nothing else. A new **module** is the
+  answer to everything else.
 
-Per-crate rules — what each crate may and may not do, and which vendored spec governs it —
-live in `.claude/rules/` and load when you open a file in that crate.
+Per-module rules — what each may and may not do, and which vendored spec governs it — live in
+`.claude/rules/` and load when you open a file in that module.
+
+The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
+lists the rules code must obey, `CONSTANTS.md` the fixed numbers, and `BUILD_ORDER.md` what comes
+next. One record per decision holds the reasoning and the alternatives that lost. A decision there is
+settled — reopening one needs a stated reason (an SPRT result or a profile) and an amendment to its
+record in the same change. `INDEX.md` is generated: after editing any record run
+`python3 docs/decisions/build_index.py` (`--check` validates frontmatter, cross-references, and wiki
+refs without writing).
+
+Only `voyager-rs/` and `chessprogramming-org-reference-data/` are git repos. The parent `chess/` and
+`test-chess-positions/` are not — nothing there is recoverable, so move rather than delete.
 
 ## Conventions
 
-- Version, edition, deps, and lints are inherited from the root manifest: new crates use `x.workspace = true` and `[lints] workspace = true`. Add internal crates to `[workspace.dependencies]` with both `path` and `version` so publishing works.
+- Version, edition, deps, and lints are inherited from the root manifest: a new tool package uses `x.workspace = true` and `[lints] workspace = true`, and goes in `[workspace.dependencies]` with both `path` and `version` so publishing works.
+- Cargo features (`pext`, `tune`) are declared once, in `crates/voyager/Cargo.toml`, and used as `#[cfg(feature = ...)]`. There is no feature chain to forward.
 - `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment.
-- Errors: `thiserror` enums in libraries, `anyhow` only in `crates/engine`. No `unwrap` outside `#[cfg(test)]`.
+- Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.
 
 ## Verify
@@ -26,7 +45,7 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol check
 ```
 
-Hooks in `.claude/settings.json` run this automatically: package-scoped `cargo clippy`
+Hooks in `.claude/settings.json` run this automatically: `cargo clippy -p voyager`
 after each batch of edits, the full sequence above as a `Stop` gate, and a re-injection
 of the invariants above after a compaction. Don't invoke them by hand — you'd pay for
 the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`, so a manual
@@ -35,7 +54,7 @@ the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`, so a
 ## Benchmarks
 
 ```sh
-cargo bench -p voyager-fen           # criterion; `--` args go to the criterion harness
+cargo bench -p voyager               # criterion; `--` args go to the criterion harness
 ```
 
 A new bench target needs `harness = false` in its `[[bench]]` section, or criterion's

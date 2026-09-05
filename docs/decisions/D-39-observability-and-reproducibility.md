@@ -1,0 +1,84 @@
+---
+id: D-39
+title: Observability and reproducibility
+group: G
+group_name: Interface, I/O, and observability
+hard_to_reverse: false
+status: settled
+decided: 2026-09-04
+ratifies_existing_code: false
+one_line: Full info set from v1; bench (fixed committed FENs, fixed depth) is the engine's functional signature
+depends_on:
+- D-11
+- D-12
+- D-18
+- D-19
+- D-20
+- D-23
+- D-24
+- D-26
+- D-30
+- D-33
+- D-34
+- D-35
+- D-37
+- D-43
+constrains:
+- D-44
+- D-41
+- D-43
+obligations:
+- committed bench FEN list
+refs:
+- Search_Statistics.md
+- Logging.md
+- Debugging.md
+- Branching_Factor.md
+- Nodes_per_Second.md
+---
+
+## Decision
+
+Emit the full `info` set from v1 — `depth`, `seldepth`, `score`, `nodes`, `nps`, `time`, `hashfull`,
+`tbhits`, `pv`, `currmove`. Score reporting reads D-26's bands directly: at or above
+`MATE_IN_MAX_PLY` is `score mate N` in *moves*; the tablebase band is reported as `score cp` at a
+large fixed magnitude with `tbhits` telling the real story, never as a mate; everything else is
+`score cp` from D-26's `Score` **tapered to one centipawn value**, not its mg/eg halves. `nodes`
+counts positions actually searched — moves that passed D-12's `is_legal`.
+
+**`bench` is the engine's functional signature**: a fixed position set searched to a fixed depth,
+single-threaded, with a cleared TT, printing total nodes. The set is chosen once by a recorded
+deterministic rule over `derived.db` — a fixed count at a fixed stride — and **the selected FENs are
+then committed as a `const` list**, with the rule recorded beside them. Changing the set or the depth
+requires a version bump (see INVARIANTS).
+
+## Why
+
+- The `info` set is the primary debugging instrument, and an instrument that is incomplete gets
+  supplemented by `println!`, which then ships.
+- Both score rules have a wrong answer that looks right: a tablebase win reported as a mate tells the
+  GUI the engine has found a forced mate it has not found; and a `Score` has two halves, exactly one
+  of which — the tapered value — answers "what is this position worth".
+- **Committing the FENs rather than the query is the part that matters.** D-43 makes rebuilding
+  `derived.db` a real event. If the bench set were a query against that database, a rebuild could
+  silently change which positions are searched, moving the engine's functional signature without a
+  line of engine code changing. Selecting once and committing pins the signature to the repository;
+  the rule is recorded so the selection is reproducible and auditable, not so it is re-run.
+- Reproducibility rests on three things settled elsewhere: D-11's Zobrist tables from a fixed-seed
+  `const fn`; a deterministic single-threaded mode (D-24); and a draw score of exactly 0 (D-23,
+  D-30). One consequence looks like an exception and is not — aspiration windows (D-17) change which
+  nodes are visited, so they alter `bench` and need an SPRT.
+
+## Rejected
+
+- **A minimal `info` set** — less code, and it removes the instrument.
+- **Defining the bench set as a live query over `derived.db`** — self-updating, and it lets a
+  database rebuild move the engine's functional signature.
+- **Adopting a public bench list** — loosely comparable node counts against other engines, largely
+  illusory anyway, in exchange for adopting another project's curated selection.
+- **A hand-picked set** — better guaranteed phase coverage, at the cost of curation time and embedded
+  judgment about what is representative.
+
+## Constrains
+
+The whole development workflow — OpenBench and most patch-review practice depend on a stable `bench`.

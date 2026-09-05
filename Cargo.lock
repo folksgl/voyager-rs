@@ -517,39 +517,8 @@ name = "voyager"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "voyager-bitboard",
- "voyager-core",
- "voyager-fen",
- "voyager-uci",
-]
-
-[[package]]
-name = "voyager-bitboard"
-version = "0.1.0"
-dependencies = [
- "voyager-core",
-]
-
-[[package]]
-name = "voyager-core"
-version = "0.1.0"
-
-[[package]]
-name = "voyager-fen"
-version = "0.1.0"
-dependencies = [
  "criterion",
  "thiserror",
- "voyager-bitboard",
- "voyager-core",
-]
-
-[[package]]
-name = "voyager-uci"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "voyager-core",
 ]
 
 [[package]]

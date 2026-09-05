@@ -1,0 +1,66 @@
+---
+id: D-14
+title: Bulk vs. staged move generation
+group: C
+group_name: Move generation and representation
+hard_to_reverse: false
+status: settled
+decided: 2026-09-04
+ratifies_existing_code: false
+one_line: Bulk generator first, then a staged picker with incremental selection sort, byte-identical to it
+depends_on:
+- D-12
+- D-13
+- D-15
+- D-19
+- D-20
+- D-21
+- D-44
+constrains:
+- D-21
+- D-44
+parked_on_d44:
+- staged move picker
+refs:
+- Move_Ordering.md
+- Move_List.md
+- MVV-LVA.md
+---
+
+## Decision
+
+A **bulk generator first**, then a **staged picker** with incremental selection sort — pick the
+highest-scored remaining move on each call, never fully sort — built on the same primitive
+generation functions. The search loop is written against the picker's iterator interface from the
+start, so the swap is local.
+
+Two constraints beyond the original ask (see INVARIANTS): the picker must yield **exactly** the
+sequence the bulk path yields, so swapping it in leaves the `bench` node count byte-identical; and a
+differential test asserts the picker's sequence equals that filtered, sorted bulk sequence.
+Incremental selection sort is not stable, so the ordering key must be a **total** order — ties
+broken by the move's own value or its generated index.
+
+## Why
+
+- The bulk generator is not optional — D-40's perft needs one, and perft comes before any search —
+  so the only question is what the search uses, and the answer can be deferred without cost.
+- The byte-identical constraint is what makes the deferral safe: it turns the picker from a
+  functional change needing an SPRT (D-41) into a pure speedup measured by timing (D-44). Without
+  it the picker would silently change the search tree and every measurement across the swap would be
+  incomparable.
+- The differential test matters more under D-12 than it otherwise would: the legality filter now
+  lives in the pick loop rather than in the generator, so the picker is correctness-critical code,
+  not merely an optimization.
+
+## Rejected
+
+- **Bulk generate then sort, permanently** — simplest, but wastes quiet-move generation at
+  cut-nodes, which is most of them.
+- **Full sort per node** — wasted work when only the first two moves are usually tried.
+- **Staged from the start** — builds the stateful stage machine before perft can validate anything
+  it produces.
+
+## Constrains
+
+The search inner-loop shape, where ordering scores are computed, how much D-21 costs, and — because
+of D-12 — where legality is enforced.

@@ -1,0 +1,112 @@
+---
+id: D-5
+title: Module boundaries and crate layout
+group: A
+group_name: Project frame
+hard_to_reverse: false
+status: settled
+decided: 2026-09-04
+departs_from_recommendation: false
+ratifies_existing_code: false
+one_line: One `voyager` crate holds the engine as modules; separate packages only for tools
+  with dependencies the engine must not link
+depends_on: []
+constrains:
+- D-29
+- D-40
+refs:
+- Hiding_the_Implementation.md
+- Design_Principles.md
+---
+
+## Decision
+
+**One library crate, `voyager`, holds the whole engine as modules**, with the binary as a
+second target in the same package. Separate packages exist only for tools that carry
+dependencies the engine must not link.
+
+```
+crates/voyager/          lib + bin
+  src/board/             piece, square, bitboard, position, shift, castling, zobrist, mirror
+  src/movegen/           moves, attacks, magic, generate, evasions, legality, picker
+  src/eval/              score, phase, pawns, params
+  src/search/            tt, ordering, history, pv, quiescence, thread_data, time, params
+  src/notation/          fen/, algebraic
+  src/uci/               command, response, options
+  src/bench.rs           D-39 functional signature
+  src/main.rs            the only I/O
+crates/voyager-perft/    later (D-40) — rusqlite differentials against derived.db
+crates/voyager-tuner/    later (D-29) — Texel and SPSA, rayon/serde/clap
+```
+
+Modules are layered one way: `board` depends on nothing above it, `movegen` on `board`,
+`eval` on both, `search` on all three; `notation` and `uci` are leaf codecs. `crates/voyager`
+depends on no workspace package; tool packages depend on it and never on each other.
+
+Invariants (see INVARIANTS): the internal layering stays one-way and acyclic; the binary
+target is the only place that owns I/O; a new *package* is warranted only by dependencies
+the engine must not link.
+
+## Why
+
+Judged against the four things a Rust package boundary actually decides:
+
+- **Compilation unit.** A crate is the inlining boundary. `Position` ↔ movegen ↔ eval ↔
+  search is one optimization domain. Splitting it made `lto = "thin"` load-bearing for
+  performance correctness rather than a tuning choice; inside one crate those calls inline
+  unconditionally.
+- **Namespace and privacy.** Rust's privacy unit is the module. D-6's bitboard/mailbox
+  redundancy and D-10's incrementally maintained fields want private fields and a narrow
+  public surface. Across a crate boundary, make/unmake forces every `Position` mutator to be
+  `pub`, so any consumer can desynchronize them silently. Under this layout `empty`, `put`,
+  the setters and `check_legality` are `pub(crate)`, and `Position`'s public API is the read
+  accessors alone.
+- **Build and shareability.** Nothing consumes `voyager-bitboard`. D-45 ships binaries. The
+  split bought semver obligations on internals with no consumer.
+- **Multi-package management.** The real need is keeping the tuner's and perft harness's
+  dependencies out of the engine's graph and its release build — which calls for separate
+  packages around the *tools*, not around the engine.
+
+Two costs the previous record did not weigh: the `pext` (D-2, D-7) and `tune` (D-29, D-36)
+features cut across board, movegen, search and the option surface, and forwarding a feature
+through five manifests is the classic workspace failure mode; and D-38's rule S4 had to be
+smuggled across a boundary as a public `CheckDetector` trait purely because the notation code
+could not see attack generation. Both disappear here — the features are declared once, and
+S4 becomes a direct call when movegen lands.
+
+## Why this was reopened
+
+INDEX requires a stated reason to revisit a settled decision, "in practice an SPRT result
+(D-41) or a profile (D-44), not an argument," and the previous record named its own trigger
+as "if a boundary ever blocks an optimization." Neither applies literally, and this is a
+deliberate bend of that rule, recorded so it is not quietly weakened for the next decision.
+
+The reason is narrower and factual rather than an argument on the merits: **the premise of the
+previous departure was false.** It kept the five-crate split because "the split already
+exists, already works, and already carries per-crate rules" — but what existed was 2,757
+lines of vocabulary types, `Bitboard`, `Position`, a FEN/EPD DFA and a UCI codec. None of
+the hot path existed: no `Move`, no movegen, no eval, no `Score`, no search, no transposition
+table, no picker. So the split being protected from a rewrite covered ~1,300 lines of board
+code, while the cost was paid by every line not yet written. The refactor was mechanical and
+behaviour-preserving, and would not have been once movegen, eval and search were in place.
+
+## Rejected
+
+- **The five-crate split** (`core <- bitboard <- fen`, `core <- uci`, `engine` on top, with
+  `movegen`, `eval`, `search` joining it) — the previous decision. Costs listed above: public
+  `Position` mutators, LTO as a correctness dependency, a feature chain through eight
+  manifests, and a trait existing only to cross a boundary.
+- **A separate `voyager-cli` package for the binary** — would put a package boundary around
+  the I/O loop, matching how the old INVARIANT 3 read. Rejected: the boundary never enforced
+  anything (a library crate may `use std::io` freely), and a lib target plus a bin target in
+  one package is the idiomatic shape. The rule is enforced by a CI grep instead.
+- **Splitting a crate out pre-emptively for `unsafe`** — D-2's allowlist mechanism needs a
+  crate that opts out of the workspace lint table. Rejected as premature: keep `forbid`
+  engine-wide, and extract only the leaf that needs it, if one ever does.
+
+## Constrains
+
+D-29's tuner and D-40's perft differential harness are the two packages this layout
+anticipates; both link `voyager` and neither may put its dependencies into the engine. The
+in-engine `perft` command stays in `crates/voyager` — only the SQLite differential harness is
+a separate package.
