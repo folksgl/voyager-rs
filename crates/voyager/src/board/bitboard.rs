@@ -110,6 +110,13 @@ impl Bitboard {
 /// against [`Iterator::count`]. The two agree on the answer — both are the number
 /// of squares in the set — so the shadowing costs nothing beyond knowing it happens.
 ///
+/// [`Bitboard::is_empty`] is the one place this bites. It takes `self` by value, so on a
+/// `Bitboard` it wins as expected; but on a `&Bitboard` — inside `iter().all(|b| …)`, say —
+/// the by-reference `ExactSizeIterator::is_empty` matches first and rustc warns about the
+/// ambiguity under `future_incompatible`. That method is still unstable, so the code means
+/// what it looks like today, but with `-D warnings` the build fails. Write `b.bits() == 0`
+/// on a reference receiver, or dereference it.
+///
 /// `clippy::copy_iterator` objects to this pairing in general, because iterating a
 /// `Copy` type leaves the original untouched and that surprises a reader expecting
 /// `for` to consume. Here it is the specification rather than an accident: rec 1.8

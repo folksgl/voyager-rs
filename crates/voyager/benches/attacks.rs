@@ -17,7 +17,7 @@
 
 use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
 use voyager::board::{Bitboard, Square};
-use voyager::movegen::{RayWalk, SlidingAttacks};
+use voyager::movegen::{Magic, RayWalk, SlidingAttacks};
 
 /// How many distinct occupancies each square is queried against.
 const OCCUPANCIES: usize = 64;
@@ -67,6 +67,26 @@ fn sliding(c: &mut Criterion) {
             let mut acc = Bitboard::EMPTY;
             for &(square, occupancy) in &cases {
                 acc |= RayWalk::bishop_attacks(black_box(square), black_box(occupancy));
+            }
+            black_box(acc)
+        });
+    });
+
+    group.bench_function("rook_magic", |b| {
+        b.iter(|| {
+            let mut acc = Bitboard::EMPTY;
+            for &(square, occupancy) in &cases {
+                acc |= Magic::rook_attacks(black_box(square), black_box(occupancy));
+            }
+            black_box(acc)
+        });
+    });
+
+    group.bench_function("bishop_magic", |b| {
+        b.iter(|| {
+            let mut acc = Bitboard::EMPTY;
+            for &(square, occupancy) in &cases {
+                acc |= Magic::bishop_attacks(black_box(square), black_box(occupancy));
             }
             black_box(acc)
         });

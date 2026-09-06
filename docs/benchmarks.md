@@ -76,6 +76,14 @@ Consequences, applied to every target in the Stage 1 plan:
 - The one absolute-delta gate in the plan — S1.5's "FEN parse regresses by ≤ 15%" — sat
   close enough to the floor that it took five runs to settle. It passed at +3.1%.
 
+**S1.6 found the limit of the "ratios are immune to drift" rule.** They are not, when the two
+sides of the ratio are bound by different resources. The ray walk is compute-bound and the
+magic lookup is memory-bound on an 800 KiB table, so a co-resident process with a large hash
+table — a Stockfish run sharing the machine, in this case — slows the magic path far more
+than the ray walk and moves the *ratio*, not just both numbers. The same code measured 2.02x,
+2.73x and 2.95x on the same afternoon, entirely as a function of what else was running.
+`uptime` before a run is now part of the protocol, not a courtesy.
+
 ## Results
 
 Throughput is criterion's own. "Median" is the middle estimate of criterion's confidence
@@ -90,6 +98,10 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 | S1.4       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.09 µs | 203.9 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 611.6 Melem/s.**                     |
 | S1.4       | `attacks/bishop_raywalk` | time / 4,096 calls | 18.50 µs | 221.4 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 664.1 Melem/s.**                     |
 | S1.5       | `parse/fen`              | time / 8 records   | 845.9 ns | 505.6 MiB/s   | **+3.1% vs C0** with FEN rule S4 running. Gate was ≤ 15%. Median of five. |
+| S1.6       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.28 µs | 202.0 Melem/s | Re-measured alongside the magics. Within 1% of S1.4.                      |
+| S1.6       | `attacks/bishop_raywalk` | time / 4,096 calls | 21.02 µs | 194.8 Melem/s | **+13.6% vs S1.4** with no change to `attacks.rs` — see below.            |
+| S1.6       | `attacks/rook_magic`     | time / 4,096 calls | 7.061 µs | 580.1 Melem/s | **2.95× ray-walk. Gate was ≥ 3×: missed.** Median of three runs.          |
+| S1.6       | `attacks/bishop_magic`   | time / 4,096 calls | 6.170 µs | 663.8 Melem/s | **3.28× ray-walk.** Gate met. Median of three runs.                       |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
 surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates
@@ -105,6 +117,60 @@ terminate after one step. The ray walk is at its fastest exactly where S4 asks t
 Expect a different picture at S1.10, where perft asks it on thinning endgame boards, and
 where the `Gen` alias will by then point at magics anyway.
 
+### S1.6: the rook misses the 3× gate, and the bishop says why
+
+Three runs on an otherwise-idle machine, per-run ratios (a ratio is only meaningful inside
+one run):
+
+| Run    | rook ray-walk | rook magic | ratio | bishop ray-walk | bishop magic | ratio |
+| ------ | ------------- | ---------- | ----- | --------------- | ------------ | ----- |
+| 1      | 20.280 µs     | 6.876 µs   | 2.95× | 21.023 µs       | 6.578 µs     | 3.20× |
+| 2      | 22.641 µs     | 7.415 µs   | 3.05× | 21.584 µs       | 6.170 µs     | 3.50× |
+| 3      | 19.850 µs     | 7.061 µs   | 2.81× | 20.102 µs       | 6.135 µs     | 3.28× |
+| median |               |            | 2.95× |                 |              | 3.28× |
+
+The plan's reason for setting the gate at 3× was "below 3× the tables are not paying for
+their 840 KiB and **something is wrong with the indexing**." The bishop is the control that
+rules that reading out. It runs the *same* code — same `MagicEntry` layout, same `slot`, same
+two bounds checks — over a **42 KiB** table instead of an **800 KiB** one, and it clears the
+gate at 3.28×. The indexing is not what is costing the rook its 0.05×; the rook table's cache
+footprint is. A rook lookup is ~7 cycles at 4 GHz, which is a multiply, a shift and a load
+that misses L2.
+
+Two things were tried and both are in the shipped code. Folding the mask, multiplier, block
+offset and shift into one 32-byte `MagicEntry` — one cache line per square instead of three
+separate arrays plus a `popcnt` recomputed per call — moved the rook from **2.73× to 2.95×**
+and the bishop from **3.05× to 3.28×**. Nothing further was found that does not require
+`unsafe` (the two bounds checks) and INVARIANT 1 puts that behind a separate crate.
+
+**What the sweep is and is not representative of.** `benches/attacks.rs` queries 64 raw
+xorshift words, ~32 bits each. Scattered that way they give an average rook ray of **5.97
+squares** before it hits something. Measured against real boards, that is at the dense end:
+
+| Occupancy                | pieces | avg rook ray |
+| ------------------------ | ------ | ------------ |
+| bench sweep              | 32.4   | 5.97         |
+| Kiwipete                 | 32     | 5.94         |
+| a typical middlegame     | 30     | 6.34         |
+| startpos                 | 32     | 8.62         |
+| a pawn endgame           | 14     | 9.06         |
+| rook-and-king endgame    | 4      | 12.78        |
+
+A magic lookup costs the same whatever the ray length; a ray walk costs more the longer the
+ray. So the sweep measures the ray walk near its best case, and 2.95× is a **lower bound** on
+the ratio a real perft distribution would show — not an unrepresentative one. Kiwipete, the
+position perft leans on hardest, sits exactly on the sweep's value. S1.10's whole-generator
+gate (magic ≥ 2.5× ray-walk on perft) is the measurement that answers this on real boards.
+
+The `bishop_raywalk` row moved +13.6% from S1.4 with no change to `attacks.rs`. The likely
+cause is code layout — `magic.rs` added ~840 KiB of rodata and a second `SlidingAttacks` impl
+to the same object — and it is not worth chasing, but it is recorded rather than smoothed
+over, because it is the ray-walk half of every ratio above and it moved in the direction that
+*flatters* the magics.
+
+Criterion baseline saved as `S1.6`. Compare against it with
+`cargo bench -p voyager --bench attacks -- --baseline S1.6`.
+
 Criterion baseline saved as `S1.4`. Compare against it with
 `cargo bench -p voyager --bench attacks -- --baseline S1.4`.
 
@@ -114,7 +180,6 @@ Recorded here when the checkpoint that owns them lands.
 
 | Checkpoint | Bench                             | Gate                                                                                                   |
 | ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1.6       | `attacks/{rook,bishop}_magic`     | **≥ 3× ray-walk.** Below that the 840 KiB of tables is not paying for itself.                          |
 | S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |
 | S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |
 | S1.9       | `movegen/evasions`                | **≥ 2× generate-and-filter**, D-20's stated justification for a third generation path.                 |

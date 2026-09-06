@@ -170,13 +170,62 @@ pub fn king_attacks(square: Square) -> Bitboard {
     KING_ATTACKS[usize::from(square.index())]
 }
 
-/// One direction helper, as a plain function pointer.
-type Step = fn(Bitboard) -> Bitboard;
+/// One of the eight ray directions, as a value a `const fn` can dispatch on.
+///
+/// The obvious spelling is an array of `fn(Bitboard) -> Bitboard`, and that is what this was
+/// until S1.6. Const evaluation cannot call through a function pointer, and the magic tables
+/// have to be built by `const fn` (D-7: no build script, no checked-in derived data) from a
+/// ray walk. An enum and a `match` is the same dispatch written in a form const evaluation
+/// accepts, and having one walk rather than two is what lets S1.6's exhaustive test compare
+/// magics against the oracle instead of against a second copy of the oracle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    /// Toward rank 8.
+    North,
+    /// Toward rank 1.
+    South,
+    /// Toward the h-file.
+    East,
+    /// Toward the a-file.
+    West,
+    /// Toward h8.
+    NorthEast,
+    /// Toward a8.
+    NorthWest,
+    /// Toward h1.
+    SouthEast,
+    /// Toward a1.
+    SouthWest,
+}
+
+/// Moves every square in `bb` one step in `direction`.
+const fn step(direction: Direction, bb: Bitboard) -> Bitboard {
+    match direction {
+        Direction::North => north(bb),
+        Direction::South => south(bb),
+        Direction::East => east(bb),
+        Direction::West => west(bb),
+        Direction::NorthEast => north_east(bb),
+        Direction::NorthWest => north_west(bb),
+        Direction::SouthEast => south_east(bb),
+        Direction::SouthWest => south_west(bb),
+    }
+}
 
 /// The rook's four directions.
-const ROOK_STEPS: [Step; 4] = [north, south, east, west];
+const ROOK_DIRECTIONS: [Direction; 4] = [
+    Direction::North,
+    Direction::South,
+    Direction::East,
+    Direction::West,
+];
 /// The bishop's four directions.
-const BISHOP_STEPS: [Step; 4] = [north_east, north_west, south_east, south_west];
+const BISHOP_DIRECTIONS: [Direction; 4] = [
+    Direction::NorthEast,
+    Direction::NorthWest,
+    Direction::SouthEast,
+    Direction::SouthWest,
+];
 
 /// Walks one ray from `square`, stopping at the board edge or the first occupied square.
 ///
@@ -186,29 +235,44 @@ const BISHOP_STEPS: [Step; 4] = [north_east, north_west, south_east, south_west]
 ///
 /// The loop terminates because every step either moves the single bit one square closer to
 /// an edge — at most seven times — or shifts it off the board and yields the empty set.
-fn ray(square: Square, occupancy: Bitboard, step: Step) -> Bitboard {
+const fn ray(square: Square, occupancy: Bitboard, direction: Direction) -> Bitboard {
     let mut attacks = Bitboard::EMPTY;
     let mut current = Bitboard::from_square(square);
 
     loop {
-        current = step(current);
+        current = step(direction, current);
         if current.is_empty() {
             return attacks;
         }
-        attacks |= current;
-        if !(current & occupancy).is_empty() {
+        attacks = union(attacks, current);
+        if current.bits() & occupancy.bits() != 0 {
             return attacks;
         }
     }
 }
 
-/// Walks every direction in `steps` from `square`.
-fn walk(square: Square, occupancy: Bitboard, steps: [Step; 4]) -> Bitboard {
+/// Walks every direction in `directions` from `square`.
+const fn walk(square: Square, occupancy: Bitboard, directions: [Direction; 4]) -> Bitboard {
     let mut attacks = Bitboard::EMPTY;
-    for step in steps {
-        attacks |= ray(square, occupancy, step);
+    let mut index = 0;
+    while index < 4 {
+        attacks = union(attacks, ray(square, occupancy, directions[index]));
+        index += 1;
     }
     attacks
+}
+
+/// The squares a rook on `square` attacks through `occupancy`, by walking the rays.
+///
+/// The `const fn` form of [`RayWalk::rook_attacks`], which is what `movegen::magic` fills its
+/// tables from at compile time.
+pub(crate) const fn rook_ray_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
+    walk(square, occupancy, ROOK_DIRECTIONS)
+}
+
+/// The squares a bishop on `square` attacks through `occupancy`, by walking the rays.
+pub(crate) const fn bishop_ray_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
+    walk(square, occupancy, BISHOP_DIRECTIONS)
 }
 
 /// How sliding attacks are computed.
@@ -248,11 +312,11 @@ pub struct RayWalk;
 
 impl SlidingAttacks for RayWalk {
     fn rook_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
-        walk(square, occupancy, ROOK_STEPS)
+        rook_ray_attacks(square, occupancy)
     }
 
     fn bishop_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
-        walk(square, occupancy, BISHOP_STEPS)
+        bishop_ray_attacks(square, occupancy)
     }
 }
 
