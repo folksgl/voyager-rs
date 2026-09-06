@@ -10,8 +10,10 @@ mod piece;
 mod position;
 pub(crate) mod shift;
 mod square;
+mod zobrist;
 
 pub use bitboard::Bitboard;
 pub use piece::{Color, Piece, PieceKind};
 pub use position::{CastlingRights, LegalityRule, Position};
 pub use square::{File, Rank, Square};
+pub use zobrist::{Key, MaterialKey, PawnKey};
