@@ -75,9 +75,9 @@ pub enum LegalityRule {
     PieceCount,
     /// S4: the side not to move must not already be in check.
     ///
-    /// Not yet reported: deciding it needs attack generation, which does not exist
-    /// yet. TODO(D-40): once `movegen` lands, `notation::fen` applies this rule
-    /// directly under [`Options::stage_b`](crate::notation::fen::Options::stage_b).
+    /// Decided by `notation::fen` rather than here, because it needs attack generation
+    /// and `board` may not read `movegen` (D-5). The variant lives in this enum because
+    /// this is the vocabulary of Stage B, not because this module raises it.
     SideNotToMoveInCheck,
     /// S5: castling rights require the king and rook on their home squares.
     CastlingRights,
@@ -263,20 +263,32 @@ impl Position {
 
 /// Stage B: semantic legality rules that are decidable from the position alone.
 ///
-/// Rule S4 (the side not to move must not be in check) is absent by design: it needs
-/// attack generation, which lives outside this crate.
+/// Rule S4 — the side not to move must not be in check — is **absent from this module by
+/// design**: deciding it needs attack generation, and under D-5's layering `board` may not
+/// read `movegen`. It is applied by `notation::fen`, which sits above both.
+///
+/// That is why the rules arrive here in two groups rather than one function. `docs/fen.md`
+/// requires validation "in the order A1 → A8 → S1 → S8", reporting the first failure, and S4
+/// falls between them — so the caller sequences S1–S3, then S4, then S5–S8. Collapsing these
+/// two into one would silently report S5 for a record whose real problem is S4.
 impl Position {
-    /// Checks every position-legality rule this crate can decide.
-    ///
-    /// Rules are checked in specification order, and the first failure is reported.
+    /// S1–S3: the rules about which pieces stand on the board.
     ///
     /// # Errors
     ///
-    /// Returns the first [`LegalityRule`] the position violates.
-    pub(crate) fn check_legality(&self) -> Result<(), LegalityRule> {
+    /// Returns the first of S1, S2 or S3 the position violates.
+    pub(crate) fn check_placement_rules(&self) -> Result<(), LegalityRule> {
         self.check_king_count()?;
         self.check_pawns_off_back_ranks()?;
-        self.check_piece_counts()?;
+        self.check_piece_counts()
+    }
+
+    /// S5–S8: the rules about the state fields and the kings' relative position.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first of S5 through S8 the position violates.
+    pub(crate) fn check_state_rules(&self) -> Result<(), LegalityRule> {
         self.check_castling_rights()?;
         self.check_en_passant()?;
         self.check_halfmove_clock()?;
@@ -448,7 +460,9 @@ mod tests {
 
     #[test]
     fn startpos_is_legal_under_every_rule_this_crate_can_decide() {
-        assert_eq!(Position::startpos().check_legality(), Ok(()));
+        let start = Position::startpos();
+        assert_eq!(start.check_placement_rules(), Ok(()));
+        assert_eq!(start.check_state_rules(), Ok(()));
     }
 
     #[test]

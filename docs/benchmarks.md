@@ -54,15 +54,27 @@ one that did.
 in the same pair. WSL2 under a hypervisor with an unpinned CPU governor is not the "idle
 machine, pinned governor" D-44 asks for, and the short-duration benches feel it most.
 
+**S1.5 found the floor is worse than that, and asymmetric.** Five consecutive `parse/fen`
+runs on identical code gave 839, **1070**, 854, 840 and 846 ns: four within 2% of each other
+and one isolated **+27%** outlier. The distribution has a tight mode with an occasional long
+tail upward — which is what a hypervisor scheduling hiccup looks like, and not something a
+larger sample count inside one criterion run can average away, since criterion's own
+confidence interval for the bad run was itself tight (1.066–1.075 µs).
+
+The practical rule that follows: **a single run is never evidence for a gate.** Take the
+median of at least three, and treat one high outlier among them as the hypervisor rather
+than as a regression. Any gate this project sets — S1.5's ≤ 15%, S1.10's ≥ 5 Mnps floor —
+would be tripped by that one bad run in isolation.
+
 Consequences, applied to every target in the Stage 1 plan:
 
 - Treat a swing under **±10%** on a sub-microsecond bench as noise unless it reproduces
-  across three runs.
+  across three runs, and a single high outlier of up to ~30% as noise too.
 - Stage 1's performance gates are deliberately set as **ratios and multiples** (magic ≥ 3×
   ray-walk, evasions ≥ 2× generate-and-filter) rather than absolute deltas, because a ratio
   measured within one run is immune to this drift.
-- The one absolute-delta gate in the plan — S1.5's "FEN parse regresses by ≤ 15%" — sits
-  close enough to the floor that a borderline result gets three runs before it is believed.
+- The one absolute-delta gate in the plan — S1.5's "FEN parse regresses by ≤ 15%" — sat
+  close enough to the floor that it took five runs to settle. It passed at +3.1%.
 
 ## Results
 
@@ -71,17 +83,27 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 `benches/fen_parse.rs`; the `attacks` rows are over the 64 squares × 64 occupancies sweep in
 `benches/attacks.rs`, so one "element" is one attack set computed.
 
-| Checkpoint | Bench                    | Metric             | Median   | Throughput    | Notes                                                        |
-| ---------- | ------------------------ | ------------------ | -------- | ------------- | ------------------------------------------------------------ |
-| C0         | `parse/fen`              | time / 8 records   | 820.3 ns | 519.7 MiB/s   | Baseline. First run under `target-cpu=x86-64-v3`.            |
-| C0         | `serialize/to_string`    | time / 8 records   | 389.2 ns | 1.070 GiB/s   | Baseline. Re-run 9% faster with no change — see noise floor. |
-| S1.4       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.09 µs | 203.9 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 611.6 Melem/s.**        |
-| S1.4       | `attacks/bishop_raywalk` | time / 4,096 calls | 18.50 µs | 221.4 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 664.1 Melem/s.**        |
+| Checkpoint | Bench                    | Metric             | Median   | Throughput    | Notes                                                                     |
+| ---------- | ------------------------ | ------------------ | -------- | ------------- | ------------------------------------------------------------------------- |
+| C0         | `parse/fen`              | time / 8 records   | 820.3 ns | 519.7 MiB/s   | Baseline. First run under `target-cpu=x86-64-v3`.                         |
+| C0         | `serialize/to_string`    | time / 8 records   | 389.2 ns | 1.070 GiB/s   | Baseline. Re-run 9% faster with no change — see noise floor.              |
+| S1.4       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.09 µs | 203.9 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 611.6 Melem/s.**                     |
+| S1.4       | `attacks/bishop_raywalk` | time / 4,096 calls | 18.50 µs | 221.4 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 664.1 Melem/s.**                     |
+| S1.5       | `parse/fen`              | time / 8 records   | 845.9 ns | 505.6 MiB/s   | **+3.1% vs C0** with FEN rule S4 running. Gate was ≤ 15%. Median of five. |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
 surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates
 sooner. If S1.6's magics do _not_ show the same ordering that is worth a look, since a magic
 lookup's cost should not depend on ray length at all.
+
+S1.5's result is much better than the checkpoint expected, and the reason is worth writing
+down because it does not generalize. S4 is a full attack test on every record parsed, and on
+a ~100 ns-per-record parser that looked likely to cost far more than 3%. It does not, for two
+compounding reasons: `is_attacked_by` tries the three table lookups before either slider
+walk, and a _dense_ board — which is what a FEN corpus mostly holds — makes every ray
+terminate after one step. The ray walk is at its fastest exactly where S4 asks the question.
+Expect a different picture at S1.10, where perft asks it on thinning endgame boards, and
+where the `Gen` alias will by then point at magics anyway.
 
 Criterion baseline saved as `S1.4`. Compare against it with
 `cargo bench -p voyager --bench attacks -- --baseline S1.4`.
@@ -92,7 +114,6 @@ Recorded here when the checkpoint that owns them lands.
 
 | Checkpoint | Bench                             | Gate                                                                                                   |
 | ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1.5       | `parse/fen`                       | Regression ≤ 15% vs C0 after FEN rule S4 starts calling attack generation.                             |
 | S1.6       | `attacks/{rook,bishop}_magic`     | **≥ 3× ray-walk.** Below that the 840 KiB of tables is not paying for itself.                          |
 | S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |
 | S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |

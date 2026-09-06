@@ -27,6 +27,16 @@ fn parsing(c: &mut Criterion) {
     let total: usize = CORPUS.iter().map(|record| record.len()).sum();
     let options = Options::default();
 
+    // Every record must actually parse. Since S1.5 the default options apply FEN rule S4,
+    // which is an attack test — and a record that fails Stage B returns early, so a corpus
+    // that had gone stale would quietly turn this into a benchmark of rejection.
+    assert!(
+        CORPUS
+            .iter()
+            .all(|record| parse_with(record, options).is_ok()),
+        "the benchmark corpus must be legal under the options being measured"
+    );
+
     let mut group = c.benchmark_group("parse");
     group.throughput(Throughput::Bytes(total as u64));
     group.bench_function("fen", |b| {

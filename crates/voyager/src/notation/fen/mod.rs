@@ -55,8 +55,10 @@ pub struct Options {
     pub en_passant: EpConvention,
     /// Whether to apply the semantic legality rules of `docs/fen.md` §9 Stage B.
     ///
-    /// Rule S4 (the side not to move must not be in check) is not among them yet —
-    /// it needs attack generation. TODO(D-40): apply it here once `movegen` exists.
+    /// All eight, S1 through S8, in specification order. S4 — the side not to move must
+    /// not be in check — is the one that costs anything: it is an attack test, so turning
+    /// Stage B off is worth considering when loading a corpus of records already known to
+    /// be legal.
     pub stage_b: bool,
 }
 
@@ -465,5 +467,110 @@ mod tests {
         let position = parse_with(record, syntax_only).unwrap();
         assert_eq!(serialize(&position), record);
         assert!(record.len() <= MAX_FEN_LEN);
+    }
+
+    /// Records where the side **not** to move is in check, one per attacking piece kind.
+    ///
+    /// `docs/fen.md` §11 has no S4 row, so these are hand-built and hand-verified. Every one
+    /// places a lone black king on e8 with White to move, so White's previous move must have
+    /// been the illegal one; the white king sits on a1, far from everything, so no other
+    /// Stage B rule fires and a failure here cannot be a mis-attributed S5 or S8.
+    const SIDE_NOT_TO_MOVE_IN_CHECK: [(&str, &str); 4] = [
+        ("4k3/8/8/8/8/8/4R3/K7 w - - 0 1", "rook down the e-file"),
+        ("4k3/8/3N4/8/8/8/8/K7 w - - 0 1", "knight on d6"),
+        ("4k3/3P4/8/8/8/8/8/K7 w - - 0 1", "pawn on d7"),
+        ("4k3/8/8/8/B7/8/8/K7 w - - 0 1", "bishop along a4-e8"),
+    ];
+
+    #[test]
+    fn rejects_a_position_whose_previous_move_left_a_king_in_check() {
+        for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
+            assert_eq!(
+                parse(record),
+                Err(FenError::Illegal {
+                    rule: LegalityRule::SideNotToMoveInCheck,
+                }),
+                "{why}: {record}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_same_records_are_legal_when_it_is_the_checked_sides_turn() {
+        // The only change is the active colour. With Black to move the check is simply a
+        // check, and the position is reachable — so S4 must be reading the side to move and
+        // not merely asking whether any king is attacked.
+        for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
+            let black_to_move = record.replace(" w ", " b ");
+            assert!(
+                parse(&black_to_move).is_ok(),
+                "{why}: {black_to_move} should be legal"
+            );
+        }
+    }
+
+    #[test]
+    fn s4_reads_the_occupancy_between_the_slider_and_the_king() {
+        // The rook record from above with a black pawn interposed on e5. If the attack test
+        // ignored occupancy this would still be rejected, and it is the single most likely
+        // way for S4 to be wrong while passing every other test here.
+        let blocked = "4k3/8/8/4p3/8/8/4R3/K7 w - - 0 1";
+        assert!(parse(blocked).is_ok(), "{blocked}");
+
+        // Remove the blocker and the same record is illegal again.
+        let unblocked = "4k3/8/8/8/8/8/4R3/K7 w - - 0 1";
+        assert!(parse(unblocked).is_err(), "{unblocked}");
+    }
+
+    #[test]
+    fn s4_is_reported_before_the_rules_that_follow_it() {
+        // `docs/fen.md` §12: "validate in the order A1 → A8 → S1 → S8 and report the first
+        // failing rule". This record violates S4 *and* S5 — castling rights with no king on
+        // e1 — and S4 comes first. This is the whole reason `Position`'s Stage B checks are
+        // split into two groups with S4 sequenced between them.
+        let both = "4k3/8/8/8/8/8/4R3/K7 w KQ - 0 1";
+        assert_eq!(
+            parse(both),
+            Err(FenError::Illegal {
+                rule: LegalityRule::SideNotToMoveInCheck,
+            })
+        );
+
+        // And S1 still comes before S4: with no black king at all, the missing king is the
+        // failure worth reporting, not the check that cannot be evaluated.
+        let no_black_king = "8/8/8/8/8/8/4R3/K7 w - - 0 1";
+        assert_eq!(
+            parse(no_black_king),
+            Err(FenError::Illegal {
+                rule: LegalityRule::KingCount,
+            })
+        );
+    }
+
+    #[test]
+    fn stage_b_off_accepts_what_s4_rejects() {
+        let syntax_only = Options {
+            stage_b: false,
+            ..Options::default()
+        };
+        for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
+            assert!(
+                parse_with(record, syntax_only).is_ok(),
+                "{why}: {record} is well-formed FEN whatever its legality"
+            );
+        }
+    }
+
+    #[test]
+    fn epd_applies_s4_too() {
+        // EPD routes through the same `check_stage_b`, so S4 must reach it without a second
+        // call site. The record is an EPD one: four fields plus operations, no clocks.
+        assert_eq!(
+            parse_epd("4k3/8/8/8/8/8/4R3/K7 w - - id \"s4\";"),
+            Err(FenError::Illegal {
+                rule: LegalityRule::SideNotToMoveInCheck,
+            })
+        );
+        assert!(parse_epd("4k3/8/8/8/8/8/4R3/K7 b - - id \"s4\";").is_ok());
     }
 }

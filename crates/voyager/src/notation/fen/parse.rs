@@ -1,7 +1,13 @@
 //! The single-pass record parser: placement plus the five scalar fields.
 
 use crate::board::{CastlingRights, Position};
-use crate::board::{Color, PieceKind, Square};
+use crate::board::{Color, LegalityRule, PieceKind, Square};
+// D-5 sanctions this one crossing by name: rule S4 "had to be smuggled across a boundary as
+// a public `CheckDetector` trait purely because the notation code could not see attack
+// generation… S4 becomes a direct call when movegen lands." This is that call. It does not
+// reopen the layering — `notation` remains a leaf that nothing depends on, `movegen` gains no
+// dependency on `notation`, and the graph stays acyclic (INVARIANT 3).
+use crate::movegen::{Gen, is_attacked_by};
 
 use super::class::{ACTIVE_WHITE, BLACK_BISHOP, CLASS_OF, DASH, castling_bit, is_digit, is_file};
 use super::error::{FenError, Field};
@@ -203,16 +209,53 @@ fn scan_clocks(
     Ok(())
 }
 
-/// Applies the semantic rules of `docs/fen.md` §9 Stage B that this crate can decide.
+/// Applies the semantic rules of `docs/fen.md` §9 Stage B.
+///
+/// The rules run in specification order, S1 through S8, and the first failure is what the
+/// caller sees — `docs/fen.md` requires exactly that ("validate in the order A1 → A8 → S1 →
+/// S8 and report the **first** failing rule"). S4 sits between the two groups `board` can
+/// decide for itself, which is why it is sequenced here rather than inside
+/// [`Position`]: this module is the one that can see both halves.
 pub(crate) fn check_stage_b(position: &Position, options: Options) -> Result<(), FenError> {
     position
-        .check_legality()
+        .check_placement_rules()
+        .map_err(|rule| FenError::Illegal { rule })?;
+
+    check_side_not_to_move_in_check(position)?;
+
+    position
+        .check_state_rules()
         .map_err(|rule| FenError::Illegal { rule })?;
 
     if options.en_passant == EpConvention::Strict {
         check_en_passant_available(position)?;
     }
     Ok(())
+}
+
+/// S4: the side not to move must not already be in check.
+///
+/// If it were, the previous move left its own king attacked and was therefore illegal, so no
+/// sequence of legal moves reaches this position. `docs/fen.md` states the equivalent form
+/// the code actually tests: the side to move must not be able to capture the enemy king.
+///
+/// S1 has already run, so the enemy king exists; the empty case returns `Ok` rather than
+/// panicking, because this function should not be the one that reports a missing king.
+fn check_side_not_to_move_in_check(position: &Position) -> Result<(), FenError> {
+    let mover = position.side_to_move();
+    let mut kings = position.pieces(mover.opposite(), PieceKind::King);
+
+    let Some(king) = kings.pop_lsb() else {
+        return Ok(());
+    };
+
+    if is_attacked_by::<Gen>(position, king, mover) {
+        Err(FenError::Illegal {
+            rule: LegalityRule::SideNotToMoveInCheck,
+        })
+    } else {
+        Ok(())
+    }
 }
 
 /// S6, strict convention only: the capture must actually be available to the mover.

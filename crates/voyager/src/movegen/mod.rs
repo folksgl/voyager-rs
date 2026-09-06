@@ -17,5 +17,19 @@
 mod attacks;
 mod moves;
 
-pub use attacks::{RayWalk, SlidingAttacks, king_attacks, knight_attacks, pawn_attacks};
+pub use attacks::{
+    RayWalk, SlidingAttacks, is_attacked_by, king_attacks, knight_attacks, pawn_attacks,
+};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
+
+/// The sliding-attack backend the engine actually uses.
+///
+/// D-7's shipped path is a `type Gen = Magic` alias, so no type parameter reaches search code
+/// and no call is virtual (rec 2.5). S1.6 flips this line to `Magic`; until then `RayWalk` is
+/// the only backend that exists, and every caller that does not deliberately want the oracle
+/// names this alias rather than a concrete type. That is what makes S1.6's switch a one-line
+/// change rather than a search-and-replace.
+///
+/// D-40's authoritative perft deliberately does **not** use this — it names `RayWalk`
+/// directly, so no magic table participates in the run that verifies the magic tables.
+pub(crate) type Gen = RayWalk;

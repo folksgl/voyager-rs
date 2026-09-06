@@ -52,7 +52,7 @@ use crate::board::shift::{
     east, north, north_east, north_north, north_west, south, south_east, south_south, south_west,
     west,
 };
-use crate::board::{Bitboard, Color, Square};
+use crate::board::{Bitboard, Color, PieceKind, Position, Square};
 
 /// The union of two square sets.
 ///
@@ -256,10 +256,61 @@ impl SlidingAttacks for RayWalk {
     }
 }
 
+/// Whether any piece of colour `by` attacks `square`.
+///
+/// The square need not be occupied, and if it is, its occupant does not matter — this asks
+/// "could a piece of that colour move here", which is the question both FEN's rule S4 and
+/// S1.8's check detection ask. `by`'s own pieces block its sliders exactly as the enemy's do,
+/// because a piece cannot be seen through whichever side it belongs to.
+///
+/// Checks run cheapest first and return on the first hit: three table lookups, then the two
+/// slider walks, each skipped outright when the side has no piece of that kind left. Ordering
+/// matters here because this runs once per FEN record parsed and, from S1.8, once per node.
+///
+/// ```
+/// use voyager::board::{Color, Position, Square};
+/// use voyager::movegen::{RayWalk, is_attacked_by};
+///
+/// let start = Position::startpos();
+/// // White's knights and pawns cover a3 before a move is played; a6 is Black's.
+/// assert!(is_attacked_by::<RayWalk>(&start, Square::A3, Color::White));
+/// assert!(!is_attacked_by::<RayWalk>(&start, Square::A3, Color::Black));
+/// // Nothing reaches the middle of the board yet.
+/// assert!(!is_attacked_by::<RayWalk>(&start, Square::E4, Color::White));
+/// ```
+#[must_use]
+pub fn is_attacked_by<S: SlidingAttacks>(position: &Position, square: Square, by: Color) -> bool {
+    let them = position.by_color(by);
+
+    // A pawn of colour `by` attacks `square` from exactly the squares a pawn of the *other*
+    // colour standing on `square` would attack. Reversing the colour rather than the geometry
+    // is what lets one table answer both directions.
+    if !(pawn_attacks(by.opposite(), square) & position.pieces(by, PieceKind::Pawn)).is_empty() {
+        return true;
+    }
+    if !(knight_attacks(square) & them & position.by_kind(PieceKind::Knight)).is_empty() {
+        return true;
+    }
+    if !(king_attacks(square) & them & position.by_kind(PieceKind::King)).is_empty() {
+        return true;
+    }
+
+    let occupancy = position.by_color(Color::White) | position.by_color(Color::Black);
+    let queens = position.by_kind(PieceKind::Queen);
+
+    let orthogonal = (position.by_kind(PieceKind::Rook) | queens) & them;
+    if !orthogonal.is_empty() && !(S::rook_attacks(square, occupancy) & orthogonal).is_empty() {
+        return true;
+    }
+
+    let diagonal = (position.by_kind(PieceKind::Bishop) | queens) & them;
+    !diagonal.is_empty() && !(S::bishop_attacks(square, occupancy) & diagonal).is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{File, Rank};
+    use crate::board::{File, Piece, Rank};
 
     /// The square at `(file, rank)` if both are on the board.
     fn at(file: i16, rank: i16) -> Option<Square> {
@@ -584,6 +635,174 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The square named by the low six bits of `word`.
+    fn square_of(word: u64) -> Square {
+        Square::from_u6(u8::try_from(word & 63).unwrap())
+    }
+
+    /// A position holding exactly the pieces listed.
+    fn position(pieces: &[(Color, PieceKind, Square)]) -> Position {
+        let mut position = Position::empty();
+        for &(color, kind, square) in pieces {
+            position.put(square, Piece::new(color, kind));
+        }
+        position
+    }
+
+    /// Every square attacked by `by`, computed one piece at a time.
+    ///
+    /// The independent half of the [`is_attacked_by`] tests, and independent in the way that
+    /// matters: this walks *forward* from each attacker to the squares it reaches, while
+    /// `is_attacked_by` works *backward* from the target square using the superpiece trick.
+    /// A reversed pawn direction is the classic bug there, and it is invisible to any test
+    /// that computes both sides the same way.
+    fn attacked_by_each_piece(position: &Position, by: Color) -> Bitboard {
+        let occupancy = position.by_color(Color::White) | position.by_color(Color::Black);
+        let mut attacked = Bitboard::EMPTY;
+
+        for square in position.by_color(by) {
+            let piece = position.piece_at(square).expect("occupied by construction");
+            attacked |= match piece.kind {
+                PieceKind::Pawn => pawn_attacks(by, square),
+                PieceKind::Knight => knight_attacks(square),
+                PieceKind::King => king_attacks(square),
+                PieceKind::Bishop => RayWalk::bishop_attacks(square, occupancy),
+                PieceKind::Rook => RayWalk::rook_attacks(square, occupancy),
+                PieceKind::Queen => RayWalk::queen_attacks(square, occupancy),
+            };
+        }
+        attacked
+    }
+
+    #[test]
+    fn is_attacked_by_agrees_with_walking_forward_from_every_attacker() {
+        let kinds = [
+            PieceKind::Pawn,
+            PieceKind::Knight,
+            PieceKind::Bishop,
+            PieceKind::Rook,
+            PieceKind::Queen,
+        ];
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut draw = move || {
+            state ^= state << 12;
+            state ^= state >> 25;
+            state ^= state << 27;
+            state
+        };
+
+        let mut boards = vec![Position::startpos()];
+        for _ in 0..200 {
+            // Two kings and a scatter of ten other pieces. Legality is beside the point —
+            // `is_attacked_by` answers a geometric question and must not care.
+            let mut pieces = vec![
+                (Color::White, PieceKind::King, square_of(draw())),
+                (Color::Black, PieceKind::King, square_of(draw())),
+            ];
+            for _ in 0..10 {
+                let word = draw();
+                let color = Color::ALL[usize::try_from(word % 2).unwrap()];
+                let kind = kinds[usize::try_from((word / 2) % 5).unwrap()];
+                pieces.push((color, kind, square_of(word / 16)));
+            }
+            boards.push(position(&pieces));
+        }
+
+        for board in &boards {
+            for by in Color::ALL {
+                let expected = attacked_by_each_piece(board, by);
+                for square in Square::ALL {
+                    assert_eq!(
+                        is_attacked_by::<RayWalk>(board, square, by),
+                        expected.contains(square),
+                        "{by:?} attacking {square:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_opening_position_is_attacked_exactly_where_it_should_be() {
+        // Hand-checked rather than derived. Before a move is played White covers every
+        // square of ranks 2 and 3 and nothing on rank 4 or beyond; Black mirrors it. If the
+        // pawn colours were transposed this would report Black attacking rank 3, which is
+        // exactly the failure FEN rule S4 would then inherit.
+        let start = Position::startpos();
+        for square in Square::ALL {
+            let rank = square.rank().index();
+
+            if (1..=2).contains(&rank) {
+                assert!(
+                    is_attacked_by::<RayWalk>(&start, square, Color::White),
+                    "white should attack {square:?}"
+                );
+            }
+            if rank >= 3 {
+                assert!(
+                    !is_attacked_by::<RayWalk>(&start, square, Color::White),
+                    "white should not reach {square:?}"
+                );
+            }
+
+            if (5..=6).contains(&rank) {
+                assert!(
+                    is_attacked_by::<RayWalk>(&start, square, Color::Black),
+                    "black should attack {square:?}"
+                );
+            }
+            if rank <= 4 {
+                assert!(
+                    !is_attacked_by::<RayWalk>(&start, square, Color::Black),
+                    "black should not reach {square:?}"
+                );
+            }
+        }
+
+        // The home rank is deliberately not covered by the loop above, because it is mixed:
+        // e1 is defended by the queen, while the corners are defended by nothing at all. A
+        // blanket claim about rank 1 would have been wrong, and asserting the corners is
+        // what keeps this test honest about that.
+        for (square, defended) in [
+            (Square::A1, false),
+            (Square::H1, false),
+            (Square::B1, true),
+            (Square::E1, true),
+        ] {
+            assert_eq!(
+                is_attacked_by::<RayWalk>(&start, square, Color::White),
+                defended,
+                "white on {square:?}"
+            );
+            assert_eq!(
+                is_attacked_by::<RayWalk>(&start, square.flip_rank(), Color::Black),
+                defended,
+                "black on {:?}",
+                square.flip_rank()
+            );
+        }
+    }
+
+    #[test]
+    fn an_attacked_square_does_not_have_to_be_empty_or_hostile() {
+        // `is_attacked_by` asks a question about geometry, not about capture. A square is
+        // attacked whether it is empty, holds an enemy, or holds one of the attacker's own
+        // pieces — the last is what "defended" means, and S1.8's king-safety test needs it.
+        let board = position(&[
+            (Color::White, PieceKind::Rook, Square::A1),
+            (Color::White, PieceKind::Pawn, Square::A4),
+            (Color::Black, PieceKind::King, Square::H8),
+        ]);
+        assert!(
+            is_attacked_by::<RayWalk>(&board, Square::A4, Color::White),
+            "a rook defends its own pawn"
+        );
+        assert!(
+            !is_attacked_by::<RayWalk>(&board, Square::A5, Color::White),
+            "and does not see past it"
+        );
     }
 
     #[test]
