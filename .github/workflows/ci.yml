@@ -24,17 +24,43 @@ jobs:
         run: |
           if grep -rn 'std::io' crates/voyager/src --include='*.rs' \
                | grep -v '^crates/voyager/src/main.rs:'; then
-                        echo "::error::std::io outside src/main.rs — see INVARIANT 3"
+            echo "::error::std::io outside src/main.rs — see INVARIANT 3"
             exit 1
           fi
       # INVARIANT 7 (D-8): direction shifts live only in board::shift, so the LERF mapping
       # cannot leak as an unreviewable bare shift. Covers the multi-square offsets only —
       # the +/-1 east/west shifts cannot be matched without unacceptable false positives,
       # and stay review-enforced.
+      #
+      # The trailing ([^0-9]|$) is load-bearing, twice over. It was previously a `\b` that
+      # reached the file as a literal 0x08 backspace byte, so the pattern demanded a
+      # control character no source file contains and the gate matched nothing at all —
+      # it never caught a bare shift in its life. Written as a character class it revives
+      # the gate and also stops the alternation matching a prefix of a longer number:
+      # without it `x << 63` matches on the `6` and `x << 96` on the `9`, so every 64-bit
+      # mask would trip a gate that is about direction helpers.
+      #
+      # Shift-based PRNGs must therefore avoid the listed offsets rather than be exempted:
+      # the fixed-seed xorshift in board::zobrist uses the (12, 25, 27) triple for exactly
+      # that reason, which keeps this grep free of per-file carve-outs.
       - name: no bare direction shifts outside board::shift
         run: |
-          if grep -rnE '(<<|>>) ?(6|7|8|9|10|15|17)' crates/voyager/src --include='*.rs'                | grep -v '^crates/voyager/src/board/shift.rs:'; then
+          if grep -rnE '(<<|>>) ?(6|7|8|9|10|15|17)([^0-9]|$)' crates/voyager/src --include='*.rs' \
+               | grep -v '^crates/voyager/src/board/shift.rs:'; then
             echo "::error::bare direction shift outside board::shift — see INVARIANT 7"
+            exit 1
+          fi
+      # D-15 / INVARIANT 20: no allocation in the search path, and a stray `Position` clone
+      # is invisible in review and catastrophic in a profile. `Position: Clone` stays — D-28's
+      # mirror, D-40's `legal_destinations` and the test harness all need it — so this greps
+      # the hot module rather than banning the impl. A deliberate clone carries a `CLONE-OK:`
+      # comment on the same line naming the decision that permits it.
+      - name: no incidental clones in movegen
+        run: |
+          if [ -d crates/voyager/src/movegen ] \
+               && grep -rn '\.clone()' crates/voyager/src/movegen --include='*.rs' \
+                    | grep -v 'CLONE-OK:'; then
+            echo "::error::unmarked .clone() in movegen — see D-15 and rec 3.6"
             exit 1
           fi
       # The schedule is a checked artifact, not prose: BUILD_STATUS.md may not claim an

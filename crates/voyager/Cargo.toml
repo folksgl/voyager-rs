@@ -8,6 +8,19 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 
+# `cargo bench` builds a libtest bench harness for the lib and bin targets unless
+# told not to, and that harness parses argv before criterion's does — so
+# `cargo bench -p voyager -- --save-baseline X`, the command CLAUDE.md documents,
+# died on "Unrecognized option: 'save-baseline'". Neither target holds a `#[bench]`
+# function (they are stable-channel-only), so there is nothing to lose by opting out.
+[lib]
+bench = false
+
+[[bin]]
+name = "voyager"
+path = "src/main.rs"
+bench = false
+
 [features]
 # BMI2 PEXT sliding attacks. Never the default: D-2, D-7, INVARIANT 2.
 pext = []

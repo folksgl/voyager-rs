@@ -1,0 +1,91 @@
+# Voyager benchmark record
+
+The durable log of every performance number the project has measured. Criterion's own
+baselines live under `target/` and are gitignored, so they are machine-local and vanish on
+a `cargo clean`; this file is what survives, and it is what makes a Stage 4 regression
+traceable to a Stage 1 number.
+
+D-44 owns the discipline this implements. It fixes `bench` node count as the engine's
+functional signature and median wall-clock of the same `bench` as the speed metric — but
+`bench` is a search at fixed depth and does not exist until S4.10. Until then the numbers
+here are **development baselines**, not D-44 signatures: they localize a regression to a
+module, and nothing in the invariants hangs off them yet. When S4.10 lands, D-44's rules
+take over and this file gains the `bench` rows.
+
+## Running them
+
+```sh
+cargo bench -p voyager                             # all bench targets
+cargo bench -p voyager -- --save-baseline S1.4     # record at checkpoint completion
+cargo bench -p voyager -- --baseline S1.4          # compare current work against it
+cargo bench -p voyager --bench attacks             # one target
+```
+
+A new bench target needs `harness = false` in its `[[bench]]` section. The `lib` and `bin`
+targets carry `bench = false` for the mirror-image reason: their libtest harness parses
+argv before criterion's does, and swallowed `--save-baseline` until C0 turned it off.
+
+Baseline names are checkpoint IDs (`C0`, `S1.4`, `S1.6`, …), so `--baseline S1.4` reads as
+"against the ray-walk oracle" rather than against a date.
+
+## Measurement setup
+
+Every number below was taken on this machine unless a row says otherwise. Changing any of
+it invalidates cross-row comparison, so it is recorded rather than assumed.
+
+|            |                                                             |
+| ---------- | ----------------------------------------------------------- |
+| CPU        | AMD Ryzen 5 5600X, 6 cores / 12 threads (Zen 3)             |
+| Host       | WSL2 on Windows, `6.6.87.2-microsoft-standard-WSL2`         |
+| Toolchain  | `rustc 1.98.1 (48a229cea 2026-09-01)`, stable, edition 2024 |
+| Target CPU | `x86-64-v3`, pinned in `.cargo/config.toml` (D-2)           |
+| Profile    | `[profile.bench]` — `lto = "thin"`, `codegen-units = 1`     |
+| Harness    | criterion 0.5, 100 samples, median reported                 |
+
+**This is a Zen 3 part, which is the exact hazard D-7 names for PEXT:** `_pext_u64` is a
+single fast instruction here and microcoded on Zen 1–2, so a PEXT measurement taken on this
+machine cannot clear INVARIANT 2 on its own. Recorded here so the number is never read as
+one that did.
+
+### Noise floor
+
+**Two consecutive runs with no code change between them moved `serialize/to_string` by
+9.0%** (criterion reported "Performance has improved", p = 0.00). `parse/fen` moved 0.02%
+in the same pair. WSL2 under a hypervisor with an unpinned CPU governor is not the "idle
+machine, pinned governor" D-44 asks for, and the short-duration benches feel it most.
+
+Consequences, applied to every target in the Stage 1 plan:
+
+- Treat a swing under **±10%** on a sub-microsecond bench as noise unless it reproduces
+  across three runs.
+- Stage 1's performance gates are deliberately set as **ratios and multiples** (magic ≥ 3×
+  ray-walk, evasions ≥ 2× generate-and-filter) rather than absolute deltas, because a ratio
+  measured within one run is immune to this drift.
+- The one absolute-delta gate in the plan — S1.5's "FEN parse regresses by ≤ 15%" — sits
+  close enough to the floor that a borderline result gets three runs before it is believed.
+
+## Results
+
+Throughput is criterion's own, over the 8-record corpus in `benches/fen_parse.rs`. "Median"
+is the middle estimate of criterion's confidence interval.
+
+| Checkpoint | Bench                 | Metric           | Median   | Throughput  | Notes                                                        |
+| ---------- | --------------------- | ---------------- | -------- | ----------- | ------------------------------------------------------------ |
+| C0         | `parse/fen`           | time / 8 records | 820.3 ns | 519.7 MiB/s | Baseline. First run under `target-cpu=x86-64-v3`.            |
+| C0         | `serialize/to_string` | time / 8 records | 389.2 ns | 1.070 GiB/s | Baseline. Re-run 9% faster with no change — see noise floor. |
+
+### Pending targets
+
+Recorded here when the checkpoint that owns them lands.
+
+| Checkpoint | Bench                             | Gate                                                                                                   |
+| ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| S1.4       | `attacks/{rook,bishop}_raywalk`   | Baseline only — this is what S1.6 must beat.                                                           |
+| S1.5       | `parse/fen`                       | Regression ≤ 15% vs C0 after FEN rule S4 starts calling attack generation.                             |
+| S1.6       | `attacks/{rook,bishop}_magic`     | **≥ 3× ray-walk.** Below that the 840 KiB of tables is not paying for itself.                          |
+| S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |
+| S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |
+| S1.9       | `movegen/evasions`                | **≥ 2× generate-and-filter**, D-20's stated justification for a third generation path.                 |
+| S1.10      | `perft/startpos_d5_bulk_magic`    | Absolute NPS baseline; **floor ≥ 5 Mnps**; **magic ≥ 2.5× ray-walk**.                                  |
+| S1.11      | differentials                     | Sampled tier **≤ 3 min** wall-clock.                                                                   |
+| S1.12      | CI tiers                          | Per-push tier **≤ 10 min** — D-40's whole tiering argument rests on this.                              |

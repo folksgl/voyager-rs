@@ -1,0 +1,10 @@
+# D-2 pins the CPU baseline at x86-64-v3 (AVX2, BMI1/BMI2, FMA, MOVBE, popcnt).
+# Without this the baseline is documented and never applied: rustc targets plain
+# x86-64 by default, so `Bitboard::count`'s `popcnt` becomes a software fallback
+# and every number in docs/benchmarks.md would measure a build D-2 does not
+# describe.
+#
+# D-44 hangs every historical performance comparison off a fixed measurement
+# setup, so this belongs in the repository rather than in a shell profile.
+[build]
+rustflags = ["-C", "target-cpu=x86-64-v3"]
