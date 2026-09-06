@@ -71,7 +71,69 @@ impl Bitboard {
     pub const fn is_empty(self) -> bool {
         self.0 == 0
     }
+
+    /// Removes and returns the lowest-indexed square in the set.
+    ///
+    /// Returns `None` when the set is empty. This is the primitive
+    /// [`Bitboard`]'s [`Iterator`] is built from; reach for the iterator unless
+    /// the loop needs to modify the set as it goes.
+    // `u8::try_from` is not a `const fn`, and the alternative — dropping `const` to gain
+    // a `try_from` whose error arm is unreachable — trades a compile-time guarantee for a
+    // branch that can never be taken. The cast is total here: the early return means
+    // `self.0` is non-zero, so `trailing_zeros()` is in `0..64` and the low eight bits it
+    // truncates to are the whole value.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "trailing_zeros() of a non-zero u64 is < 64; see above"
+    )]
+    pub const fn pop_lsb(&mut self) -> Option<Square> {
+        if self.0 == 0 {
+            return None;
+        }
+        // `Square::new` would hand back an `Option` no caller could act on, and
+        // `expect` is banned outside `#[cfg(test)]`. `from_u6` is the total decode
+        // rec 1.2 adds for exactly this shape.
+        let square = Square::from_u6(self.0.trailing_zeros() as u8);
+        self.0 &= self.0 - 1;
+        Some(square)
+    }
 }
+
+/// Yields each square in the set, lowest index first.
+///
+/// The bitboard is consumed as it is walked — it is [`Copy`], so `for square in
+/// position.pieces(us, Knight)` iterates a register-resident copy and leaves the
+/// caller's value alone. That is the point of iterating by value rather than by
+/// reference: the accumulator stays in a register.
+///
+/// [`Bitboard::count`] is an inherent method and therefore wins name resolution
+/// against [`Iterator::count`]. The two agree on the answer — both are the number
+/// of squares in the set — so the shadowing costs nothing beyond knowing it happens.
+///
+/// `clippy::copy_iterator` objects to this pairing in general, because iterating a
+/// `Copy` type leaves the original untouched and that surprises a reader expecting
+/// `for` to consume. Here it is the specification rather than an accident: rec 1.8
+/// asks for it precisely so the accumulator stays in a register, and
+/// `iterating_leaves_the_callers_bitboard_untouched` pins the behaviour so it cannot
+/// drift into a surprise later.
+#[allow(
+    clippy::copy_iterator,
+    reason = "rec 1.8 wants iteration over a register-resident copy; pinned by test"
+)]
+impl Iterator for Bitboard {
+    type Item = Square;
+
+    fn next(&mut self) -> Option<Square> {
+        self.pop_lsb()
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.count() as usize;
+        (remaining, Some(remaining))
+    }
+}
+
+impl ExactSizeIterator for Bitboard {}
 
 impl BitAnd for Bitboard {
     type Output = Self;
@@ -112,6 +174,67 @@ mod tests {
         assert!(board.contains(a1));
         assert_eq!(board.count(), 1);
         assert!(board.clear(a1).is_empty());
+    }
+
+    #[test]
+    fn pop_lsb_walks_the_set_in_ascending_order_and_empties_it() {
+        let mut board = Bitboard::FULL;
+        for expected in Square::ALL {
+            assert_eq!(board.pop_lsb(), Some(expected));
+        }
+        assert!(board.is_empty());
+        assert_eq!(board.pop_lsb(), None);
+    }
+
+    #[test]
+    fn pop_lsb_on_the_empty_set_yields_nothing() {
+        let mut board = Bitboard::EMPTY;
+        assert_eq!(board.pop_lsb(), None);
+        assert!(board.is_empty());
+    }
+
+    #[test]
+    fn iteration_visits_exactly_the_squares_the_set_contains() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for _ in 0..1_000 {
+            state ^= state << 12;
+            state ^= state >> 25;
+            state ^= state << 27;
+            let board = Bitboard::from_bits(state);
+
+            let visited: Vec<Square> = board.collect();
+
+            assert_eq!(visited.len(), board.count() as usize);
+            assert!(visited.windows(2).all(|w| w[0].index() < w[1].index()));
+            for square in Square::ALL {
+                assert_eq!(
+                    board.contains(square),
+                    visited.contains(&square),
+                    "{square:?} in {:#018x}",
+                    board.bits()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn iterating_leaves_the_callers_bitboard_untouched() {
+        // `Bitboard: Copy`, so the `for` loop takes a copy. If that ever stops being
+        // true, every `for square in position.pieces(..)` in movegen silently starts
+        // consuming the position's bitboard.
+        let board = Bitboard::FULL;
+        let count = board.into_iter().count();
+        assert_eq!(count, 64);
+        assert_eq!(board.count(), 64);
+    }
+
+    #[test]
+    fn size_hint_is_exact() {
+        let mut board = Bitboard::from_bits(0x0000_0000_0000_00ff);
+        assert_eq!(board.size_hint(), (8, Some(8)));
+        assert_eq!(board.len(), 8);
+        board.pop_lsb();
+        assert_eq!(board.size_hint(), (7, Some(7)));
     }
 }
 

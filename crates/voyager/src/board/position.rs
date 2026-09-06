@@ -5,6 +5,15 @@ use super::{Bitboard, Color, Piece, PieceKind, Square};
 /// Offset of the colorless piece-kind bitboards within [`Position::piece_bb`].
 const KIND_BASE: usize = 2;
 
+// CONSTANTS.md records the mailbox as "2 bytes | Mailbox element, `Option<Piece>` via a
+// `PieceKind` niche — 128 B, two cache lines". That is prose, and prose does not fail a
+// build. If `Piece` ever grows a field the niche is lost, `Option<Piece>` doubles, and the
+// mailbox silently becomes four cache lines instead of two — a change nothing else in the
+// project would notice. These three lines make it a compile error instead.
+const _: () = assert!(size_of::<Piece>() == 2);
+const _: () = assert!(size_of::<Option<Piece>>() == 2);
+const _: () = assert!(size_of::<[Option<Piece>; 64]>() == 128);
+
 /// The a1..h1 rank.
 const RANK_1: Bitboard = Bitboard::from_bits(0x0000_0000_0000_00ff);
 /// The a8..h8 rank.
@@ -148,6 +157,48 @@ impl Position {
             halfmove_clock: 0,
             fullmove_number: 1,
         }
+    }
+
+    /// The standard starting position.
+    ///
+    /// Built by placement rather than by parsing [`STARTING_POSITION`], so that the
+    /// two are independent and the test asserting they agree is worth running. A
+    /// perft suite, D-39's `bench` and every `position startpos` command start here,
+    /// and none of them should pay for a FEN parse to do it.
+    ///
+    /// [`STARTING_POSITION`]: crate::notation::fen::STARTING_POSITION
+    #[must_use]
+    pub fn startpos() -> Self {
+        /// The back rank, a-file to h-file.
+        const BACK_RANK: [PieceKind; 8] = [
+            PieceKind::Rook,
+            PieceKind::Knight,
+            PieceKind::Bishop,
+            PieceKind::Queen,
+            PieceKind::King,
+            PieceKind::Bishop,
+            PieceKind::Knight,
+            PieceKind::Rook,
+        ];
+
+        let mut position = Self::empty();
+        for (file, kind) in BACK_RANK.into_iter().enumerate() {
+            // White's home rank is 0..8; Black's is the rank-flip of it, which is
+            // exactly what `flip_rank` is for.
+            let white = Square::from_u6(u8::try_from(file).unwrap_or(0));
+            position.put(white, Piece::new(Color::White, kind));
+            position.put(white.flip_rank(), Piece::new(Color::Black, kind));
+
+            let white_pawn = Square::from_coords(white.file(), super::Rank::ALL[1]);
+            position.put(white_pawn, Piece::new(Color::White, PieceKind::Pawn));
+            position.put(
+                white_pawn.flip_rank(),
+                Piece::new(Color::Black, PieceKind::Pawn),
+            );
+        }
+
+        position.castling = CastlingRights::from_bits(0b1111);
+        position
     }
 
     /// Places `piece` on `square`, updating both representations.
@@ -296,20 +347,41 @@ impl Position {
 
     /// S5: each castling right requires its king and rook on their home squares.
     fn check_castling_rights(&self) -> Result<(), LegalityRule> {
-        // (right, king square, rook square, color)
-        const REQUIREMENTS: [(CastlingRights, u8, u8, Color); 4] = [
-            (CastlingRights::WHITE_KING, 4, 7, Color::White),
-            (CastlingRights::WHITE_QUEEN, 4, 0, Color::White),
-            (CastlingRights::BLACK_KING, 60, 63, Color::Black),
-            (CastlingRights::BLACK_QUEEN, 60, 56, Color::Black),
+        // (right, king square, rook square, color). D-3 excludes Chess960, so the home
+        // squares are constants rather than per-position state.
+        const REQUIREMENTS: [(CastlingRights, Square, Square, Color); 4] = [
+            (
+                CastlingRights::WHITE_KING,
+                Square::E1,
+                Square::H1,
+                Color::White,
+            ),
+            (
+                CastlingRights::WHITE_QUEEN,
+                Square::E1,
+                Square::A1,
+                Color::White,
+            ),
+            (
+                CastlingRights::BLACK_KING,
+                Square::E8,
+                Square::H8,
+                Color::Black,
+            ),
+            (
+                CastlingRights::BLACK_QUEEN,
+                Square::E8,
+                Square::A8,
+                Color::Black,
+            ),
         ];
 
         for (right, king_square, rook_square, color) in REQUIREMENTS {
             if !self.castling.contains(right) {
                 continue;
             }
-            let king = self.piece_at(Square::ALL[usize::from(king_square)]);
-            let rook = self.piece_at(Square::ALL[usize::from(rook_square)]);
+            let king = self.piece_at(king_square);
+            let rook = self.piece_at(rook_square);
             if king != Some(Piece::new(color, PieceKind::King))
                 || rook != Some(Piece::new(color, PieceKind::Rook))
             {
@@ -333,9 +405,12 @@ impl Position {
             _ => return Err(LegalityRule::EnPassant),
         };
 
+        // Both indices are derived from a square already known to be on rank 3 or 6,
+        // so they land in 8..56. `from_u6` keeps that total without a panicking index
+        // or an `expect` the crate's lint rules forbid outside tests (rec 1.2).
         if self.piece_at(target).is_some()
-            || self.piece_at(Square::ALL[usize::from(origin)]).is_some()
-            || self.piece_at(Square::ALL[usize::from(pawn_square)])
+            || self.piece_at(Square::from_u6(origin)).is_some()
+            || self.piece_at(Square::from_u6(pawn_square))
                 != Some(Piece::new(mover, PieceKind::Pawn))
         {
             return Err(LegalityRule::EnPassant);
@@ -353,9 +428,9 @@ impl Position {
 
     /// S8: the two kings must not stand on adjacent squares.
     fn check_kings_not_adjacent(&self) -> Result<(), LegalityRule> {
-        let white = self.pieces(Color::White, PieceKind::King);
+        let mut white = self.pieces(Color::White, PieceKind::King);
         let black = self.pieces(Color::Black, PieceKind::King);
-        let Some(white_square) = first_square(white) else {
+        let Some(white_square) = white.pop_lsb() else {
             return Ok(());
         };
         if (KING_ATTACKS[usize::from(white_square.index())] & black).is_empty() {
@@ -366,12 +441,53 @@ impl Position {
     }
 }
 
-/// The lowest-indexed square in `board`, if any.
-fn first_square(board: Bitboard) -> Option<Square> {
-    if board.is_empty() {
-        return None;
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notation::fen;
+
+    #[test]
+    fn startpos_agrees_with_parsing_the_starting_fen() {
+        // The two constructions are independent — one places pieces, the other runs
+        // the DFA over 56 bytes of text — so this is a real cross-check rather than a
+        // restatement. It also pins the fields FEN carries and placement does not:
+        // side to move, castling rights, both clocks.
+        assert_eq!(
+            Position::startpos(),
+            fen::parse(fen::STARTING_POSITION).expect("the starting FEN is valid")
+        );
     }
-    u8::try_from(board.bits().trailing_zeros())
-        .ok()
-        .and_then(Square::new)
+
+    #[test]
+    fn startpos_round_trips_through_fen() {
+        assert_eq!(
+            fen::serialize(&Position::startpos()),
+            fen::STARTING_POSITION
+        );
+    }
+
+    #[test]
+    fn startpos_is_legal_under_every_rule_this_crate_can_decide() {
+        assert_eq!(Position::startpos().check_legality(), Ok(()));
+    }
+
+    #[test]
+    fn startpos_places_thirty_two_pieces_symmetrically() {
+        let position = Position::startpos();
+        assert_eq!(position.by_color(Color::White).count(), 16);
+        assert_eq!(position.by_color(Color::Black).count(), 16);
+
+        // Every white piece has a black counterpart on the rank-flipped square. This
+        // is what `flip_rank` is asserted to do in `square.rs`; here it is asserted to
+        // have been *used* correctly, which is a different claim.
+        for square in position.by_color(Color::White) {
+            let white = position.piece_at(square).expect("occupied by construction");
+            let black = position.piece_at(square.flip_rank());
+            assert_eq!(
+                black,
+                Some(Piece::new(Color::Black, white.kind)),
+                "{square:?}"
+            );
+        }
+    }
 }

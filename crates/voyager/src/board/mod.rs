@@ -8,6 +8,7 @@
 mod bitboard;
 mod piece;
 mod position;
+pub(crate) mod shift;
 mod square;
 
 pub use bitboard::Bitboard;
