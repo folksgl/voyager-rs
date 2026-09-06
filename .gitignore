@@ -3,3 +3,4 @@ target/
 .idea/
 .vscode/
 .claude/settings.local.json
+.worktrees/
