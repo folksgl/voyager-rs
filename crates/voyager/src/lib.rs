@@ -7,10 +7,11 @@
 //! crate boundary. Separate packages exist only for tools carrying dependencies
 //! the engine must not link. See `docs/decisions/D-05-module-boundaries-crate-layout.md`.
 //!
-//! Modules are layered one way: [`board`] depends on nothing above it, `movegen`
+//! Modules are layered one way: [`board`] depends on nothing above it, [`movegen`]
 //! on `board`, `eval` on both, `search` on all three. [`notation`] and [`uci`] are
 //! leaf codecs. The binary target is the only place that owns I/O.
 
 pub mod board;
+pub mod movegen;
 pub mod notation;
 pub mod uci;
