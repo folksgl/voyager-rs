@@ -23,14 +23,6 @@
 //! review-enforced; keeping the helpers in one place is what makes the review
 //! tractable.
 
-// S1.1 builds these; S1.4's attack tables and S1.7's en-passant pawn-shift test are the
-// first non-test callers, so until then every helper is dead code to the compiler.
-// `allow` and not `expect`, which was tried first and does not work here: under
-// `--all-targets` the lib-test build calls all ten helpers from the tests below, so the
-// lint does not fire in that build and the expectation is reported unfulfilled. Delete
-// this attribute when S1.4 gives the helpers a non-test caller.
-#![allow(dead_code, reason = "consumed from S1.4 onward; see the note above")]
-
 use crate::board::Bitboard;
 
 /// Every square except the a-file — what a westward shift must be masked to.

@@ -1,5 +1,6 @@
 //! A full chess position: piece placement plus the state FEN's other five fields carry.
 
+use super::shift::{east, north, north_east, north_west, south, south_east, south_west, west};
 use super::{Bitboard, Color, Piece, PieceKind, Square};
 
 /// Offset of the colorless piece-kind bitboards within [`Position::piece_bb`].
@@ -18,39 +19,6 @@ const _: () = assert!(size_of::<[Option<Piece>; 64]>() == 128);
 const RANK_1: Bitboard = Bitboard::from_bits(0x0000_0000_0000_00ff);
 /// The a8..h8 rank.
 const RANK_8: Bitboard = Bitboard::from_bits(0xff00_0000_0000_0000);
-
-/// Builds the king-attack table used by the kings-adjacent rule.
-const fn king_attack_table() -> [Bitboard; 64] {
-    let mut table = [Bitboard::EMPTY; 64];
-    let mut index = 0usize;
-    while index < 64 {
-        let file = index % 8;
-        let rank = index / 8;
-        let mut attacks = 0u64;
-        // Offsets run 0..3 and are biased by one, so the arithmetic stays unsigned.
-        let mut df = 0usize;
-        while df < 3 {
-            let mut dr = 0usize;
-            while dr < 3 {
-                if df != 1 || dr != 1 {
-                    let f = file + df;
-                    let r = rank + dr;
-                    if f >= 1 && f <= 8 && r >= 1 && r <= 8 {
-                        attacks |= 1u64 << ((r - 1) * 8 + (f - 1));
-                    }
-                }
-                dr += 1;
-            }
-            df += 1;
-        }
-        table[index] = Bitboard::from_bits(attacks);
-        index += 1;
-    }
-    table
-}
-
-/// King attacks from every square, indexed by square index.
-const KING_ATTACKS: [Bitboard; 64] = king_attack_table();
 
 /// Which castlings remain potentially legal.
 ///
@@ -427,13 +395,25 @@ impl Position {
     }
 
     /// S8: the two kings must not stand on adjacent squares.
+    ///
+    /// The neighbourhood is computed from the named direction helpers rather than read from
+    /// a king-attack table. `movegen::attacks` holds exactly such a table, and D-5's layering
+    /// forbids reading it from here — `board` may not depend on `movegen` — so the choice was
+    /// between a second copy of the same 64 words and eight shifts. This runs once per FEN
+    /// record and never in search, so the shifts are free and the duplicate would not be.
+    ///
+    /// Written over the whole king set rather than one square, which also makes it correct
+    /// for the malformed positions rule S1 rejects separately: two white kings adjacent to a
+    /// black one are both caught, not just the lower-indexed one.
     fn check_kings_not_adjacent(&self) -> Result<(), LegalityRule> {
-        let mut white = self.pieces(Color::White, PieceKind::King);
+        let white = self.pieces(Color::White, PieceKind::King);
         let black = self.pieces(Color::Black, PieceKind::King);
-        let Some(white_square) = white.pop_lsb() else {
-            return Ok(());
-        };
-        if (KING_ATTACKS[usize::from(white_square.index())] & black).is_empty() {
+
+        let orthogonal = north(white) | south(white) | east(white) | west(white);
+        let diagonal =
+            north_east(white) | north_west(white) | south_east(white) | south_west(white);
+
+        if ((orthogonal | diagonal) & black).is_empty() {
             Ok(())
         } else {
             Err(LegalityRule::KingsAdjacent)

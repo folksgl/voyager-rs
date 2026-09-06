@@ -1,0 +1,605 @@
+//! Attack generation: leaper tables and the classical ray-walk sliders.
+//!
+//! # What this module is for
+//!
+//! The leaper tables — pawn, knight and king — are the whole story for those pieces: a
+//! pawn's attacks do not depend on what else is on the board, so a 64-entry lookup is exact.
+//! Sliders are different, and D-7 settles them with **two** implementations kept
+//! permanently:
+//!
+//! - the **ray walk** here, written for obvious correctness rather than speed, and
+//! - the **magic bitboards** of `movegen::magic` (S1.6), which is what ships.
+//!
+//! Keeping both is not redundancy. D-40's authoritative perft run is non-bulk, unhashed and
+//! ray-walk-backed, so **no magic table participates in it** — which is what stops a
+//! magic-table bug from being self-consistent with itself. A generator that could only be
+//! checked against its own attack tables would agree with its own mistakes.
+//!
+//! Note what this does *not* solve: D-7 says plainly that the ray walk "validates attack
+//! generation, not legality". D-12's lazy legality filter has its own self-consistency
+//! problem, and D-40's `derived.db` differential is the gate for that one. Two gates,
+//! two different failures, neither a substitute for the other.
+//!
+//! # Static dispatch
+//!
+//! The two backends sit behind [`SlidingAttacks`], implemented by zero-sized types, and the
+//! generator is generic over it (rec 2.5). Every method is an associated function taking no
+//! `self`, so there is no value to dispatch on and no way for a `dyn` to creep in: the
+//! choice is monomorphized, not indirected. The shipped path becomes a `type Gen = Magic`
+//! alias at S1.6 so no type parameter reaches search code.
+//!
+//! ```
+//! use voyager::board::{Bitboard, Square};
+//! use voyager::movegen::{RayWalk, SlidingAttacks};
+//!
+//! // A rook alone on an empty board reaches its whole rank and file: 14 squares.
+//! assert_eq!(RayWalk::rook_attacks(Square::A1, Bitboard::EMPTY).count(), 14);
+//!
+//! // A blocker is attacked, and everything beyond it is not.
+//! let occupancy = Bitboard::from_square(Square::A4);
+//! let attacks = RayWalk::rook_attacks(Square::A1, occupancy);
+//! assert!(attacks.contains(Square::A4));
+//! assert!(!attacks.contains(Square::A5));
+//! ```
+//!
+//! # No feature gates here
+//!
+//! `#[cfg(feature = "pext")]` appears in `movegen::magic` and nowhere else (rec 2.4). That is
+//! what keeps INVARIANT 2's "needs a magic-bitboard comparison before it ships" a one-module
+//! diff rather than a crate-wide audit.
+
+use crate::board::shift::{
+    east, north, north_east, north_north, north_west, south, south_east, south_south, south_west,
+    west,
+};
+use crate::board::{Bitboard, Color, Square};
+
+/// The union of two square sets.
+///
+/// `BitOr` is not a `const fn` — operator impls cannot be — so the const table builders
+/// below cannot write `a | b`. This is that operator, spelled in a form const evaluation
+/// accepts.
+const fn union(a: Bitboard, b: Bitboard) -> Bitboard {
+    Bitboard::from_bits(a.bits() | b.bits())
+}
+
+/// Where a pawn of `color` standing on the squares in `bb` could capture.
+///
+/// Captures only: the forward push is not an attack, which is why a pawn can be blocked from
+/// moving while still attacking two squares.
+const fn pawn_attacks_from(color: Color, bb: Bitboard) -> Bitboard {
+    match color {
+        Color::White => union(north_east(bb), north_west(bb)),
+        Color::Black => union(south_east(bb), south_west(bb)),
+    }
+}
+
+/// Where a knight standing on the squares in `bb` could move.
+///
+/// Each of the eight destinations is composed from the named single-step helpers rather than
+/// written as an offset, so the file masks that stop a wrap are applied at every step. A
+/// single unmasked seventeen-bit shift moves h1 to a3, which is not a knight move, and the
+/// resulting perft is wrong only at depth 3 and beyond. (Spelled in words rather than as the
+/// shift itself: INVARIANT 7's grep does not read comments, and staying that simple is what
+/// makes it worth trusting.)
+const fn knight_attacks_from(bb: Bitboard) -> Bitboard {
+    let north_pair = union(north_north(east(bb)), north_north(west(bb)));
+    let south_pair = union(south_south(east(bb)), south_south(west(bb)));
+    let east_pair = union(east(east(north(bb))), east(east(south(bb))));
+    let west_pair = union(west(west(north(bb))), west(west(south(bb))));
+    union(union(north_pair, south_pair), union(east_pair, west_pair))
+}
+
+/// Where a king standing on the squares in `bb` could move.
+const fn king_attacks_from(bb: Bitboard) -> Bitboard {
+    let orthogonal = union(union(north(bb), south(bb)), union(east(bb), west(bb)));
+    let diagonal = union(
+        union(north_east(bb), north_west(bb)),
+        union(south_east(bb), south_west(bb)),
+    );
+    union(orthogonal, diagonal)
+}
+
+/// Builds the pawn-attack table, indexed by colour then square.
+const fn pawn_attack_table() -> [[Bitboard; 64]; 2] {
+    let mut table = [[Bitboard::EMPTY; 64]; 2];
+    // `Color::ALL` and `Square::ALL` rather than `from_index(i).unwrap()`: the same loop
+    // shape with no `unwrap` to carve out of CLAUDE.md's rule (rec 3.8).
+    let mut color = 0;
+    while color < 2 {
+        let mut square = 0;
+        while square < 64 {
+            let bb = Bitboard::from_square(Square::ALL[square]);
+            table[Color::ALL[color].index()][square] = pawn_attacks_from(Color::ALL[color], bb);
+            square += 1;
+        }
+        color += 1;
+    }
+    table
+}
+
+/// Builds the knight-attack table, indexed by square.
+const fn knight_attack_table() -> [Bitboard; 64] {
+    let mut table = [Bitboard::EMPTY; 64];
+    let mut square = 0;
+    while square < 64 {
+        table[square] = knight_attacks_from(Bitboard::from_square(Square::ALL[square]));
+        square += 1;
+    }
+    table
+}
+
+/// Builds the king-attack table, indexed by square.
+const fn king_attack_table() -> [Bitboard; 64] {
+    let mut table = [Bitboard::EMPTY; 64];
+    let mut square = 0;
+    while square < 64 {
+        table[square] = king_attacks_from(Bitboard::from_square(Square::ALL[square]));
+        square += 1;
+    }
+    table
+}
+
+/// Pawn attacks from every square, by colour.
+const PAWN_ATTACKS: [[Bitboard; 64]; 2] = pawn_attack_table();
+/// Knight attacks from every square.
+const KNIGHT_ATTACKS: [Bitboard; 64] = knight_attack_table();
+/// King attacks from every square.
+const KING_ATTACKS: [Bitboard; 64] = king_attack_table();
+
+/// The squares a pawn of `color` on `square` attacks.
+///
+/// Two squares from the middle of the board, one from the a- or h-file, and none from the
+/// rank it would promote on.
+#[must_use]
+pub fn pawn_attacks(color: Color, square: Square) -> Bitboard {
+    PAWN_ATTACKS[color.index()][usize::from(square.index())]
+}
+
+/// The squares a knight on `square` attacks.
+#[must_use]
+pub fn knight_attacks(square: Square) -> Bitboard {
+    KNIGHT_ATTACKS[usize::from(square.index())]
+}
+
+/// The squares a king on `square` attacks.
+///
+/// Castling is not an attack and does not appear here.
+#[must_use]
+pub fn king_attacks(square: Square) -> Bitboard {
+    KING_ATTACKS[usize::from(square.index())]
+}
+
+/// One direction helper, as a plain function pointer.
+type Step = fn(Bitboard) -> Bitboard;
+
+/// The rook's four directions.
+const ROOK_STEPS: [Step; 4] = [north, south, east, west];
+/// The bishop's four directions.
+const BISHOP_STEPS: [Step; 4] = [north_east, north_west, south_east, south_west];
+
+/// Walks one ray from `square`, stopping at the board edge or the first occupied square.
+///
+/// The blocker itself is included: a rook attacks the piece that blocks it, which is what
+/// makes the result usable both as "where may this piece move" and as "is this square
+/// defended". The square *beyond* the blocker is not.
+///
+/// The loop terminates because every step either moves the single bit one square closer to
+/// an edge — at most seven times — or shifts it off the board and yields the empty set.
+fn ray(square: Square, occupancy: Bitboard, step: Step) -> Bitboard {
+    let mut attacks = Bitboard::EMPTY;
+    let mut current = Bitboard::from_square(square);
+
+    loop {
+        current = step(current);
+        if current.is_empty() {
+            return attacks;
+        }
+        attacks |= current;
+        if !(current & occupancy).is_empty() {
+            return attacks;
+        }
+    }
+}
+
+/// Walks every direction in `steps` from `square`.
+fn walk(square: Square, occupancy: Bitboard, steps: [Step; 4]) -> Bitboard {
+    let mut attacks = Bitboard::EMPTY;
+    for step in steps {
+        attacks |= ray(square, occupancy, step);
+    }
+    attacks
+}
+
+/// How sliding attacks are computed.
+///
+/// Implemented by zero-sized types and dispatched statically (rec 2.5). Every method is an
+/// associated function: there is no `self`, so there is no value a `dyn` could be taken of,
+/// and the backend is a type parameter the compiler monomorphizes away.
+///
+/// `occupancy` is every piece on the board regardless of colour. Filtering out one's own
+/// pieces is the caller's job, because "is this square defended" wants the unfiltered answer
+/// and "where may this piece move" does not.
+pub trait SlidingAttacks {
+    /// The squares a rook on `square` attacks through `occupancy`.
+    fn rook_attacks(square: Square, occupancy: Bitboard) -> Bitboard;
+
+    /// The squares a bishop on `square` attacks through `occupancy`.
+    fn bishop_attacks(square: Square, occupancy: Bitboard) -> Bitboard;
+
+    /// The squares a queen on `square` attacks through `occupancy`.
+    ///
+    /// A queen is a rook and a bishop on the same square, so this is provided rather than
+    /// implemented per backend — there is no way for the two to disagree about it. The tests
+    /// check it against an independent eight-direction walker rather than against this
+    /// definition, which would prove nothing.
+    #[must_use]
+    fn queen_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
+        Self::rook_attacks(square, occupancy) | Self::bishop_attacks(square, occupancy)
+    }
+}
+
+/// The classical ray-walk backend: D-7's permanently-kept oracle.
+///
+/// Slow and obviously correct. This is deliberate — it is the thing S1.6's magic tables are
+/// verified against, exhaustively, so a clever ray walk would defeat its own purpose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RayWalk;
+
+impl SlidingAttacks for RayWalk {
+    fn rook_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
+        walk(square, occupancy, ROOK_STEPS)
+    }
+
+    fn bishop_attacks(square: Square, occupancy: Bitboard) -> Bitboard {
+        walk(square, occupancy, BISHOP_STEPS)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::board::{File, Rank};
+
+    /// The square at `(file, rank)` if both are on the board.
+    fn at(file: i16, rank: i16) -> Option<Square> {
+        let file = u8::try_from(file).ok().and_then(File::new)?;
+        let rank = u8::try_from(rank).ok().and_then(Rank::new)?;
+        Some(Square::from_coords(file, rank))
+    }
+
+    /// A bitboard of the named squares.
+    fn set(squares: &[Square]) -> Bitboard {
+        squares.iter().fold(Bitboard::EMPTY, |acc, &sq| acc.set(sq))
+    }
+
+    /// A leaper's attacks, derived from coordinate offsets.
+    ///
+    /// The independent half of rec 3.3's re-derivation: the tables are built by composing
+    /// masked bitboard shifts, and this walks file and rank arithmetic instead. A sign error
+    /// or a missing file mask shows up as a disagreement rather than as two implementations
+    /// making the same mistake.
+    fn naive_leaper(square: Square, offsets: &[(i16, i16)]) -> Bitboard {
+        let file = i16::from(square.file().index());
+        let rank = i16::from(square.rank().index());
+        offsets
+            .iter()
+            .filter_map(|&(df, dr)| at(file + df, rank + dr))
+            .fold(Bitboard::EMPTY, Bitboard::set)
+    }
+
+    /// A slider's attacks, derived from coordinate offsets.
+    fn naive_slider(square: Square, occupancy: Bitboard, deltas: &[(i16, i16)]) -> Bitboard {
+        let mut attacks = Bitboard::EMPTY;
+        for &(df, dr) in deltas {
+            let mut file = i16::from(square.file().index());
+            let mut rank = i16::from(square.rank().index());
+            loop {
+                file += df;
+                rank += dr;
+                let Some(reached) = at(file, rank) else { break };
+                attacks = attacks.set(reached);
+                if occupancy.contains(reached) {
+                    break;
+                }
+            }
+        }
+        attacks
+    }
+
+    const KNIGHT_OFFSETS: [(i16, i16); 8] = [
+        (1, 2),
+        (-1, 2),
+        (1, -2),
+        (-1, -2),
+        (2, 1),
+        (2, -1),
+        (-2, 1),
+        (-2, -1),
+    ];
+    const KING_OFFSETS: [(i16, i16); 8] = [
+        (0, 1),
+        (0, -1),
+        (1, 0),
+        (-1, 0),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ];
+    const ROOK_DELTAS: [(i16, i16); 4] = [(0, 1), (0, -1), (1, 0), (-1, 0)];
+    const BISHOP_DELTAS: [(i16, i16); 4] = [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+    const QUEEN_DELTAS: [(i16, i16); 8] = [
+        (0, 1),
+        (0, -1),
+        (1, 0),
+        (-1, 0),
+        (1, 1),
+        (1, -1),
+        (-1, 1),
+        (-1, -1),
+    ];
+
+    /// A deterministic stream of occupancies, plus the two edge cases worth pinning.
+    ///
+    /// Empty and full are included explicitly: a full board is the only input where every
+    /// ray stops after one step, and an empty one the only input where none of them stops
+    /// early, so between them they exercise both ends of `ray`'s loop.
+    fn occupancies(count: usize) -> Vec<Bitboard> {
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let mut boards = vec![Bitboard::EMPTY, Bitboard::FULL];
+        for _ in 0..count {
+            state ^= state << 12;
+            state ^= state >> 25;
+            state ^= state << 27;
+            boards.push(Bitboard::from_bits(state));
+        }
+        boards
+    }
+
+    #[test]
+    fn the_leaper_tables_match_an_independent_runtime_derivation() {
+        for square in Square::ALL {
+            assert_eq!(
+                knight_attacks(square),
+                naive_leaper(square, &KNIGHT_OFFSETS),
+                "knight on {square:?}"
+            );
+            assert_eq!(
+                king_attacks(square),
+                naive_leaper(square, &KING_OFFSETS),
+                "king on {square:?}"
+            );
+            assert_eq!(
+                pawn_attacks(Color::White, square),
+                naive_leaper(square, &[(-1, 1), (1, 1)]),
+                "white pawn on {square:?}"
+            );
+            assert_eq!(
+                pawn_attacks(Color::Black, square),
+                naive_leaper(square, &[(-1, -1), (1, -1)]),
+                "black pawn on {square:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn leaper_attacks_on_hand_checked_squares() {
+        // Read off a board rather than computed, so this disagrees with both
+        // implementations if they share a mistake.
+        assert_eq!(knight_attacks(Square::A1), set(&[Square::B3, Square::C2]));
+        assert_eq!(knight_attacks(Square::H8), set(&[Square::F7, Square::G6]));
+        assert_eq!(
+            knight_attacks(Square::D4),
+            set(&[
+                Square::C6,
+                Square::E6,
+                Square::B5,
+                Square::F5,
+                Square::B3,
+                Square::F3,
+                Square::C2,
+                Square::E2,
+            ])
+        );
+
+        assert_eq!(
+            king_attacks(Square::A1),
+            set(&[Square::A2, Square::B1, Square::B2])
+        );
+        assert_eq!(
+            king_attacks(Square::E4),
+            set(&[
+                Square::D5,
+                Square::E5,
+                Square::F5,
+                Square::D4,
+                Square::F4,
+                Square::D3,
+                Square::E3,
+                Square::F3,
+            ])
+        );
+
+        assert_eq!(pawn_attacks(Color::White, Square::A2), set(&[Square::B3]));
+        assert_eq!(pawn_attacks(Color::White, Square::H2), set(&[Square::G3]));
+        assert_eq!(
+            pawn_attacks(Color::White, Square::E4),
+            set(&[Square::D5, Square::F5])
+        );
+        assert_eq!(
+            pawn_attacks(Color::Black, Square::E4),
+            set(&[Square::D3, Square::F3])
+        );
+        // A pawn on the last rank attacks nothing, which is the correct answer for a
+        // position that cannot occur — not a special case the table has to know about.
+        assert!(pawn_attacks(Color::White, Square::E8).is_empty());
+        assert!(pawn_attacks(Color::Black, Square::E1).is_empty());
+    }
+
+    #[test]
+    fn leaper_counts_are_symmetric_across_the_board() {
+        // A knight on a1 and a knight on h8 must have the same move count; so must every
+        // other mirrored pair. Catches a mask applied to one edge but not the other.
+        for square in Square::ALL {
+            let mirrored = square.flip_rank();
+            assert_eq!(
+                knight_attacks(square).count(),
+                knight_attacks(mirrored).count(),
+                "{square:?} vs {mirrored:?}"
+            );
+            assert_eq!(
+                king_attacks(square).count(),
+                king_attacks(mirrored).count(),
+                "{square:?} vs {mirrored:?}"
+            );
+            assert_eq!(
+                pawn_attacks(Color::White, square).count(),
+                pawn_attacks(Color::Black, mirrored).count(),
+                "{square:?} vs {mirrored:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sliders_agree_with_an_independent_walker_over_many_occupancies() {
+        // The load-bearing correctness test for S1.4, and the reason S1.6 has something to
+        // verify against. 64 squares x 4,098 occupancies, three piece kinds.
+        let boards = occupancies(4_096);
+        for square in Square::ALL {
+            for &occupancy in &boards {
+                assert_eq!(
+                    RayWalk::rook_attacks(square, occupancy),
+                    naive_slider(square, occupancy, &ROOK_DELTAS),
+                    "rook on {square:?} through {:#018x}",
+                    occupancy.bits()
+                );
+                assert_eq!(
+                    RayWalk::bishop_attacks(square, occupancy),
+                    naive_slider(square, occupancy, &BISHOP_DELTAS),
+                    "bishop on {square:?} through {:#018x}",
+                    occupancy.bits()
+                );
+                assert_eq!(
+                    RayWalk::queen_attacks(square, occupancy),
+                    naive_slider(square, occupancy, &QUEEN_DELTAS),
+                    "queen on {square:?} through {:#018x}",
+                    occupancy.bits()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_blocker_is_attacked_and_the_square_beyond_it_is_not() {
+        // Stated on a concrete board rather than as a property, because the off-by-one here
+        // has two directions and a property test can be written to accept either.
+        let occupancy = set(&[Square::A4, Square::D1]);
+        let attacks = RayWalk::rook_attacks(Square::A1, occupancy);
+
+        assert!(attacks.contains(Square::A2));
+        assert!(attacks.contains(Square::A3));
+        assert!(attacks.contains(Square::A4), "the blocker is attacked");
+        assert!(!attacks.contains(Square::A5), "and nothing beyond it");
+        assert!(attacks.contains(Square::B1));
+        assert!(attacks.contains(Square::C1));
+        assert!(attacks.contains(Square::D1), "the blocker is attacked");
+        assert!(!attacks.contains(Square::E1), "and nothing beyond it");
+
+        // The same for a bishop, where the wrap bug would show up instead as an attack on
+        // the far side of the board.
+        let occupancy = Bitboard::from_square(Square::C3);
+        let attacks = RayWalk::bishop_attacks(Square::A1, occupancy);
+        assert_eq!(attacks, set(&[Square::B2, Square::C3]));
+    }
+
+    #[test]
+    fn a_slider_on_an_empty_board_reaches_the_edges() {
+        for square in Square::ALL {
+            let rook = RayWalk::rook_attacks(square, Bitboard::EMPTY);
+            assert_eq!(rook.count(), 14, "rook on {square:?}");
+            assert!(!rook.contains(square), "a rook does not attack itself");
+
+            let bishop = RayWalk::bishop_attacks(square, Bitboard::EMPTY);
+            assert!(!bishop.contains(square));
+        }
+
+        // A bishop's reach depends on the ring it stands in: 7 from a corner, 13 from the
+        // four central squares.
+        assert_eq!(
+            RayWalk::bishop_attacks(Square::A1, Bitboard::EMPTY).count(),
+            7
+        );
+        assert_eq!(
+            RayWalk::bishop_attacks(Square::D4, Bitboard::EMPTY).count(),
+            13
+        );
+    }
+
+    #[test]
+    fn a_fully_occupied_board_stops_every_ray_after_one_step() {
+        // The other end of `ray`'s loop: every first step lands on a blocker, so the result
+        // is exactly the king-step neighbourhood restricted to that piece's directions.
+        for square in Square::ALL {
+            let rook = RayWalk::rook_attacks(square, Bitboard::FULL);
+            let bishop = RayWalk::bishop_attacks(square, Bitboard::FULL);
+            assert_eq!(rook | bishop, king_attacks(square), "{square:?}");
+        }
+    }
+
+    #[test]
+    fn attacks_are_reciprocal_along_a_clear_ray() {
+        // If a rook on `a` attacks `b` through some occupancy, then a rook on `b` attacks
+        // `a` through the same occupancy — the ray between them is clear in both readings.
+        // A one-sided edge mask would break this without breaking any count.
+        for occupancy in occupancies(64) {
+            for a in Square::ALL {
+                for b in RayWalk::rook_attacks(a, occupancy) {
+                    assert!(
+                        RayWalk::rook_attacks(b, occupancy).contains(a),
+                        "rook {a:?} -> {b:?} through {:#018x}",
+                        occupancy.bits()
+                    );
+                }
+                for b in RayWalk::bishop_attacks(a, occupancy) {
+                    assert!(
+                        RayWalk::bishop_attacks(b, occupancy).contains(a),
+                        "bishop {a:?} -> {b:?} through {:#018x}",
+                        occupancy.bits()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_queen_is_a_rook_and_a_bishop_on_the_same_square() {
+        for occupancy in occupancies(256) {
+            for square in Square::ALL {
+                assert_eq!(
+                    RayWalk::queen_attacks(square, occupancy),
+                    RayWalk::rook_attacks(square, occupancy)
+                        | RayWalk::bishop_attacks(square, occupancy),
+                    "{square:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_occupied_squares_change_a_sliders_answer() {
+        // Adding a piece to a square a rook already cannot see must not change anything.
+        // This is what says the ray walk reads the occupancy along its own rays and not,
+        // say, its popcount.
+        for square in Square::ALL {
+            let baseline = RayWalk::rook_attacks(square, Bitboard::EMPTY);
+            for blind in Bitboard::FULL - baseline - Bitboard::from_square(square) {
+                assert_eq!(
+                    RayWalk::rook_attacks(square, Bitboard::from_square(blind)),
+                    baseline,
+                    "rook on {square:?} should not see {blind:?}"
+                );
+            }
+        }
+    }
+}

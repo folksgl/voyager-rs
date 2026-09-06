@@ -14,6 +14,8 @@
 //! Stage 1 fills this module in checkpoint order: the move vocabulary here at S1.3, attack
 //! generation at S1.4 and S1.6, bulk generation and legality at S1.8, and evasions at S1.9.
 
+mod attacks;
 mod moves;
 
+pub use attacks::{RayWalk, SlidingAttacks, king_attacks, knight_attacks, pawn_attacks};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};

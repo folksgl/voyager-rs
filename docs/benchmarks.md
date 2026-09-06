@@ -66,13 +66,25 @@ Consequences, applied to every target in the Stage 1 plan:
 
 ## Results
 
-Throughput is criterion's own, over the 8-record corpus in `benches/fen_parse.rs`. "Median"
-is the middle estimate of criterion's confidence interval.
+Throughput is criterion's own. "Median" is the middle estimate of criterion's confidence
+interval. The `parse`/`serialize` rows are over the 8-record corpus in
+`benches/fen_parse.rs`; the `attacks` rows are over the 64 squares × 64 occupancies sweep in
+`benches/attacks.rs`, so one "element" is one attack set computed.
 
-| Checkpoint | Bench                 | Metric           | Median   | Throughput  | Notes                                                        |
-| ---------- | --------------------- | ---------------- | -------- | ----------- | ------------------------------------------------------------ |
-| C0         | `parse/fen`           | time / 8 records | 820.3 ns | 519.7 MiB/s | Baseline. First run under `target-cpu=x86-64-v3`.            |
-| C0         | `serialize/to_string` | time / 8 records | 389.2 ns | 1.070 GiB/s | Baseline. Re-run 9% faster with no change — see noise floor. |
+| Checkpoint | Bench                    | Metric             | Median   | Throughput    | Notes                                                        |
+| ---------- | ------------------------ | ------------------ | -------- | ------------- | ------------------------------------------------------------ |
+| C0         | `parse/fen`              | time / 8 records   | 820.3 ns | 519.7 MiB/s   | Baseline. First run under `target-cpu=x86-64-v3`.            |
+| C0         | `serialize/to_string`    | time / 8 records   | 389.2 ns | 1.070 GiB/s   | Baseline. Re-run 9% faster with no change — see noise floor. |
+| S1.4       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.09 µs | 203.9 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 611.6 Melem/s.**        |
+| S1.4       | `attacks/bishop_raywalk` | time / 4,096 calls | 18.50 µs | 221.4 Melem/s | Ray-walk oracle. **S1.6 must reach ≥ 664.1 Melem/s.**        |
+
+The bishop is faster than the rook by ~8%, which is the expected shape rather than a
+surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates
+sooner. If S1.6's magics do _not_ show the same ordering that is worth a look, since a magic
+lookup's cost should not depend on ray length at all.
+
+Criterion baseline saved as `S1.4`. Compare against it with
+`cargo bench -p voyager --bench attacks -- --baseline S1.4`.
 
 ### Pending targets
 
@@ -80,7 +92,6 @@ Recorded here when the checkpoint that owns them lands.
 
 | Checkpoint | Bench                             | Gate                                                                                                   |
 | ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1.4       | `attacks/{rook,bishop}_raywalk`   | Baseline only — this is what S1.6 must beat.                                                           |
 | S1.5       | `parse/fen`                       | Regression ≤ 15% vs C0 after FEN rule S4 starts calling attack generation.                             |
 | S1.6       | `attacks/{rook,bishop}_magic`     | **≥ 3× ray-walk.** Below that the 840 KiB of tables is not paying for itself.                          |
 | S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |

@@ -38,5 +38,9 @@ criterion.workspace = true
 name = "fen_parse"
 harness = false
 
+[[bench]]
+name = "attacks"
+harness = false
+
 [lints]
 workspace = true
