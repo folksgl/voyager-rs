@@ -100,7 +100,7 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 | S1.5       | `parse/fen`              | time / 8 records   | 845.9 ns | 505.6 MiB/s   | **+3.1% vs C0** with FEN rule S4 running. Gate was ≤ 15%. Median of five. |
 | S1.6       | `attacks/rook_raywalk`   | time / 4,096 calls | 20.28 µs | 202.0 Melem/s | Re-measured alongside the magics. Within 1% of S1.4.                      |
 | S1.6       | `attacks/bishop_raywalk` | time / 4,096 calls | 21.02 µs | 194.8 Melem/s | **+13.6% vs S1.4** with no change to `attacks.rs` — see below.            |
-| S1.6       | `attacks/rook_magic`     | time / 4,096 calls | 7.061 µs | 580.1 Melem/s | **2.95× ray-walk. Gate was ≥ 3×: missed.** Median of three runs.          |
+| S1.6       | `attacks/rook_magic`     | time / 4,096 calls | 7.061 µs | 580.1 Melem/s | **2.95× ray-walk. Gate ≥ 3× missed; deferred to S1.10.** Median of three runs. |
 | S1.6       | `attacks/bishop_magic`   | time / 4,096 calls | 6.170 µs | 663.8 Melem/s | **3.28× ray-walk.** Gate met. Median of three runs.                       |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
@@ -168,6 +168,24 @@ to the same object — and it is not worth chasing, but it is recorded rather th
 over, because it is the ray-walk half of every ratio above and it moved in the direction that
 *flatters* the magics.
 
+#### Resolution: the gate is deferred to S1.10, not waived
+
+The miss was reported and the call taken deliberately: **S1.6 is accepted at 2.95× and the
+verdict moves to S1.10's whole-generator gate (magic ≥ 2.5× ray-walk on perft).** The
+reasoning, recorded so a later reader does not have to reconstruct it:
+
+- The 3× number was set to catch *broken indexing*. The bishop control shows the indexing is
+  sound, so the gate no longer measures what it was written to measure.
+- The attack-level sweep is a synthetic occupancy distribution. S1.10 measures the same
+  question on real boards, through the real generator, which is the number that actually
+  governs whether the 840 KiB is earning its place.
+- The one remaining lever — dropping the two bounds checks — needs `unsafe`, and INVARIANT 1
+  puts that behind a separate crate that opts out of `[lints] workspace = true`. That is a
+  package plus a decision record plus the INVARIANT 2 comparison, not a Stage 1 checkpoint.
+
+This is a deferral, not a waiver. If S1.10 comes in under 2.5×, the magics are back on trial
+and this row is the evidence trail.
+
 Criterion baseline saved as `S1.6`. Compare against it with
 `cargo bench -p voyager --bench attacks -- --baseline S1.6`.
 
@@ -183,6 +201,6 @@ Recorded here when the checkpoint that owns them lands.
 | S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |
 | S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |
 | S1.9       | `movegen/evasions`                | **≥ 2× generate-and-filter**, D-20's stated justification for a third generation path.                 |
-| S1.10      | `perft/startpos_d5_bulk_magic`    | Absolute NPS baseline; **floor ≥ 5 Mnps**; **magic ≥ 2.5× ray-walk**.                                  |
+| S1.10      | `perft/startpos_d5_bulk_magic`    | Absolute NPS baseline; **floor ≥ 5 Mnps**; **magic ≥ 2.5× ray-walk** — also carries S1.6's deferred verdict. |
 | S1.11      | differentials                     | Sampled tier **≤ 3 min** wall-clock.                                                                   |
 | S1.12      | CI tiers                          | Per-push tier **≤ 10 min** — D-40's whole tiering argument rests on this.                              |
