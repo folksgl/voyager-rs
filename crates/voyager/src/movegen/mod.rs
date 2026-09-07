@@ -16,12 +16,14 @@
 
 mod attacks;
 mod magic;
+mod make;
 mod moves;
 
 pub use attacks::{
     RayWalk, SlidingAttacks, is_attacked_by, king_attacks, knight_attacks, pawn_attacks,
 };
 pub use magic::{Magic, bishop_relevant_occupancy, rook_relevant_occupancy};
+pub use make::{Undo, make_move, unmake_move};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
 
 /// The sliding-attack backend the engine actually uses.

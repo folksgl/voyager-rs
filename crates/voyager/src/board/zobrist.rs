@@ -47,13 +47,6 @@
 //! the file unconditionally is the bug that record calls out by name — it gives otherwise
 //! identical positions different keys and silently loses every transposition between them.
 
-// Everything here is consumed from S1.7 (make/unmake) onward; until then the toggles have
-// no non-test caller and the compiler is right that they are dead. `allow` and not `expect`
-// for the reason recorded in `shift.rs`: under `--all-targets` the tests below call them, so
-// the lint does not fire in that build and the expectation is reported unfulfilled. Delete
-// this attribute when S1.7 lands.
-#![allow(dead_code, reason = "consumed from S1.7 onward; see the note above")]
-
 use crate::board::{CastlingRights, Color, File, Piece, PieceKind, Square};
 
 const _: () = assert!(size_of::<Key>() == 8);
@@ -185,8 +178,8 @@ const TABLES: Tables = build_tables();
 ///
 /// The one lookup path into the piece-square table, so [`Key`] and [`PawnKey`] cannot drift
 /// apart on how a pawn is indexed.
-fn piece_square_word(piece: Piece, square: Square) -> u64 {
-    TABLES.piece_square[piece.color.index()][piece.kind.index()][usize::from(square.index())]
+const fn piece_square_word(piece: Piece, square: Square) -> u64 {
+    TABLES.piece_square[piece.color.index()][piece.kind.index()][square.index() as usize]
 }
 
 /// The main position key: piece placement, side to move, castling rights, en passant.
@@ -252,13 +245,13 @@ impl Key {
     /// XOR is its own inverse, so one method covers both directions: the caller's context —
     /// lifting a piece or putting it down — says which is meant.
     #[must_use]
-    pub(crate) fn toggle_piece(self, piece: Piece, square: Square) -> Self {
+    pub(crate) const fn toggle_piece(self, piece: Piece, square: Square) -> Self {
         Self(self.0 ^ piece_square_word(piece, square))
     }
 
     /// Flips which side is to move.
     #[must_use]
-    pub(crate) fn toggle_side_to_move(self) -> Self {
+    pub(crate) const fn toggle_side_to_move(self) -> Self {
         Self(self.0 ^ TABLES.side_to_move)
     }
 
@@ -268,8 +261,8 @@ impl Key {
     /// change is `key.toggle_castling(old).toggle_castling(new)` — two XORs regardless of
     /// how many rights the move cleared.
     #[must_use]
-    pub(crate) fn toggle_castling(self, rights: CastlingRights) -> Self {
-        Self(self.0 ^ TABLES.castling[usize::from(rights.bits() & 0b1111)])
+    pub(crate) const fn toggle_castling(self, rights: CastlingRights) -> Self {
+        Self(self.0 ^ TABLES.castling[(rights.bits() & 0b1111) as usize])
     }
 
     /// Adds or removes the word for an en-passant target on `file`.
@@ -278,8 +271,8 @@ impl Key {
     /// en-passant target cannot both be legal. INVARIANT 9 governs *when* this may be
     /// called; see the module documentation.
     #[must_use]
-    pub(crate) fn toggle_en_passant_file(self, file: File) -> Self {
-        Self(self.0 ^ TABLES.en_passant_file[usize::from(file.index() & 0b111)])
+    pub(crate) const fn toggle_en_passant_file(self, file: File) -> Self {
+        Self(self.0 ^ TABLES.en_passant_file[(file.index() & 0b111) as usize])
     }
 }
 
@@ -295,7 +288,7 @@ impl PawnKey {
 
     /// Adds or removes a pawn of `color` on `square`.
     #[must_use]
-    pub(crate) fn toggle_pawn(self, color: Color, square: Square) -> Self {
+    pub(crate) const fn toggle_pawn(self, color: Color, square: Square) -> Self {
         Self(self.0 ^ piece_square_word(Piece::new(color, PieceKind::Pawn), square))
     }
 }
@@ -303,10 +296,18 @@ impl PawnKey {
 impl MaterialKey {
     /// The key of a position with no pieces at all.
     ///
-    /// Note that this is *not* the key of a bare-kings position: that one has a count of
-    /// zero for five kinds and one for the king, and every count contributes a word. Use
-    /// `MaterialKey::from_counts` rather than assuming zero counts hash to nothing.
+    /// Note that this is *not* the key of a bare-kings position, and it is *not* the key of
+    /// an empty board either — that is the crate-internal `EMPTY_BOARD`. Every count contributes a
+    /// word, zero included, so this is the XOR identity rather than any position's key.
     pub const EMPTY: Self = Self(0);
+
+    /// The key of a board with no pieces on it at all.
+    ///
+    /// The XOR of twelve "this side has zero of this kind" words, which is emphatically not
+    /// [`MaterialKey::EMPTY`]. `Position::empty()` starts here, and getting that wrong makes
+    /// `assert_consistent` fail on every position rather than on an interesting one — which
+    /// is the good failure mode, but only because this constant exists to be named.
+    pub(crate) const EMPTY_BOARD: Self = Self::from_counts([[0; 6]; 2]);
 
     /// The raw 64 bits.
     #[must_use]
@@ -320,8 +321,8 @@ impl MaterialKey {
     /// Counts above ten cannot arise on a chessboard; `count` is masked rather than checked
     /// so this cannot panic inside make/unmake (see [`MATERIAL_SLOTS`]).
     #[must_use]
-    pub(crate) fn toggle_count(self, piece: Piece, count: u8) -> Self {
-        let slot = usize::from(count) & (MATERIAL_SLOTS - 1);
+    pub(crate) const fn toggle_count(self, piece: Piece, count: u8) -> Self {
+        let slot = count as usize & (MATERIAL_SLOTS - 1);
         Self(self.0 ^ TABLES.material[piece.color.index()][piece.kind.index()][slot])
     }
 
@@ -331,13 +332,23 @@ impl MaterialKey {
     /// what makes "a pure function of the material counts" true by construction rather than
     /// by inspection of make/unmake.
     #[must_use]
-    pub(crate) fn from_counts(counts: [[u8; 6]; 2]) -> Self {
+    pub(crate) const fn from_counts(counts: [[u8; 6]; 2]) -> Self {
+        // An index-`while` loop rather than the obvious `for` over `Color::ALL`: this has to
+        // be `const fn` so that `EMPTY_BOARD` exists as a constant, and `const fn` bodies
+        // cannot use iterators. The order does not matter — XOR commutes — but it is kept the
+        // same as every other table walk in this file so the two read alike.
         let mut key = Self::EMPTY;
-        for color in Color::ALL {
-            for kind in PieceKind::ALL {
-                let count = counts[color.index()][kind.index()];
-                key = key.toggle_count(Piece::new(color, kind), count);
+        let mut color = 0;
+        while color < 2 {
+            let mut kind = 0;
+            while kind < 6 {
+                key = key.toggle_count(
+                    Piece::new(Color::ALL[color], PieceKind::ALL[kind]),
+                    counts[color][kind],
+                );
+                kind += 1;
             }
+            color += 1;
         }
         key
     }

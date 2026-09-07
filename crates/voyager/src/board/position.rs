@@ -1,7 +1,7 @@
 //! A full chess position: piece placement plus the state FEN's other five fields carry.
 
 use super::shift::{east, north, north_east, north_west, south, south_east, south_west, west};
-use super::{Bitboard, Color, Piece, PieceKind, Square};
+use super::{Bitboard, CastlingRights, Color, Key, MaterialKey, PawnKey, Piece, PieceKind, Square};
 
 /// Offset of the colorless piece-kind bitboards within [`Position::piece_bb`].
 const KIND_BASE: usize = 2;
@@ -20,49 +20,28 @@ const RANK_1: Bitboard = Bitboard::from_bits(0x0000_0000_0000_00ff);
 /// The a8..h8 rank.
 const RANK_8: Bitboard = Bitboard::from_bits(0xff00_0000_0000_0000);
 
-/// Which castlings remain potentially legal.
+/// The main key of a board with no pieces, White to move, no rights and no en-passant target.
 ///
-/// The bits are ordered so that numeric descent is the canonical `KQkq` spelling,
-/// which is what lets a parser check ordering and uniqueness with one comparison.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub struct CastlingRights(u8);
+/// Not [`Key::EMPTY`]: the castling table holds one independent word per four-bit mask, mask
+/// zero included, so "no rights" is a word rather than the absence of one. That is what makes
+/// a rights change two XORs instead of up to four (see `zobrist.rs`), and it is why the empty
+/// board has to name its starting key rather than assume it.
+const EMPTY_KEY: Key = Key::EMPTY.toggle_castling(CastlingRights::NONE);
 
-impl CastlingRights {
-    /// No side may castle.
-    pub const NONE: Self = Self(0);
-    /// White may castle kingside.
-    pub const WHITE_KING: Self = Self(0b1000);
-    /// White may castle queenside.
-    pub const WHITE_QUEEN: Self = Self(0b0100);
-    /// Black may castle kingside.
-    pub const BLACK_KING: Self = Self(0b0010);
-    /// Black may castle queenside.
-    pub const BLACK_QUEEN: Self = Self(0b0001);
+/// The four piece kinds that contribute to the game phase, and what each is worth.
+///
+/// CONSTANTS.md pins the formula as `min(24, N + B + 2R + 4Q)` over both sides, and D-10
+/// requires it be *derived* from the incremental counts on every call rather than stored —
+/// "storing it separately buys nothing and adds an inverse to get wrong".
+const PHASE_WEIGHTS: [(PieceKind, u32); 4] = [
+    (PieceKind::Knight, 1),
+    (PieceKind::Bishop, 1),
+    (PieceKind::Rook, 2),
+    (PieceKind::Queen, 4),
+];
 
-    /// Creates rights from the raw four-bit mask.
-    #[must_use]
-    pub(crate) const fn from_bits(bits: u8) -> Self {
-        Self(bits & 0b1111)
-    }
-
-    /// The raw four-bit mask.
-    #[must_use]
-    pub const fn bits(self) -> u8 {
-        self.0
-    }
-
-    /// Whether every right in `other` is present.
-    #[must_use]
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    /// Whether no side may castle.
-    #[must_use]
-    pub const fn is_empty(self) -> bool {
-        self.0 == 0
-    }
-}
+/// The phase of a position with every piece still on the board.
+const MAX_PHASE: u32 = 24;
 
 /// A position-legality rule from the FEN specification's semantic stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -109,6 +88,14 @@ pub struct Position {
     halfmove_clock: u16,
     /// The full move number, starting at one.
     fullmove_number: u16,
+    /// The main position key, maintained incrementally (D-10, D-11).
+    key: Key,
+    /// The pawn-structure key, maintained incrementally.
+    pawn_key: PawnKey,
+    /// The material key, maintained incrementally.
+    material_key: MaterialKey,
+    /// How many of each kind each side has, indexed by colour then kind.
+    material_counts: [[u8; 6]; 2],
 }
 
 impl Position {
@@ -124,6 +111,10 @@ impl Position {
             en_passant: None,
             halfmove_clock: 0,
             fullmove_number: 1,
+            key: EMPTY_KEY,
+            pawn_key: PawnKey::EMPTY,
+            material_key: MaterialKey::EMPTY_BOARD,
+            material_counts: [[0; 6]; 2],
         }
     }
 
@@ -165,24 +156,72 @@ impl Position {
             );
         }
 
-        position.castling = CastlingRights::from_bits(0b1111);
+        position.set_castling(CastlingRights::ALL);
         position
     }
 
-    /// Places `piece` on `square`, updating both representations.
+    /// Places `piece` on `square`, updating both representations and every derived field.
     ///
-    /// Any piece already on the square is replaced.
+    /// Any piece already on the square is removed first, so this is total rather than
+    /// conditional on the square being free.
+    ///
+    /// The Zobrist and material updates live here rather than in make/unmake, and that is the
+    /// design decision the rest of S1.7 rests on: every construction path in the crate —
+    /// [`Position::startpos`], the FEN parser, the EPD parser — reaches a position through
+    /// `put`, so all three keys and the material counts come out right with no second code
+    /// path and no "remember to refresh" step for a future caller to forget.
     pub(crate) fn put(&mut self, square: Square, piece: Piece) {
-        let index = usize::from(square.index());
-        if let Some(previous) = self.mailbox[index] {
-            let mask = Bitboard::from_square(square);
-            self.piece_bb[previous.color.index()] -= mask;
-            self.piece_bb[KIND_BASE + previous.kind.index()] -= mask;
-        }
+        self.remove(square);
+
         self.piece_bb[piece.color.index()] = self.piece_bb[piece.color.index()].set(square);
         self.piece_bb[KIND_BASE + piece.kind.index()] =
             self.piece_bb[KIND_BASE + piece.kind.index()].set(square);
-        self.mailbox[index] = Some(piece);
+        self.mailbox[usize::from(square.index())] = Some(piece);
+
+        self.key = self.key.toggle_piece(piece, square);
+        if piece.kind == PieceKind::Pawn {
+            self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
+        }
+
+        let count = self.material_counts[piece.color.index()][piece.kind.index()];
+        self.material_key = self
+            .material_key
+            .toggle_count(piece, count)
+            .toggle_count(piece, count + 1);
+        self.material_counts[piece.color.index()][piece.kind.index()] = count + 1;
+    }
+
+    /// Lifts whatever stands on `square` off the board, returning it.
+    ///
+    /// The exact inverse of [`Position::put`] on every field, which is what makes the whole
+    /// make/unmake sequence an XOR involution — see `movegen::make`.
+    pub(crate) fn remove(&mut self, square: Square) -> Option<Piece> {
+        let index = usize::from(square.index());
+        let piece = self.mailbox[index]?;
+
+        let mask = Bitboard::from_square(square);
+        self.piece_bb[piece.color.index()] -= mask;
+        self.piece_bb[KIND_BASE + piece.kind.index()] -= mask;
+        self.mailbox[index] = None;
+
+        self.key = self.key.toggle_piece(piece, square);
+        if piece.kind == PieceKind::Pawn {
+            self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
+        }
+
+        let count = self.material_counts[piece.color.index()][piece.kind.index()];
+        // The count cannot be zero while the mailbox holds the piece, and `assert_consistent`
+        // is what proves that rather than this line. `saturating_sub` keeps a corrupted count
+        // from turning into a panic inside make/unmake, which rec 3.1 puts off limits.
+        debug_assert!(count > 0, "material count disagrees with the mailbox");
+        let next = count.saturating_sub(1);
+        self.material_key = self
+            .material_key
+            .toggle_count(piece, count)
+            .toggle_count(piece, next);
+        self.material_counts[piece.color.index()][piece.kind.index()] = next;
+
+        Some(piece)
     }
 
     /// The piece on `square`, if any.
@@ -239,19 +278,123 @@ impl Position {
         self.fullmove_number
     }
 
-    /// Sets the side to move.
-    pub(crate) const fn set_side_to_move(&mut self, color: Color) {
-        self.side_to_move = color;
+    /// The main position key (D-11), maintained incrementally.
+    #[must_use]
+    pub const fn key(&self) -> Key {
+        self.key
     }
 
-    /// Sets the castling rights.
-    pub(crate) const fn set_castling(&mut self, castling: CastlingRights) {
+    /// The pawn-structure key.
+    #[must_use]
+    pub const fn pawn_key(&self) -> PawnKey {
+        self.pawn_key
+    }
+
+    /// The material key.
+    #[must_use]
+    pub const fn material_key(&self) -> MaterialKey {
+        self.material_key
+    }
+
+    /// How many pieces of `kind` `color` has.
+    #[must_use]
+    pub const fn count(&self, color: Color, kind: PieceKind) -> u8 {
+        self.material_counts[color.index()][kind.index()]
+    }
+
+    /// The game phase, `min(24, N + B + 2R + 4Q)` over both sides.
+    ///
+    /// Derived on every call from the incremental counts and never stored — D-10 rejects a
+    /// stored phase field outright, because it "buys nothing and adds an inverse to get
+    /// wrong". Four multiply-adds is the whole cost.
+    #[must_use]
+    pub fn phase(&self) -> u32 {
+        let mut phase = 0;
+        for color in Color::ALL {
+            for (kind, weight) in PHASE_WEIGHTS {
+                phase += weight * u32::from(self.count(color, kind));
+            }
+        }
+        phase.min(MAX_PHASE)
+    }
+
+    /// Sets the side to move, updating the key.
+    ///
+    /// See [`Position::set_en_passant`] for why this may not be called while an en-passant
+    /// target is set.
+    pub(crate) fn set_side_to_move(&mut self, color: Color) {
+        debug_assert!(
+            self.en_passant.is_none(),
+            "the side to move may not change while an en-passant target is set"
+        );
+        if self.side_to_move != color {
+            self.side_to_move = color;
+            self.key = self.key.toggle_side_to_move();
+        }
+    }
+
+    /// Sets the castling rights, updating the key.
+    ///
+    /// Two XORs whatever the change, because the table holds one word per four-bit mask.
+    pub(crate) fn set_castling(&mut self, castling: CastlingRights) {
+        self.key = self
+            .key
+            .toggle_castling(self.castling)
+            .toggle_castling(castling);
         self.castling = castling;
     }
 
-    /// Sets the en passant target square.
-    pub(crate) const fn set_en_passant(&mut self, square: Option<Square>) {
+    /// Sets the en passant target square, updating the key if — and only if — the target is
+    /// one a pseudo-legal capture can actually reach.
+    ///
+    /// # The ordering rule
+    ///
+    /// INVARIANT 9 makes the key's en-passant contribution a function of the *target, the side
+    /// to move and the board* rather than of the target alone, so this method toggles the old
+    /// contribution out and the new one in under whatever board it is called against. That is
+    /// correct exactly as long as the board and the side to move never change while a target
+    /// is set — so the discipline, stated once and asserted in the two methods it constrains,
+    /// is: **the en-passant square is cleared first and set last, around every board or
+    /// side-to-move change.** `movegen::make` is written to that order, and the FEN and EPD
+    /// parsers already read the field last.
+    ///
+    /// The target itself is stored unconditionally, following `docs/fen.md` §5.3's classic
+    /// convention (recorded after every double push, capturable or not) — that is what
+    /// round-trips through FEN serialization. INVARIANT 9 governs the *hashing*, not the
+    /// storage, which is precisely why the two are allowed to differ.
+    pub(crate) fn set_en_passant(&mut self, square: Option<Square>) {
+        if let Some(file) = self.hashed_en_passant_file() {
+            self.key = self.key.toggle_en_passant_file(file);
+        }
         self.en_passant = square;
+        if let Some(file) = self.hashed_en_passant_file() {
+            self.key = self.key.toggle_en_passant_file(file);
+        }
+    }
+
+    /// The file the main key hashes for the current en-passant target, if it hashes one.
+    ///
+    /// INVARIANT 9: the file is hashed **only when a pseudo-legal en-passant capture actually
+    /// exists**, because hashing it unconditionally gives otherwise-identical positions
+    /// different keys and silently loses every transposition between them.
+    ///
+    /// Decided by a pawn-shift test over [`shift`](super::shift) and not by a call into
+    /// `movegen::attacks`: D-11 records that distinction as a blocker boundary, so that
+    /// make/unmake does not wait on the attack generator. A test in `movegen::make` asserts
+    /// the two agree, which D-11 also asks for by name.
+    fn hashed_en_passant_file(&self) -> Option<super::File> {
+        let target = Bitboard::from_square(self.en_passant?);
+        // The capturing pawn stands one rank *behind* the target from the mover's point of
+        // view: a White capture onto rank 6 comes from rank 5, so shift the target south.
+        let origins = match self.side_to_move {
+            Color::White => south_east(target) | south_west(target),
+            Color::Black => north_east(target) | north_west(target),
+        };
+        if (origins & self.pieces(self.side_to_move, PieceKind::Pawn)).is_empty() {
+            None
+        } else {
+            self.en_passant.map(Square::file)
+        }
     }
 
     /// Sets the halfmove clock and fullmove number.
@@ -433,6 +576,107 @@ impl Position {
     }
 }
 
+/// D-10's obligation: every incrementally maintained field can be recomputed from scratch.
+impl Position {
+    /// All four derived fields, recomputed from the mailbox alone.
+    ///
+    /// The mailbox is the source of truth here rather than the bitboards, so this is genuinely
+    /// independent of the path make/unmake takes: that path is a sequence of XOR toggles, this
+    /// is a walk. `assert_consistent` compares the two.
+    #[cfg(debug_assertions)]
+    fn derived_state(&self) -> (Key, PawnKey, MaterialKey, [[u8; 6]; 2]) {
+        let mut key = Key::EMPTY;
+        let mut pawn_key = PawnKey::EMPTY;
+        let mut counts = [[0u8; 6]; 2];
+
+        for square in Square::ALL {
+            let Some(piece) = self.piece_at(square) else {
+                continue;
+            };
+            key = key.toggle_piece(piece, square);
+            if piece.kind == PieceKind::Pawn {
+                pawn_key = pawn_key.toggle_pawn(piece.color, square);
+            }
+            counts[piece.color.index()][piece.kind.index()] += 1;
+        }
+
+        if self.side_to_move == Color::Black {
+            key = key.toggle_side_to_move();
+        }
+        key = key.toggle_castling(self.castling);
+        if let Some(file) = self.hashed_en_passant_file() {
+            key = key.toggle_en_passant_file(file);
+        }
+
+        (key, pawn_key, MaterialKey::from_counts(counts), counts)
+    }
+
+    /// Checks every redundant and incremental field against a from-scratch recompute.
+    ///
+    /// INVARIANT 8 requires this of every incrementally maintained field, and rec 3.2 requires
+    /// it be **one** function rather than asserts scattered through make/unmake: one place to
+    /// extend when D-10's piece-square accumulator or D-25's NNUE accumulator arrives, and one
+    /// thing for S1.10's authoritative perft mode to switch on.
+    ///
+    /// # What it deliberately does not check
+    ///
+    /// Reachability and sanity. S1.8's `legal_destinations` builds a colour-flipped clone in
+    /// which the side not to move may be capturable, and generates from it (rec 3.2, D-40). A
+    /// position that could not arise in a game is not an inconsistent one.
+    #[cfg(debug_assertions)]
+    pub(crate) fn assert_consistent(&self) {
+        for square in Square::ALL {
+            let mailbox = self.piece_at(square);
+            let boards = Color::ALL.into_iter().find_map(|color| {
+                if !self.by_color(color).contains(square) {
+                    return None;
+                }
+                PieceKind::ALL
+                    .into_iter()
+                    .find(|&kind| self.by_kind(kind).contains(square))
+                    .map(|kind| Piece::new(color, kind))
+            });
+            assert_eq!(
+                mailbox, boards,
+                "bitboards and mailbox disagree on {square:?}"
+            );
+        }
+
+        assert!(
+            (self.by_color(Color::White) & self.by_color(Color::Black)).is_empty(),
+            "a square is occupied by both colours"
+        );
+
+        let (key, pawn_key, material_key, counts) = self.derived_state();
+        assert_eq!(self.key, key, "the main key is stale");
+        assert_eq!(self.pawn_key, pawn_key, "the pawn key is stale");
+        assert_eq!(self.material_key, material_key, "the material key is stale");
+        assert_eq!(
+            self.material_counts, counts,
+            "the material counts are stale"
+        );
+    }
+
+    /// Desynchronizes the mailbox from the bitboards, to prove `assert_consistent` is not
+    /// vacuous.
+    #[cfg(test)]
+    pub(crate) fn corrupt_mailbox(&mut self, square: Square) {
+        self.mailbox[usize::from(square.index())] = None;
+    }
+
+    /// Corrupts the main key, for the same reason.
+    #[cfg(test)]
+    pub(crate) fn corrupt_key(&mut self) {
+        self.key = self.key.toggle_side_to_move();
+    }
+
+    /// Corrupts a material count, for the same reason.
+    #[cfg(test)]
+    pub(crate) fn corrupt_material_count(&mut self, color: Color, kind: PieceKind) {
+        self.material_counts[color.index()][kind.index()] += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -463,6 +707,121 @@ mod tests {
         let start = Position::startpos();
         assert_eq!(start.check_placement_rules(), Ok(()));
         assert_eq!(start.check_state_rules(), Ok(()));
+    }
+
+    /// The pair of records INVARIANT 9 is about: identical boards, one with an en-passant
+    /// target recorded and one without.
+    const NO_CAPTURER: (&str, &str) = (
+        "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq d6 0 3",
+        "rnbqkbnr/ppp1pppp/8/3p4/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 3",
+    );
+    /// The same pair, with a white pawn on e5 that can actually take on d6.
+    const WITH_CAPTURER: (&str, &str) = (
+        "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+        "rnbqkbnr/ppp1pppp/8/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3",
+    );
+
+    fn parse(record: &str) -> Position {
+        fen::parse(record).expect("a valid record")
+    }
+
+    /// Parses without Stage B, for the deliberately illegal boards below — an empty board and
+    /// a nine-queens-a-side one are exactly the positions `assert_consistent` must accept and
+    /// the legality rules must not.
+    fn parse_illegal(record: &str) -> Position {
+        let options = fen::Options {
+            stage_b: false,
+            ..fen::Options::default()
+        };
+        fen::parse_with(record, options).expect("a syntactically valid record")
+    }
+
+    #[test]
+    fn the_en_passant_file_is_hashed_only_when_a_capture_exists() {
+        // INVARIANT 9. Hashing the file unconditionally would make the first pair differ,
+        // which is exactly the silent loss of transpositions D-11 calls a bug rather than a
+        // nicety: two positions that are the same position for search purposes, under two
+        // different keys.
+        let (target, none) = NO_CAPTURER;
+        assert_eq!(parse(target).key(), parse(none).key());
+
+        let (target, none) = WITH_CAPTURER;
+        assert_ne!(parse(target).key(), parse(none).key());
+    }
+
+    #[test]
+    fn the_en_passant_square_is_stored_whether_or_not_it_is_hashed() {
+        // The key and the field answer different questions: `docs/fen.md` §5.3's classic
+        // convention records the square after every double push, and it has to survive a FEN
+        // round-trip even when no capture is available to hash it.
+        let (target, _) = NO_CAPTURER;
+        let position = parse(target);
+        assert_eq!(position.en_passant(), Some(Square::D6));
+        assert_eq!(fen::serialize(&position), target);
+    }
+
+    #[test]
+    fn every_construction_path_leaves_a_consistent_position() {
+        let records = [
+            fen::STARTING_POSITION,
+            NO_CAPTURER.0,
+            WITH_CAPTURER.0,
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "8/8/8/8/8/8/8/8 w - - 0 1",
+        ];
+        for record in records {
+            parse_illegal(record).assert_consistent();
+        }
+        Position::empty().assert_consistent();
+        Position::startpos().assert_consistent();
+    }
+
+    #[test]
+    #[should_panic(expected = "bitboards and mailbox disagree")]
+    fn assert_consistent_catches_a_desynchronized_mailbox() {
+        let mut position = Position::startpos();
+        position.corrupt_mailbox(Square::E2);
+        position.assert_consistent();
+    }
+
+    #[test]
+    #[should_panic(expected = "the main key is stale")]
+    fn assert_consistent_catches_a_stale_key() {
+        let mut position = Position::startpos();
+        position.corrupt_key();
+        position.assert_consistent();
+    }
+
+    #[test]
+    #[should_panic(expected = "the material counts are stale")]
+    fn assert_consistent_catches_a_stale_material_count() {
+        let mut position = Position::startpos();
+        position.corrupt_material_count(Color::White, PieceKind::Knight);
+        position.assert_consistent();
+    }
+
+    #[test]
+    fn material_counts_and_phase_track_the_board() {
+        let start = Position::startpos();
+        for color in Color::ALL {
+            assert_eq!(start.count(color, PieceKind::Pawn), 8);
+            assert_eq!(start.count(color, PieceKind::Knight), 2);
+            assert_eq!(start.count(color, PieceKind::Bishop), 2);
+            assert_eq!(start.count(color, PieceKind::Rook), 2);
+            assert_eq!(start.count(color, PieceKind::Queen), 1);
+            assert_eq!(start.count(color, PieceKind::King), 1);
+        }
+        assert_eq!(start.phase(), MAX_PHASE);
+        assert_eq!(Position::empty().phase(), 0);
+
+        // A bare-kings-plus-pawns ending: pawns carry no phase weight at all.
+        let pawns = parse_illegal("4k3/pppppppp/8/8/8/8/PPPPPPPP/4K3 w - - 0 1");
+        assert_eq!(pawns.phase(), 0);
+
+        // Nine queens a side would be 72 unclamped; the formula is capped.
+        let queens = parse_illegal("qqqqkqqq/qqqqqqqq/8/8/8/8/QQQQQQQQ/QQQQKQQQ w - - 0 1");
+        assert_eq!(queens.phase(), MAX_PHASE);
     }
 
     #[test]

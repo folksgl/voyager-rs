@@ -30,6 +30,14 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - The undo record is a linear per-ply `Undo` token, not a `StateInfo` frame: `make_move` returns it,
   `unmake_move` consumes it, and it derives neither `Clone` nor `Copy`. Check and pin masks are
   **not** in it — they are recomputed per node into a node-local `CheckInfo` (D-9 amended, D-10).
+- **make/unmake is not in this module.** `Move` is a `movegen` type, so for the same reason as
+  `is_pseudo_legal` they are free functions `movegen::make_move(&mut Position, Move) -> Undo` and
+  `movegen::unmake_move(&mut Position, Move, Undo)`, in `movegen/make.rs` (D-9 amended, D-5).
+  What lives here is what they reach for: `put`/`remove` and the state setters, which maintain the
+  three keys and the material counts themselves, and `Position::assert_consistent`.
+- The en-passant square is cleared first and set last, around every board or side-to-move change.
+  INVARIANT 9's hashing predicate reads the board *and* the side to move, so `set_en_passant` is
+  order-sensitive and both `make_move` and `unmake_move` are written to that order (D-11).
 - Required primitives that do not exist yet: `Position::mirror()` (D-28, castling rights and en
   passant included). `is_pseudo_legal` is **not** one of them — under D-5's layering it is
   `movegen::is_pseudo_legal(&Position, Move)`, a free function, because `Move` is a `movegen` type.

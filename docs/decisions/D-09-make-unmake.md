@@ -55,6 +55,30 @@ since neither can be shared" becomes true by construction rather than by discipl
 record without applying it, are **unrepresentable** rather than merely wrong — which is the point,
 since this record already observes that "the inverse bugs make/unmake invites are silent."
 
+## Amendment: where it lives, and how linear `Undo` really is
+
+Both points were settled by writing the code at S1.7 and are recorded here rather than left as
+folklore.
+
+**`make_move` and `unmake_move` are free functions in `movegen`, not methods on `Position`.**
+`Move` is a `movegen` type (D-13) and INVARIANT 3 forbids `board` from depending on `movegen`,
+so `Position::make_move` cannot be written at all. This is the same resolution `is_pseudo_legal`
+already has for the same reason, and D-5 anticipated it: it describes make/unmake reaching into
+the position from outside `board::position` through the `pub(crate)` mutators, which is exactly
+what these functions do. D-11's note that "make/unmake does not wait on the attack generator"
+is a statement about **build order** and is unaffected — nothing in `movegen::make` calls
+`movegen::attacks`.
+
+**The claim above that dropping an undo record is "unrepresentable" is half true.** Rust has no
+linear types. Deriving neither `Clone` nor `Copy` makes *unmaking twice with one token* a hard
+compile error, and that half holds exactly. *Dropping* a token without applying it is caught
+only by `#[must_use]` at the `make_move` call site; once bound to a variable it can be dropped
+like any other value. A `Drop` impl that panicked would close the gap at the cost of
+`mem::forget` in the hot path, and was not taken. The compensating control is elsewhere and is
+stronger: because the make/unmake sequence is an exact XOR involution, `unmake_move` rebuilds
+all three keys on its own and `debug_assert!`s them against the token's copies at every ply of
+every debug-build perft — so a mispaired or skipped token fails loudly rather than silently.
+
 ## Why
 
 - Copy-make is trivially correct and genuinely competitive while a position is ~200 bytes, but the

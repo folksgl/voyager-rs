@@ -102,6 +102,11 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 | S1.6       | `attacks/bishop_raywalk` | time / 4,096 calls | 21.02 µs | 194.8 Melem/s | **+13.6% vs S1.4** with no change to `attacks.rs` — see below.            |
 | S1.6       | `attacks/rook_magic`     | time / 4,096 calls | 7.061 µs | 580.1 Melem/s | **2.95× ray-walk. Gate ≥ 3× missed; deferred to S1.10.** Median of three runs. |
 | S1.6       | `attacks/bishop_magic`   | time / 4,096 calls | 6.170 µs | 663.8 Melem/s | **3.28× ray-walk.** Gate met. Median of three runs.                       |
+| S1.7       | `make_unmake/game_replay` | time / 33 pairs   | 1.269 µs | 26.02 Mpair/s | Release. Opera Game replayed and unwound. Baseline, no gate.              |
+| S1.7       | `make_unmake/move_types` | time / 16 pairs    | 566.0 ns | 28.27 Mpair/s | Release. All sixteen move shapes, one each. Baseline, no gate.            |
+| S1.7       | `make_unmake/game_replay` | time / 33 pairs   | 16.22 µs | 2.035 Mpair/s | **Optimized, `debug_assertions` on** — `assert_consistent` costs 12.8×.  |
+| S1.7       | `make_unmake/move_types` | time / 16 pairs    | 7.308 µs | 2.189 Mpair/s | Optimized, assertions on. 12.9× the release figure.                       |
+| S1.7       | `make_unmake/game_replay` | time / 33 pairs   | 1.057 ms | 31.21 Kpair/s | **Dev profile** (unoptimized, assertions on) — 834× release. See below.  |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
 surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates
@@ -192,13 +197,44 @@ Criterion baseline saved as `S1.6`. Compare against it with
 Criterion baseline saved as `S1.4`. Compare against it with
 `cargo bench -p voyager --bench attacks -- --baseline S1.4`.
 
+### S1.7: what `assert_consistent` costs, and what that means for S1.8
+
+Three builds of the same two benches, because the difference between them is the whole point
+of measuring here rather than only at S1.10:
+
+| Build                                      | `game_replay` | pairs/s   | vs release |
+| ------------------------------------------ | ------------- | --------- | ---------- |
+| `[profile.bench]`, assertions off           | 1.269 µs      | 26.02 M   | 1×         |
+| `-C debug-assertions=yes`, same optimization | 16.22 µs      | 2.035 M   | **12.8×**  |
+| `--profile dev`, unoptimized + assertions   | 1.057 ms      | 31.21 K   | **834×**   |
+
+Both slow builds are legitimate configurations the project actually runs, and the two numbers
+answer two different questions.
+
+**The middle row is D-40's authoritative-mode budget.** S1.10's slow perft runs optimized with
+`debug_assertions` on, which is what INVARIANT 8 asks for, and it will therefore run at roughly
+a thirteenth of bulk speed. That is a cost worth paying for a nightly gate and not one worth
+paying per push, which is exactly the tiering D-40 already argues for — this is the first
+measurement that puts a number on it.
+
+**The bottom row is a warning about S1.8.** The plan has `cargo test` running the six standard
+positions to depth 4, and the default test profile is the 31.2 K pairs/s one. Kiwipete alone at
+depth 4 is 4,085,603 nodes, so that single position is on the order of two minutes of
+make/unmake before generation is counted at all. Left as it is, the per-push suite would spend
+most of its time in the dev profile's un-inlined `Position` accessors rather than in anything
+under test. The obvious remedies — a `#[cfg(not(debug_assertions))]` depth ladder, an
+`#[ignore]`d deep tier, or `[profile.test] opt-level = 2` — are S1.8's call and are recorded
+here rather than decided now.
+
+For scale, the same effect is already visible in the S1.7 suite: the 10,000-playout round-trip
+test walks 200,000 make/unmake pairs and takes 7.2 s of `cargo test`'s 7.7 s total.
+
 ### Pending targets
 
 Recorded here when the checkpoint that owns them lands.
 
 | Checkpoint | Bench                             | Gate                                                                                                   |
 | ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1.7       | `make_unmake/pairs`               | Baseline, release and debug, so the cost of `assert_consistent` is known before S1.10 runs with it on. |
 | S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |
 | S1.9       | `movegen/evasions`                | **≥ 2× generate-and-filter**, D-20's stated justification for a third generation path.                 |
 | S1.10      | `perft/startpos_d5_bulk_magic`    | Absolute NPS baseline; **floor ≥ 5 Mnps**; **magic ≥ 2.5× ray-walk** — also carries S1.6's deferred verdict. |

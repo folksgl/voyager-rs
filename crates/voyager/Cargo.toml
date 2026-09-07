@@ -42,5 +42,9 @@ harness = false
 name = "attacks"
 harness = false
 
+[[bench]]
+name = "make_unmake"
+harness = false
+
 [lints]
 workspace = true
