@@ -32,8 +32,9 @@ D-28's mirror-symmetry corpus, the legal-move oracle behind the first of D-40's
 two differentials and the position corpus for the second, and D-39's bench position selection.
 
 **Amended 2026-10-02 by D-25.** `derived.db` no longer supplies Texel labels, because there is no
-Texel tuner. Its `sf_cp` / `sf_mate` columns remain available as a comparison oracle, never as
-training data for the shipped net, which comes from the separate net project.
+Texel tuner. Its `sf_cp` / `sf_mate` columns remain available as a comparison oracle. What the
+shipped net was trained on is the net project's decision, recorded in its provenance file (D-4);
+the labels point below still applies to anything it uses.
 
 `chess_analysis.db` is used **only** as the FEN source and for its derived features. Never fit on its
 raw `evaluation` column, and branch on `typeof(evaluation)='integer'` if it is read at all. Both
