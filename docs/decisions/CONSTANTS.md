@@ -76,6 +76,6 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 
 ## Toolchain (D-2)
 
-Rust `stable`, edition 2024, `rust-version = "1.85"`. CPU baseline `x86-64-v3` (AVX2, BMI1/BMI2, FMA,
+Rust `stable`, edition 2024, `rust-version = "1.99"`. CPU baseline `x86-64-v3` (AVX2, BMI1/BMI2, FMA,
 MOVBE, `popcnt`), with an optional `v4` (AVX-512) release build. No `v2` build and no runtime
 dispatch in v1.

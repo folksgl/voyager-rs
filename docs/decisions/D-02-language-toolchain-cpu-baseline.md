@@ -30,7 +30,8 @@ refs:
 
 ## Decision
 
-- **Rust**, `stable` toolchain, edition 2024, `rust-version = "1.85"`.
+- **Rust**, `stable` toolchain, edition 2024, `rust-version = "1.99"` (raised from 1.85 on
+  2026-10-02 to the then-current stable; the toolchain file already tracks `stable`).
 - **Confined unsafe** — the workspace lint stays `unsafe_code = "forbid"`; a named allowlist of
   crates opts out and sets `deny` locally, every block carrying a `// SAFETY:` comment
   (see INVARIANTS).
