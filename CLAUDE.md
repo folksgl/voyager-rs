@@ -22,8 +22,9 @@ Per-module rules — what each may and may not do, and which vendored spec gover
 them and fails **silently** when files move — after any rename, check every glob still matches.
 
 The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
-lists the rules code must obey, `CONSTANTS.md` the fixed numbers, and `BUILD_ORDER.md` what comes
-next. One record per decision holds the reasoning and the alternatives that lost. A decision there is
+lists the rules code must obey, `CONSTANTS.md` the fixed numbers, `BUILD_ORDER.md` why the stages
+come in the order they do, and `BUILD_STATUS.md` where the work has actually got to — ask it with
+`python3 docs/decisions/status.py --ready` rather than reading prose. One record per decision holds the reasoning and the alternatives that lost. A decision there is
 settled — reopening one needs a stated reason (an SPRT result or a profile) and an amendment to its
 record in the same change. `INDEX.md` is generated: after editing any record run
 `python3 docs/decisions/build_index.py` (`--check` validates frontmatter, cross-references, and wiki

@@ -10,15 +10,15 @@ optimization, and `Position`'s representation invariants stay private to `board`
 than being forced public by a crate boundary. See
 [D-5](docs/decisions/D-05-module-boundaries-crate-layout.md).
 
-| Module | Path | Role |
-| --- | --- | --- |
-| `board` | `src/board/` | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
-| `movegen` | `src/movegen/` | *Not written yet.* `Move`, attack generation, the picker. |
-| `eval` | `src/eval/` | *Not written yet.* `Score`, phase, the hand-crafted evaluation. |
-| `search` | `src/search/` | *Not written yet.* Alpha-beta, transposition table, ordering, time. |
-| `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s. |
-| `uci` | `src/uci/` | UCI protocol codec — no I/O, no search. |
-| — | `src/main.rs` | The `voyager` binary: the stdin/stdout UCI loop. **The only I/O in the workspace.** |
+| Module     | Path            | Role                                                                                                                                                                                                                                   |
+| ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `board`    | `src/board/`    | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, `CastlingRights`, Zobrist keys, direction shifts, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
+| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token. _Not written yet:_ bulk generation, legality, evasions, perft, the picker.                                                         |
+| `eval`     | `src/eval/`     | _Not written yet._ `Score`, phase, the hand-crafted evaluation.                                                                                                                                                                        |
+| `search`   | `src/search/`   | _Not written yet._ Alpha-beta, transposition table, ordering, time.                                                                                                                                                                    |
+| `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
+| `uci`      | `src/uci/`      | UCI protocol codec — no I/O, no search.                                                                                                                                                                                                |
+| —          | `src/main.rs`   | The `voyager` binary: the stdin/stdout UCI loop. **The only I/O in the workspace.**                                                                                                                                                    |
 
 Modules layer one way, and the binary target sits on top of all of them:
 
@@ -35,10 +35,10 @@ one of them — it lives in `crates/voyager`.
 
 ## Features
 
-| Feature | Default | What it does |
-| --- | --- | --- |
-| `pext` | off | BMI2 `PEXT` sliding attacks. Never the default (D-2, D-7). |
-| `tune` | off | The SPSA search-parameter registry, compiled out of releases (D-29, D-36). |
+| Feature | Default | What it does                                                               |
+| ------- | ------- | -------------------------------------------------------------------------- |
+| `pext`  | off     | BMI2 `PEXT` sliding attacks. Never the default (D-2, D-7).                 |
+| `tune`  | off     | The SPSA search-parameter registry, compiled out of releases (D-29, D-36). |
 
 ## Building
 

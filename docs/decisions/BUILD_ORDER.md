@@ -23,14 +23,15 @@ place is the point: prose describing current state drifts the moment work starts
    S1.1–S1.12 in [BUILD_STATUS.md](BUILD_STATUS.md). **D-20's evasion generator is part of it**
    (S1.9), pulled forward from stage 4: this stage requires the evasion differential, and a gate
    cannot run before the thing it gates exists.
+
 2. **The minimum protocol surface.** D-35's command set, D-38's FEN and EPD I/O, D-37's reader thread
    and stop flag, D-31's soft/hard time manager, and D-36's v1 option surface (`Hash`, `Threads`,
-   `Move Overhead`, `Ponder`), which D-31 reads for `Move Overhead`. The engine must be *playable*
+   `Move Overhead`, `Ponder`), which D-31 reads for `Move Overhead`. The engine must be _playable_
    before it can be strong, because D-41 cannot measure anything it cannot run. Still to write:
    `position`, `go`, `setoption`, `bestmove`, `info`, `option`.
 3. **The measurement discipline.** D-41's `fast-chess` SPRT loop, D-39's `bench` (including the
    one-time position selection from `derived.db` and committing the resulting FENs), D-44's timing
-   protocol, D-42's smoke suites. The `bench` *command* is a search at fixed depth and necessarily
+   protocol, D-42's smoke suites. The `bench` _command_ is a search at fixed depth and necessarily
    lands with the search in stage 4; what lands here is the harness, the pinned position list, and the
    timing protocol it will run. Stand this up before the search gets interesting — it is what makes
    every later change measurable rather than argued.
@@ -53,7 +54,8 @@ place is the point: prose describing current state drifts the moment work starts
 
 ## Code obligations carried forward
 
-Six primitives are required by settled decisions and exist nowhere yet:
+Six primitives are required by settled decisions. Only the mailbox read exists so far
+(`Position::piece_at`); the rest exist nowhere yet:
 
 - **`movegen::is_pseudo_legal(&Position, Move)`** (D-19) — every TT move is validated before it is
   played, because two positions sharing a 64-bit Zobrist key are indistinguishable to the table and
@@ -61,7 +63,8 @@ Six primitives are required by settled decisions and exist nowhere yet:
   `Position` method: `Move` is a `movegen` type, and a `board` method taking one would invert the
   layering.
 - **The moving-piece lookup from the mailbox** (D-21) — ordering needs it because D-13's `Move(u16)`
-  does not carry a piece.
+  does not carry a piece. `Position::piece_at` is the read; wiring it into ordering alongside SEE
+  and MVV-LVA is S4.2.
 - **The `ThreadData` layout** (D-24) — heap-allocated, keeping D-18's 128 KB PV table off a search
   stack that D-15 has already filled to ~393 KB.
 - **`Position::mirror()`** (D-28) — castling rights and en passant included, which is what makes the
