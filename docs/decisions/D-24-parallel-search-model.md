@@ -6,6 +6,8 @@ group_name: Search architecture
 hard_to_reverse: true
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: v1 single-threaded, but all shared-state decisions made as though Lazy SMP were already here
 depends_on:
@@ -44,8 +46,8 @@ already here:
   `Arc<Vec<Bucket>>` of `AtomicU64` words, safe by construction. D-37's `AtomicBool` stop flag is the
   one other piece of cross-thread state, and it is control rather than data.
 - Everything mutable lives in a per-thread, heap-allocated `ThreadData`: the `Position` (D-9),
-  D-23's repetition key stack, D-21's history tables and killers, D-18's triangular PV table, and the
-  node counter. D-9's undo records need no slot here — they are linear per-ply `Undo` tokens living
+  D-23's repetition key stack, D-21's history tables and killers, D-18's triangular PV table, D-25's
+  NNUE accumulator stack (one entry per ply; amended 2026-10-02 by D-25), and the node counter. D-9's undo records need no slot here — they are linear per-ply `Undo` tokens living
   in each thread's own recursion frames, which is what makes "its own `Position` **and** its own
   `StateInfo` stack" true by construction rather than by allocation.
 - **No global mutable state anywhere**, and spawned search threads set `stack_size` explicitly (see

@@ -34,9 +34,9 @@ Depth-first negamax alpha-beta.
   cutoff, so the machinery Groups C and D exist to exploit is dead weight to it: D-12's lazy legality
   filter buys nothing without beta cutoffs, and D-14's staged picker and all of D-21's ordering have
   nothing to order for. Choosing MCTS would strand D-12 – D-15 and D-21 as a block.
-- MCTS would also invalidate D-25's hand-crafted evaluation: MCTS without a policy-and-value network
-  is not competitive, and a network implies GPU inference and a training pipeline D-1's target does
-  not fund.
+- MCTS would also invalidate D-25's evaluation, an NNUE built for alpha-beta's many cheap static
+  evaluations: MCTS without a policy-and-value network is not competitive, and that network implies
+  GPU inference and a training pipeline D-1's target does not fund.
 - Transposition tables, null move, late move reductions, and quiescence exist only inside alpha-beta.
 
 ## Rejected

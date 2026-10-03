@@ -100,17 +100,17 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     (D-25)
 24. Search arithmetic is `i32`; scores are stored as `i16`. Intermediate expressions such as
     `alpha + margin` overflow 16 bits once SPSA tunes a margin upward. (D-26)
-25. Only terms that are a **pure function of the pawn structure** may be cached under the pawn key. A
-    passed-pawn term accounting for a blockading knight is not one, and caching it produces wrong
-    evaluations only where the key collides with a different piece placement. The pawn hash is
-    per-thread. (D-27)
+25. The NNUE accumulator stack is per-thread, in `ThreadData`, one entry per ply. `Undo` and
+    `Position` never carry evaluation state. Every incremental accumulator update is checked against
+    a full refresh under `debug_assert!`. (D-9, D-24, D-25)
 26. `eval(pos) == -eval(mirror(pos))` exactly, enforced over `derived.db`'s corpus. `Position::mirror()`
     must also swap castling rights between sides and flip the en passant square consistently with the
     side to move â€” a mirror that only moves pieces makes the test weaker than it looks. (D-28, D-43)
 27. Contempt never enters the evaluation; it is applied only at `draw_score(ply)`. (D-28, D-30)
-28. Tuned evaluation weights ship as generated `const` tables inside the `bench` signature; search
-    parameters live in the runtime registry behind the `tune` feature. Never the other way round.
-    (D-29, D-36)
+28. The shipped net is a committed file embedded with `include_bytes!`, checked against its
+    recorded hash, and inside the `bench` signature, along with the exact-pinned inference crate
+    version. There is no runtime net loading. Search parameters live in the runtime registry behind
+    the `tune` feature. (D-25, D-29, D-36, D-39)
 
 ## Protocol, time, and process
 
@@ -133,7 +133,7 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     single-threaded, with a cleared transposition table. Changing the set or the depth requires a
     version bump. (D-39, D-44)
 36. **No functional patch merges without a passing SPRT.** The only exception is a bug fix proved
-    correct by perft or the mirror test. Retuned evaluation weights are functional. (D-41, D-29)
+    correct by perft or the mirror test. A new net or inference crate version is functional. (D-41, D-25)
 37. A speedup patch must leave the `bench` node count **byte-identical** and reduce median wall-clock
     time; if it changes the node count it is a functional change and needs an SPRT. (D-44, D-41)
 38. No test-suite result may override an SPRT verdict. (D-42)

@@ -6,6 +6,8 @@ group_name: Interface, I/O, and observability
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: Hash, Threads, Move Overhead, Ponder in v1, plus a tune-only parameter registry compiled out of releases
 depends_on:
@@ -25,12 +27,14 @@ refs:
 
 v1 exposes `Hash`, `Threads` (capped at 1 until D-24's Lazy SMP ships), `Move Overhead`, and `Ponder`
 (defaults and ranges in CONSTANTS). `MultiPV` and `SyzygyPath` appear when those features land.
-`UCI_Chess960` never appears, per D-3.
+`UCI_Chess960` never appears, per D-3. **There is no `EvalFile` option** (amended 2026-10-02 by
+D-25): the net is embedded, and a runtime-loaded net would make `bench` depend on a file outside the
+binary.
 
 A small parameter registry — name, default, min, max, live value — declares the tunable options and
 is compiled out of release builds behind a `tune` feature. Per D-29 it holds **search parameters
-only**: evaluation weights are generated `const` tables, outside the feature, outside SPSA, and
-inside the `bench` signature. Per D-22, every selectivity feature ships with a registered parameter,
+only**: the evaluation is the embedded net, outside the feature, outside SPSA, and inside the
+`bench` signature. Per D-22, every selectivity feature ships with a registered parameter,
 so each margin is SPSA-ready the day it passes its SPRT.
 
 One constraint the options never stated: **`tune` options must not appear in a release build's `uci`
@@ -48,8 +52,10 @@ to a harness, and `bench` comparability depends on there being one release surfa
 
 - **Hardcoded parameters, exposed when SPSA needs them** — less machinery now, and it guarantees a
   mechanical pass over every margin later.
-- **Exposing eval weights too** — symmetric and wrong, since D-29 tunes them offline against an
-  objective SPSA does not have.
+- **Exposing eval weights too** — symmetric and wrong: the net is trained offline in its own
+  project, against an objective SPSA does not have.
+- **`EvalFile`** — the conventional NNUE option, and it makes the binary's evaluation depend on a
+  file the `bench` signature cannot see.
 - **The registry compiled into release builds** — one binary instead of two, at the cost of an option
   surface that varies with a feature flag.
 

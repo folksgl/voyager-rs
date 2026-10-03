@@ -6,6 +6,8 @@ group_name: Interface, I/O, and observability
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: Full info set from v1; bench (fixed committed FENs, fixed depth) is the engine's functional signature
 depends_on:
@@ -43,7 +45,7 @@ Emit the full `info` set from v1 — `depth`, `seldepth`, `score`, `nodes`, `nps
 `tbhits`, `pv`, `currmove`. Score reporting reads D-26's bands directly: at or above
 `MATE_IN_MAX_PLY` is `score mate N` in *moves*; the tablebase band is reported as `score cp` at a
 large fixed magnitude with `tbhits` telling the real story, never as a mate; everything else is
-`score cp` from D-26's `Score` **tapered to one centipawn value**, not its mg/eg halves. `nodes`
+`score cp` from D-26's single centipawn value. `nodes`
 counts positions actually searched — moves that passed D-12's `is_legal`.
 
 **`bench` is the engine's functional signature**: a fixed position set searched to a fixed depth,
@@ -52,13 +54,17 @@ deterministic rule over `derived.db` — a fixed count at a fixed stride — and
 then committed as a `const` list**, with the rule recorded beside them. Changing the set or the depth
 requires a version bump (see INVARIANTS).
 
+**Amended 2026-10-02 by D-25.** The embedded net and the exact-pinned inference crate version are
+part of what `bench` signs. Changing either moves the node count and is a functional change. The net
+is never loaded at runtime, so `bench` stays reproducible from the repository alone.
+
 ## Why
 
 - The `info` set is the primary debugging instrument, and an instrument that is incomplete gets
   supplemented by `println!`, which then ships.
 - Both score rules have a wrong answer that looks right: a tablebase win reported as a mate tells the
-  GUI the engine has found a forced mate it has not found; and a `Score` has two halves, exactly one
-  of which — the tapered value — answers "what is this position worth".
+  GUI the engine has found a forced mate it has not found; and a net output that escapes its band
+  would do the same, which is why D-26 clamps it.
 - **Committing the FENs rather than the query is the part that matters.** D-43 makes rebuilding
   `derived.db` a real event. If the bench set were a query against that database, a rebuild could
   silently change which positions are searched, moving the engine's functional signature without a

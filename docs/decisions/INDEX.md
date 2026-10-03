@@ -19,7 +19,7 @@ recommendation it was made against; the record says what the departure costs.
 
 | | Decision | Summary |
 | --- | --- | --- |
-| D-1 | [Purpose and target strength](D-01-purpose-and-target-strength.md) | Competitive engine, staged — v1 ≈ 2000 Elo single-threaded HCE, v2 adds NNUE and Lazy SMP |
+| D-1 | [Purpose and target strength](D-01-purpose-and-target-strength.md) | Competitive engine, staged — v1 ≈ 2500 Elo single-threaded with NNUE, v2 adds Lazy SMP |
 | D-2†→ | [Language, toolchain, unsafe policy, and CPU baseline](D-02-language-toolchain-cpu-baseline.md) | Rust stable edition 2024, confined unsafe behind an allowlist, x86-64-v3 baseline with optional v4 |
 | D-3†→ | [Rules scope and draw adjudication](D-03-rules-scope-and-draws.md) | Standard chess only; all three draw types adjudicated in-engine |
 | D-4 | [License and originality policy](D-04-license-and-originality.md) | MIT OR Apache-2.0 dual, with a written read-and-reimplement rule |
@@ -33,7 +33,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-7† | [Sliding-piece attack generation](D-07-sliding-attack-generation.md) | Classical ray-walk kept permanently as a perft oracle; fancy magic bitboards shipped; PEXT never default |
 | D-8† | [Square mapping and bit ordering](D-08-square-mapping-bit-ordering.md) | Little-Endian Rank-File behind the Square newtype, with named direction-shift helpers |
 | D-9† | [Make/unmake vs. copy-make](D-09-make-unmake.md) | Make/unmake against a single mutated Position; the irreversible state is a linear per-ply Undo token |
-| D-10→ | [What is maintained incrementally](D-10-incremental-state.md) | Zobrist keys and per-kind material counts incremental; phase derived; PST accumulator deferred |
+| D-10→ | [What is maintained incrementally](D-10-incremental-state.md) | Zobrist keys and per-kind material counts incremental; no PST accumulator, the NNUE accumulator is search-owned |
 | D-11† | [Zobrist key design](D-11-zobrist-key-design.md) | Three 64-bit keys (main, pawn, material) from a fixed-seed const fn PRNG at compile time |
 
 ## C. Move generation and representation
@@ -63,11 +63,11 @@ recommendation it was made against; the record says what the departure costs.
 
 | | Decision | Summary |
 | --- | --- | --- |
-| D-25†→ | [Evaluation architecture](D-25-evaluation-architecture.md) | Hand-crafted eval as a concrete evaluate(&Position) -> Score; NNUE is phase two, needing only a per-ply accumulator slot |
-| D-26→ | [Score units, tapering, and the game-phase model](D-26-score-units-and-phase.md) | Centipawns externally; struct Score { mg: i16, eg: i16 } internally; continuous 0–24 tapering |
-| D-27 | [Evaluation caching](D-27-evaluation-caching.md) | Per-thread pawn hash table from the start; no full eval hash, no lazy evaluation |
+| D-25†→ | [Evaluation architecture](D-25-evaluation-architecture.md) | NNUE in v1, trained in a separate project and inferred by its crate; Voyager owns the per-thread accumulator stack and a concrete evaluate call |
+| D-26 | [Score units and the sentinel layout](D-26-score-units-and-phase.md) | Centipawns externally and internally as one i16 value; search arithmetic i32; the net's output clamped below the TB band |
+| D-27 | [Evaluation caching](D-27-evaluation-caching.md) | No evaluation cache beyond D-19's stored static eval; no pawn hash, no lazy evaluation |
 | D-28 | [Evaluation perspective and symmetry](D-28-evaluation-perspective-and-symmetry.md) | Side-to-move-relative scores, strictly colour-symmetric, enforced over the derived.db corpus |
-| D-29 | [Tuning method and the data pipeline behind it](D-29-tuning-method-and-data.md) | Texel for eval weights (as generated const tables), SPSA for search parameters (runtime registry) |
+| D-29 | [Tuning method and the data pipeline behind it](D-29-tuning-method-and-data.md) | SPSA for search parameters (runtime registry); net weights come trained from the separate net project |
 | D-30 | [Draw scoring, contempt, and drawish-material recognition](D-30-draw-scoring-and-contempt.md) | A draw is exactly 0 in v1, returned through a single draw_score(ply) choke point |
 
 ## F. Time management and external knowledge
@@ -95,7 +95,7 @@ recommendation it was made against; the record says what the departure costs.
 | --- | --- | --- |
 | D-40 | [Correctness harness: perft](D-40-perft.md) | Perft first, before any search, with two required differentials and tiered gating |
 | D-41 | [Strength regression method](D-41-strength-regression-method.md) | SPRT self-play with fast-chess locally, then self-hosted OpenBench; no functional patch merges without one |
-| D-42 | [Test suites as secondary signals](D-42-test-suites.md) | WAC and null-move positions as CI smoke tests, Silent but Deadly for Texel; no suite overrides an SPRT |
+| D-42 | [Test suites as secondary signals](D-42-test-suites.md) | WAC and null-move positions as CI smoke tests; no suite overrides an SPRT |
 | D-43 | [Role of the local position corpus](D-43-position-corpus.md) | derived.db is the oracle for anything numeric; chess_analysis.db is only a FEN source |
 | D-44 | [Speed measurement and profiling discipline](D-44-speed-measurement.md) | bench node count is the functional signature; median wall-clock of the same bench is the speed metric |
 | D-45 | [Versioning, releases, and rating lists](D-45-versioning-and-releases.md) | Release when accumulated SPRT gain exceeds ~30 Elo; ship per-arch binaries plus source; submit to CCRL/CEGT |

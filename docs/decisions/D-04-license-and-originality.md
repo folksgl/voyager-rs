@@ -6,6 +6,8 @@ group_name: Project frame
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: true
 one_line: MIT OR Apache-2.0 dual, with a written read-and-reimplement rule
 depends_on:
@@ -28,7 +30,10 @@ originality rule:
 - Algorithms and ideas may be read from any engine and **reimplemented** from the wiki description
   or from first principles.
 - **Never copied:** source code, magic tables, tuned parameter sets, opening books, and neural nets.
-- The provenance of any net, book, or tuned parameter set that ships is recorded in-repo.
+- The provenance of any net, book, or tuned parameter set that ships is recorded in-repo. For the
+  net (amended 2026-10-02 by D-25), a provenance file is committed beside the net file. It names the
+  source project and commit, the training data's origin, the net's license, and the file's hash.
+  The inference crate it ships with must be licensed compatibly with MIT OR Apache-2.0.
 - The vendored Stockfish binary under `test-chess-positions/stockfish/` is **GPLv3** and is a
   **test fixture only** — never linked into Voyager, never bundled with a release (see INVARIANTS).
 
@@ -49,6 +54,6 @@ originality rule:
 
 ## Constrains
 
-Stockfish-lineage NNUE nets and trainer outputs are **not** usable (D-25, D-29) — Voyager's net,
-when it exists, is trained from Voyager's own data pipeline. Determines what may be distributed at
+Stockfish-lineage NNUE nets and trainer outputs are **not** usable (D-25, D-29). Voyager's net comes
+from its author's own separate net project, under the provenance rule above. Determines what may be distributed at
 all (D-45).

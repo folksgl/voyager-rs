@@ -85,14 +85,14 @@ rather than argued.
 
 ## Stage 5 - the evaluation core
 
-| ID   | Status | Item                                                                                             | Decisions  | Blockers   | Effort |
-| ---- | ------ | ------------------------------------------------------------------------------------------------ | ---------- | ---------- | ------ |
-| S5.1 | todo   | `eval::score` - `Score { mg, eg }`, continuous 0-24 tapering, phase derived from material counts | D-26       | -          | S      |
-| S5.2 | todo   | `Position::mirror()` - pieces, castling rights, en passant and side to move                      | D-28       | S1.1       | S      |
-| S5.3 | todo   | `evaluate(&Position) -> Score` - the v1 hand-crafted terms                                       | D-25       | S5.1       | L      |
-| S5.4 | todo   | Mirror-symmetry test - `eval(pos) == -eval(mirror(pos))` over the `derived.db` corpus            | D-28, D-43 | S5.2, S5.3 | S      |
-| S5.5 | todo   | Per-thread pawn hash - pure pawn-structure terms only, must leave `bench` byte-identical         | D-27       | S1.2, S5.3 | M      |
-| S5.6 | todo   | `crates/voyager-tuner` - Texel pass emitting weights as committed `const` Rust source            | D-29       | S4.6, S5.3 | L      |
+| ID   | Status | Item                                                                                                                   | Decisions        | Blockers         | Effort |
+| ---- | ------ | ---------------------------------------------------------------------------------------------------------------------- | ---------------- | ---------------- | ------ |
+| S5.1 | todo   | `eval::score` - one centipawn value, clamped strictly inside the normal-eval band                                      | D-26             | -                | XS     |
+| S5.2 | todo   | `Position::mirror()` - pieces, castling rights, en passant and side to move                                            | D-28             | S1.1             | S      |
+| S5.3 | todo   | Embedded net - committed file via `include_bytes!`, provenance file, hash check, exact-pinned inference crate          | D-4, D-25, D-39  | -                | S      |
+| S5.4 | todo   | `ThreadData` accumulator stack - move-to-feature changes, refresh policy, `debug_assert!` incremental equals refresh   | D-24, D-25       | S1.7, S4.3, S5.3 | M      |
+| S5.5 | todo   | `evaluate` - concrete call over the position and the current ply's accumulator, wired into search and quiescence       | D-25, D-26       | S4.6, S5.1, S5.4 | M      |
+| S5.6 | todo   | Mirror-symmetry test - `eval(pos) == -eval(mirror(pos))` over the `derived.db` corpus                                  | D-28, D-43       | S5.2, S5.5       | S      |
 
 ## Stage 6 - selectivity, one SPRT at a time
 
@@ -118,9 +118,8 @@ reconstructed later.
 | ---- | ------ | -------------------------------------------------------------------------- | ---------- | -------- | ------ |
 | S7.1 | todo   | Lazy SMP                                                                   | D-24       | S6.8     | L      |
 | S7.2 | todo   | SPSA over the `tune` registry, search parameters only                      | D-29, D-36 | S6.9     | M      |
-| S7.3 | todo   | Self-generated KPK bitbase - changes `bench`, so it enters through an SPRT | D-33       | S5.3     | M      |
+| S7.3 | todo   | Self-generated KPK bitbase - changes `bench`, so it enters through an SPRT | D-33       | S5.5     | M      |
 | S7.4 | todo   | Syzygy via `pyrrhic-rs` - WDL in search, DTZ at the root                   | D-33       | S7.3     | L      |
-| S7.5 | todo   | NNUE - phase two                                                           | D-25       | S7.1     | L      |
 
 ## Stage 8 - releases
 
@@ -132,6 +131,6 @@ reconstructed later.
 
 - **D-32 (no opening book) and D-34 (no persistent learning) are permanent rules**, not postponed
   work. They have no completion state.
-- The four items **parked on a D-44 profile** - D-6's packed `[u8; 64]` mailbox, D-10's PST
-  accumulator, D-14's staged picker and D-27's pawn hash - are not schedulable. S4.9 and S5.5 build
-  the last two; whether they stay is a question a profile answers, and no profile exists.
+- The two items **parked on a D-44 profile** - D-6's packed `[u8; 64]` mailbox and D-14's staged
+  picker - are not schedulable. S4.9 builds the picker; whether it stays is a question a profile
+  answers, and no profile exists. D-10's PST accumulator and D-27's pawn hash were dropped by D-25.

@@ -6,6 +6,8 @@ group_name: Board representation
 hard_to_reverse: true
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: Three 64-bit keys (main, pawn, material) from a fixed-seed const fn PRNG at compile time
 depends_on:
@@ -35,7 +37,9 @@ time**: no checked-in literals, no build script.
 
 - The pawn key pays for itself in v1 — pawn-structure terms are the most expensive part of an HCE
   and the most cacheable, with pawn-hash hit rates above 90% (D-27), and the cost is one XOR pair on
-  pawn moves only.
+  pawn moves only. **Amended 2026-10-02 by D-25:** with NNUE in v1 there is no pawn hash, so this
+  reason lapses. The key stays because it is already built (S1.7), costs one XOR pair on pawn moves,
+  and removing it from a hard-to-reverse record buys nothing measurable. A D-44 profile may remove it.
 - The material key is the weaker case today, since D-10's incremental counts answer D-30's
   drawish-material recognition and D-33's probe gating directly and collision-free; it is taken
   anyway so a material hash table later needs no make/unmake change, and so make/unmake is not

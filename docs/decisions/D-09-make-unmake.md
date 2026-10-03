@@ -6,6 +6,8 @@ group_name: Board representation
 hard_to_reverse: true
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: Make/unmake against a single mutated Position; the irreversible state is a linear per-ply
   Undo token
@@ -82,7 +84,7 @@ every debug-build perft — so a mispaired or skipped token fails loudly rather 
 ## Why
 
 - Copy-make is trivially correct and genuinely competitive while a position is ~200 bytes, but the
-  comparison inverts the moment NNUE accumulators arrive (D-25), which D-1 puts on the roadmap.
+  comparison inverts the moment NNUE accumulators arrive (D-25), which D-1 now puts in v1.
 - Choosing copy-make now means paying to convert later, at exactly the point where the search is
   hardest to keep stable.
 - The inverse bugs make/unmake invites are silent, but they are precisely what perft (D-40) catches,
@@ -109,6 +111,9 @@ The search recursion signature; the threading model (D-24 — each thread needs 
 **and** its own `StateInfo` stack, since neither can be shared); the NNUE accumulator strategy; and
 move-list storage (D-15), which becomes per-ply on a stack.
 
-`Undo` is also **where D-25's per-ply accumulator slot lands**. That is what BUILD_ORDER means by
-"the only thing that must be decided now is that make/unmake can carry a per-ply accumulator": the
-accumulator delta becomes a field on `Undo`, with no change to either signature.
+**Amended 2026-10-02 by D-25: `Undo` never carries evaluation state.** An earlier wording put D-25's
+per-ply accumulator on `Undo` "with no change to either signature". That could not work: `Undo` is
+pinned at 32 bytes or less, an NNUE accumulator is about a kilobyte, and updating it needs the net's
+weights, which `movegen` cannot reach without inverting the module layering. The accumulator stack
+lives in D-24's `ThreadData`. Search advances it next to `make_move` and pops it next to
+`unmake_move`, and neither signature changes.

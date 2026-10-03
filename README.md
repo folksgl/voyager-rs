@@ -14,7 +14,7 @@ than being forced public by a crate boundary. See
 | ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `board`    | `src/board/`    | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, `CastlingRights`, Zobrist keys, direction shifts, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
 | `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token. _Not written yet:_ bulk generation, legality, evasions, perft, the picker.                                                         |
-| `eval`     | `src/eval/`     | _Not written yet._ `Score`, phase, the hand-crafted evaluation.                                                                                                                                                                        |
+| `eval`     | `src/eval/`     | _Not written yet._ The score type, the embedded NNUE net, the accumulator stack and `evaluate`. Inference itself is an external crate from the separate net project (D-25).                                                            |
 | `search`   | `src/search/`   | _Not written yet._ Alpha-beta, transposition table, ordering, time.                                                                                                                                                                    |
 | `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
 | `uci`      | `src/uci/`      | UCI protocol codec — no I/O, no search.                                                                                                                                                                                                |
@@ -30,7 +30,7 @@ main.rs -> everything
 
 Separate **packages** exist only for tools carrying dependencies the engine must not link:
 `crates/voyager-perft` (D-40's SQLite differential harness) and `crates/voyager-tuner`
-(D-29's Texel and SPSA drivers). Neither exists yet. The in-engine `perft` command is not
+(D-29's SPSA driver). Neither exists yet. The in-engine `perft` command is not
 one of them — it lives in `crates/voyager`.
 
 ## Features

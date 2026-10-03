@@ -6,6 +6,8 @@ group_name: Project frame
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 departs_from_recommendation: false
 ratifies_existing_code: false
 one_line:
@@ -30,14 +32,14 @@ dependencies the engine must not link.
 crates/voyager/          lib + bin
   src/board/             piece, square, bitboard, position, shift, castling, zobrist, mirror
   src/movegen/           moves, attacks, magic, generate, evasions, legality, picker
-  src/eval/              score, phase, pawns, params
+  src/eval/              score, net (embedded file + provenance), accumulator, evaluate
   src/search/            tt, ordering, history, pv, quiescence, thread_data, time, params
   src/notation/          fen/, algebraic
   src/uci/               command, response, options
   src/bench.rs           D-39 functional signature
   src/main.rs            the only I/O
 crates/voyager-perft/    later (D-40) — rusqlite differentials against derived.db
-crates/voyager-tuner/    later (D-29) — Texel and SPSA, rayon/serde/clap
+crates/voyager-tuner/    later (D-29) — SPSA, rayon/serde/clap
 ```
 
 **That tree is illustrative, not normative.** What it fixes is the layering and the package
@@ -118,6 +120,11 @@ behaviour-preserving, and would not have been once movegen, eval and search were
   engine-wide, and extract only the leaf that needs it, if one ever does.
 
 ## Constrains
+
+**Amended 2026-10-02 by D-25.** The engine links the separate net project's **inference crate** as an
+ordinary external dependency. That is not a new workspace package, so the package rule above is
+untouched. Voyager never reimplements the net's arithmetic, and the inference crate never depends
+on Voyager. Because the crate is published, `voyager` remains publishable.
 
 D-29's tuner and D-40's perft differential harness are the two packages this layout
 anticipates; both link `voyager` and neither may put its dependencies into the engine. The

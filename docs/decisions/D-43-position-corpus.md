@@ -6,6 +6,8 @@ group_name: Testing and development process
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: derived.db is the oracle for anything numeric; chess_analysis.db is only a FEN source
 depends_on:
@@ -26,8 +28,12 @@ refs:
 **`derived.db` is the oracle for anything numeric.** Built locally by `build_derived.py` with
 recorded provenance (see CONSTANTS), `ucinewgame` before every position, engine/depth/source-hash/
 build-date in a `meta` table, verified reproducible 400/400 across independent runs. It supplies
-D-29's Texel labels, D-28's mirror-symmetry corpus, the legal-move oracle behind the first of D-40's
+D-28's mirror-symmetry corpus, the legal-move oracle behind the first of D-40's
 two differentials and the position corpus for the second, and D-39's bench position selection.
+
+**Amended 2026-10-02 by D-25.** `derived.db` no longer supplies Texel labels, because there is no
+Texel tuner. Its `sf_cp` / `sf_mate` columns remain available as a comparison oracle, never as
+training data for the shipped net, which comes from the separate net project.
 
 `chess_analysis.db` is used **only** as the FEN source and for its derived features. Never fit on its
 raw `evaluation` column, and branch on `typeof(evaluation)='integer'` if it is read at all. Both

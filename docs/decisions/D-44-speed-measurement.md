@@ -6,6 +6,8 @@ group_name: Testing and development process
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: bench node count is the functional signature; median wall-clock of the same bench is the speed metric
 depends_on:
@@ -33,9 +35,10 @@ speedup patch must leave the node count **byte-identical** and reduce median tim
 node count it is functional and needs an SPRT (D-41) — see INVARIANTS. The position set and depth
 never change without a version bump, because every historical comparison hangs off them.
 
-Four questions are parked here rather than left open, and are the first work this discipline exists
-for: D-6's packed `[u8; 64]` mailbox, D-10's incremental piece-square accumulator, D-14's staged move
-picker, and D-27's pawn hash.
+Two questions are parked here rather than left open, and are the first work this discipline exists
+for: D-6's packed `[u8; 64]` mailbox and D-14's staged move picker. (Amended 2026-10-02 by D-25: D-10's
+incremental piece-square accumulator and D-27's pawn hash were also parked here, and were dropped
+when NNUE moved into v1.)
 
 ## Why
 
@@ -43,11 +46,10 @@ picker, and D-27's pawn hash.
   worse nodes looks like an improvement. Splitting the two measurements makes "faster" and "stronger"
   separately falsifiable, and the byte-identical rule enforces the split mechanically rather than by
   judgment.
-- The parked four are parked for the same reason: each is a speedup that leaves `bench` untouched —
-  the picker by explicit construction, the pawn hash because it is a pure cache — so timing alone
-  decides them and no argument can. For the pawn hash the invariant does double duty: a pure cache
-  that changes the node count is a *wrong* cache, so `bench` equality is simultaneously its sharpest
-  correctness test.
+- The parked two are parked for the same reason: each is a speedup that leaves `bench` untouched —
+  the picker by explicit construction — so timing alone decides them and no argument can. Any pure
+  cache added later gets the same double duty: a cache that changes the node count is a *wrong*
+  cache, so `bench` equality is simultaneously its sharpest correctness test.
 
 ## Rejected
 

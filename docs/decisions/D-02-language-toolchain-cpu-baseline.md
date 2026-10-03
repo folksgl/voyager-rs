@@ -7,6 +7,7 @@ hard_to_reverse: true
 status: settled
 decided: 2026-09-04
 amended_by:
+- D-25
 - D-19
 departs_from_recommendation: true
 ratifies_existing_code: true
@@ -46,6 +47,12 @@ inference without a second code path.
 D-19 implements the lockless-XOR TT in safe Rust, so the TT is **not** an allowlist site. Expected
 membership is now attack-table indexing (and only as a D-44 speedup, not by necessity) and D-25's
 SIMD inference — which means the workspace may reach a playing engine with zero `unsafe` in it.
+
+**Amended 2026-10-02 by D-25.** SIMD inference leaves the allowlist too: it lives in the separate
+net project's inference crate, which Voyager links as a dependency and which carries its own
+`unsafe` outside this workspace's lint table. Attack-table indexing is the only remaining expected
+member. The AVX2 baseline keeps its reason: the inference crate is compiled for `x86-64-v3` with
+the rest of the engine.
 
 ## Why
 

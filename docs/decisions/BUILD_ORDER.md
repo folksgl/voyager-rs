@@ -39,16 +39,19 @@ place is the point: prose describing current state drifts the moment work starts
    the first node is searched: `movegen::is_pseudo_legal(&Position, Move)` (D-19). The second — the evasion
    generator plus its D-40 differential (D-20) — **moved to stage 1**, where the differential that
    requires it is a gate.
-5. **The evaluation core** — D-25 (v1 = HCE), D-26, D-27, D-28, D-30, then D-29. The first Texel pass
-   additionally depends on D-20's quiescence search existing, which places it later than this stage
-   suggests.
+5. **The evaluation core** — D-25 (v1 = NNUE, trained in the separate net project), D-26, D-28, D-30.
+   The net is embedded with its provenance, the accumulator stack lands in `ThreadData`, and
+   `evaluate` is wired into search and quiescence.
+
+   **Amended 2026-10-02 by D-25:** this stage was a hand-crafted evaluation, D-27's pawn hash and
+   D-29's first Texel pass. None of them remain.
 6. **Selectivity, one SPRT at a time** (D-22's order): mate-distance pruning → null-move pruning →
    reverse futility → late move reductions → late move pruning → futility → internal iterative
    reductions → singular extensions. D-36's `tune` registry lands with the first of them. The unpruned
    baseline from stage 4 is the reference point and cannot be reconstructed later.
 7. **Scale out** — Lazy SMP (D-24, now an implementation task rather than a question, since v1 owns no
-   global mutable state), SPSA tuning over D-36's registry (search parameters only), D-33's Syzygy,
-   and D-25's NNUE phase.
+   global mutable state), SPSA tuning over D-36's registry (search parameters only), and D-33's
+   Syzygy.
 8. **Releases** — D-45's process begins once there is something to release. D-32 (no book) and D-34
    (no persistence) are permanent rules rather than postponed work.
 
@@ -78,33 +81,30 @@ Six primitives are required by settled decisions. Only the mailbox read exists s
 
 ## Sequencing facts the order does not show
 
-- **D-29's first Texel pass needs D-20's quiescence search**, since it tunes on quiet positions.
-- **D-27's pawn hash is a D-44 timing item, not a D-41 SPRT item** — it is a pure cache, so it must
-  leave `bench` byte-identical, which is also its sharpest correctness test.
-- **D-33's KPK bitbase is the opposite**: it changes `bench`, so it enters through an SPRT.
+- **A new net or inference crate version is a D-41 SPRT item**, never a D-44 timing item: the net is
+  embedded, so it moves `bench`.
+- **D-33's KPK bitbase is the same**: it changes `bench`, so it enters through an SPRT.
 
-## Four questions parked on D-44
+## Two questions parked on D-44
 
-D-6's packed `[u8; 64]` mailbox, D-10's PST accumulator, D-14's staged move picker, and D-27's pawn
-hash. All four leave the `bench` signature untouched — the picker by explicit construction — so timing
-decides them and there is nothing to argue about until there is a profile.
+D-6's packed `[u8; 64]` mailbox and D-14's staged move picker. Both leave the `bench` signature
+untouched — the picker by explicit construction — so timing decides them and there is nothing to
+argue about until there is a profile. (D-10's PST accumulator and D-27's pawn hash were parked here
+too, until D-25's amendment of 2026-10-02 dropped them.)
 
 ## Deliberately deferred
 
 These look like pre-development decisions and are not. Do not spend time on them before the engine
 plays and can be measured.
 
-- The specific list of evaluation terms and their initial weights (D-29's tuner decides, emitting them
-  as committed `const` Rust source). The material imbalance table (D-27) is likewise unblocked but not
-  v1 — D-11 already provides its key, and there are no imbalance terms yet for it to hold.
 - Reduction and margin constants for LMR, futility, and null move (SPSA, after D-36).
 - Contempt value, `MultiPV`, `UCI_ShowWDL`, and other cosmetic protocol surface. (`UCI_Chess960` is
   not deferred but excluded — D-3.) D-18 keeps the root move list first-class so `MultiPV` stays an
   additive change, and D-23/D-30 route every draw through one function so contempt is a one-line
   change.
-- NNUE architecture details — feature set, bucket count, layer sizes, quantization scheme. They matter
-  enormously, but only once D-25's second phase begins; the only thing that must be decided now is
-  that make/unmake can carry a per-ply accumulator.
+- NNUE architecture details (feature set, bucket count, layer sizes, quantization scheme) are not
+  deferred but **out of scope**: the separate net project decides them, and its inference crate
+  hides them behind feature indices (D-25).
 - Countermove and continuation history (D-21) — v2 SPRT items, not open questions: the indexing
   convention, the shared `history_bonus(depth)` scale, and the mailbox lookup are fixed now, which is
   what keeps them additions rather than a refactor.

@@ -8,7 +8,22 @@ status: settled
 decided: 2026-09-04
 departs_from_recommendation: true
 ratifies_existing_code: false
-one_line: Hand-crafted eval as a concrete evaluate(&Position) -> Score; NNUE is phase two, needing only a per-ply accumulator slot
+amends:
+- D-1
+- D-2
+- D-4
+- D-5
+- D-9
+- D-10
+- D-24
+- D-26
+- D-27
+- D-29
+- D-36
+- D-39
+- D-42
+- D-43
+one_line: NNUE in v1, trained in a separate project and inferred by its crate; Voyager owns the per-thread accumulator stack and a concrete evaluate call
 depends_on:
 - D-1
 - D-2
@@ -33,48 +48,97 @@ refs:
 
 ## Decision
 
-A hand-crafted evaluation for v1 — material, piece-square tables, pawn structure, mobility, king
-safety — exposed as a **concrete function**, `evaluate(&Position) -> Score`. No trait, no `dyn`, no
-indirection at the call site (see INVARIANTS). NNUE is Voyager's second phase, and the only thing it
-requires of the design now is a **per-ply accumulator slot**, which D-24's `ThreadData` already
-provides as heap-allocated per-ply state.
+**NNUE is v1's evaluation.** The net is trained, quantized and optimized in a **separate project**,
+which also publishes the **inference crate**. Voyager links that crate as an ordinary dependency and
+consumes the finished net. There is no hand-crafted evaluation.
+
+The work is split along one line: **the arithmetic belongs to the net, and the update policy
+belongs to the engine.**
+
+- **The inference crate owns:**
+  - the net format and its version check;
+  - quantization;
+  - the SIMD kernels and every `unsafe` they need;
+  - the feature-index function;
+  - the scale from net output to centipawns.
+
+  Its API takes plain types only (a network built from bytes, an accumulator, refresh/add/sub over
+  feature indices, a forward pass returning an integer). It never sees a Voyager type, and it never
+  depends on Voyager.
+- **Voyager owns:**
+  - the **accumulator stack**, one entry per ply, in D-24's per-thread `ThreadData`;
+  - turning a move into feature changes: castling, en passant, promotion, and a full refresh when a
+    king crosses a bucket boundary;
+  - the refresh policy;
+  - a `debug_assert!` that the incremental accumulator equals a full refresh;
+  - the committed net file, embedded with `include_bytes!` and recorded under D-4's provenance rule.
+
+`evaluate` stays a **concrete function**, with no trait, no `dyn` and no indirection at the call
+site (see INVARIANTS). It reads the position and the current ply's accumulator and returns one
+centipawn value (D-26).
+
+## Amendment
+
+**Amended 2026-10-02.** The original decision was a hand-crafted evaluation for v1, with NNUE as
+phase two needing only a per-ply accumulator slot. It rejected "NNUE in v1" for a single reason:
+training needs data that only a working engine produces. **That premise no longer holds.** Training
+now happens outside this repository, in a project with its own data pipeline. This reason is a
+premise change, not an SPRT (D-41) or a profile (D-44). It is recorded as the stated reason the
+INDEX requires.
+
+The amendment also fixes a contradiction this record shared with D-9. D-9 placed the accumulator
+"as a field on `Undo`, with no change to either signature", while this record placed it in
+`ThreadData`. `ThreadData` is correct. `Undo` lives in `movegen` and is pinned at 32 bytes or less,
+while an accumulator is about a kilobyte per ply and its update needs the net's weights, which
+`movegen` cannot reach without inverting the module layering.
+
+Records amended to match: D-1, D-2, D-4, D-5, D-9, D-10, D-24, D-26, D-27, D-29, D-36, D-39, D-42,
+D-43.
 
 ## Departure
 
-Dropping the trait boundary departs from the recommendation. A `dyn` boundary costs an indirect call
-at the leaf of every search path — the single hottest call in the engine — in a v1 that has exactly
-one implementation to dispatch to. D-44's timing discipline would flag it immediately with nothing to
-do about it short of removing the trait. NNUE does not need a `dyn` boundary to land: it needs the
-accumulator slot, a different mechanism that already exists. If two implementations ever have to
-coexist in one binary, a monomorphized generic gives the same structure at no runtime cost, and that
-is the change to make then rather than the cost to pay now.
+Keeping `evaluate` free of a trait boundary still departs from the recommendation. A `dyn` boundary
+costs an indirect call at the leaf of every search path, the single hottest call in the engine, in a
+build that has exactly one implementation to dispatch to. If two implementations ever have to coexist
+in one binary, a monomorphized generic gives the same structure at no runtime cost, and that is the
+change to make then.
 
 ## Why
 
-- HCE first is debuggable, explainable, tunable with a few hundred parameters by D-29's offline
-  tuner, and it remains useful after NNUE arrives as a labeller and a sanity check.
-- NNUE is what closed the gap to AlphaZero-class play for CPU engines, and it is also a training
-  pipeline, a data pipeline, and a quantized SIMD inference path — none buildable before there is an
-  engine strong enough to generate the data.
-- Two Group A constraints shape the second phase: per D-4, Stockfish-lineage nets and trainer outputs
-  may never be used, so Voyager's net is trained end to end from its own pipeline (D-29); and per
-  D-2, AVX2 is in the baseline, so inference needs no second code path. The inference crate is
-  expected to be the **first** crate in the workspace that needs `unsafe` at all, since D-19 resolved
-  the TT off D-2's allowlist.
-- The accumulator slot is load-bearing twice over: D-10 deferred the HCE piece-square accumulator
-  into it, so if a profile (D-44) says v1 wants one, it lands in the same slot rather than in a
-  second mechanism.
+- **The split puts each concern next to what it depends on.** The format and quantization are fixed
+  at export time by the trainer, which needs a quantized forward pass anyway to check exported nets
+  against the float model. Two implementations of one format in two repositories drift apart.
+  Turning a move into feature changes needs `Position`, `Move` and the mailbox, and an external crate
+  could only reach those by depending on Voyager, which would make a cycle.
+- **`unsafe` stays out of the workspace.** AVX2 kernels need `unsafe`. Because they live in the
+  inference crate, INVARIANT 1's workspace-wide `forbid` holds without an opt-out leaf crate. D-2's
+  AVX2 baseline still matters: the inference crate is compiled for it.
+- **The accumulator belongs to the search thread.** It changes on every move, it is per-thread state
+  under D-24's Lazy SMP rules, and a per-ply stack makes unmake a pointer decrement rather than an
+  inverse update.
+- **One debugging seam.** An evaluation bug may come from either side. Voyager's "incremental equals
+  refresh" check and the net project's "quantized equals float" check together say which side it is
+  on.
+- **Per D-4**, Stockfish-lineage nets and trainer outputs remain unusable. The shipped net is the
+  net project's own, and its provenance is committed beside it.
 
 ## Rejected
 
-- **NNUE in v1** — a much stronger evaluation and an impossible one to build first, since it needs
-  data that only a working engine produces.
-- **The eval behind a `dyn` trait** (the recommendation) — runtime switchability v1 has no use for,
+- **A hand-crafted evaluation for v1** (the original decision): debuggable and tunable by Texel, and
+  made unnecessary once the net arrives already trained.
+- **All inference in Voyager**, with the net project exporting only a file format: it would
+  duplicate the format and the quantized arithmetic, and it would bring `unsafe` SIMD into the
+  workspace.
+- **All inference in the net project, including accumulator storage and updates**: the crate would
+  need a callback or trait interface rich enough to see moves without depending on Voyager, and it
+  would own per-thread search state that D-24 assigns to `ThreadData`.
+- **The accumulator on `Undo`** (D-9's earlier wording): too large for a 32-byte token, and it
+  breaks layering.
+- **The eval behind a `dyn` trait** (the recommendation): runtime switchability v1 has no use for,
   paid for at the hottest call site in the engine.
-- **A monomorphized generic now** — no runtime cost, but it forces the eval type into every search
-  signature before a second implementation exists to justify it.
 
 ## Constrains
 
-D-29's tuning method, D-27's caching (largely irrelevant once NNUE lands), D-4's position on nets,
-and the per-ply state layout in D-24.
+D-29 shrinks to SPSA only, D-27 drops the pawn hash, D-26 drops tapering, and `ThreadData` gains the
+accumulator stack (D-24). Changing the net or the inference crate's version changes `bench`, so it
+is a functional change that needs an SPRT (D-39, D-41).

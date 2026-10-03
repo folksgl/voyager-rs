@@ -8,7 +8,7 @@ paths:
 Settled in `docs/decisions/` — D-16 (negamax alpha-beta), D-17 (PVS, fail-soft), D-18 (iterative
 deepening, triangular PV), D-19 (transposition table), D-20 (quiescence), D-21 (move ordering), D-22
 (selectivity, one SPRT at a time), D-23 (repetition), D-24 (state ownership for Lazy SMP), D-31
-(time management), D-39 (`bench` and `info`).
+(time management), D-39 (`bench` and `info`), D-25 (the accumulator stack search owns).
 
 Binding here (full list in `docs/decisions/INVARIANTS.md`):
 
@@ -21,6 +21,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - No global mutable state: the TT is the only shared search data, the stop flag the only shared control
   state, everything else is per-thread heap `ThreadData` — including the PV table, which never sits on
   the search stack (D-24, D-18).
+- The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
+  it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).
 - Selectivity lands one SPRT at a time, in D-22's order, against an unpruned baseline that cannot be
   reconstructed later.

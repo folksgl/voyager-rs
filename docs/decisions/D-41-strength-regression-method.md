@@ -6,6 +6,8 @@ group_name: Testing and development process
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
 one_line: SPRT self-play with fast-chess locally, then self-hosted OpenBench; no functional patch merges without one
 depends_on:
@@ -37,8 +39,8 @@ control, moving to a self-hosted OpenBench once more than one machine is availab
 control, opening book and the tightening schedule are in CONSTANTS; adjudication on.
 
 **No functional patch merges without a passing SPRT** (see INVARIANTS). The only exception is a bug
-fix proved correct by perft or a mirror test. Evaluation weight changes carry no exemption: D-29
-makes them generated `const` tables, so a retuned weight compiles into the binary and moves `bench`
+fix proved correct by perft or a mirror test. A new net, or a new version of the inference crate,
+carries no exemption (amended 2026-10-02 by D-25). The net is embedded in the binary and moves `bench`
 like any other functional change.
 
 ## Why

@@ -18,8 +18,10 @@ Everything fits in `i16` (`i16::MAX` is 32767) so negation never overflows, and 
 so a single comparison classifies a score. The TB band is reserved by D-33 and is exempt from D-19's
 ply adjustment. Search arithmetic is nevertheless `i32` (INVARIANTS 24).
 
-Game phase: `min(24, N + B + 2R + 4Q)` over both sides, derived on each call from D-10's incremental
-material counts — never stored.
+`evaluate`'s result is clamped to `(-TB_WIN_IN_MAX_PLY, TB_WIN_IN_MAX_PLY)` exclusive, so a net
+output can never enter the TB or mate band (D-26).
+
+NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, D-25).
 
 ## Memory and layout
 

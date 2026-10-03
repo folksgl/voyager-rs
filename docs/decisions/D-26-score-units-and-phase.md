@@ -1,14 +1,16 @@
 ---
 id: D-26
-title: Score units, tapering, and the game-phase model
+title: Score units and the sentinel layout
 group: E
 group_name: Evaluation
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
-departs_from_recommendation: true
+amended_by:
+- D-25
+departs_from_recommendation: false
 ratifies_existing_code: false
-one_line: 'Centipawns externally; struct Score { mg: i16, eg: i16 } internally; continuous 0–24 tapering'
+one_line: Centipawns externally and internally as one i16 value; search arithmetic i32; the net's output clamped below the TB band
 depends_on:
 - D-6
 - D-10
@@ -34,20 +36,22 @@ refs:
 
 ## Decision
 
-Centipawns externally, as UCI requires. Internally a plain **`struct Score { mg: i16, eg: i16 }`**
-with derived arithmetic — not a packed word. Tapering is continuous, by a 0–24 phase value
-**derived** on each call from D-10's incremental material counts. **Search arithmetic is `i32`** even
-though every value fits in an `i16`. The sentinel layout and the phase formula are in CONSTANTS.
+Centipawns externally, as UCI requires, and **centipawns internally as a single value**: `evaluate`
+returns the net's output already scaled to centipawns by the inference crate (D-25), **clamped
+strictly inside the normal-eval band** so it can never be mistaken for a tablebase or mate score.
+Scores are stored as `i16`; **search arithmetic is `i32`** even though every value fits in an
+`i16`. The sentinel layout is in CONSTANTS.
 
-## Departure
+## Amendment
 
-Dropping the packed score departs from the recommendation and the standard C++ idiom. Packing eg into
-the high half of an `i32` and mg into the low half lets both accumulate in one add, which is why the
-trick exists. Extraction then needs a sign correction, because the low half borrows from the high
-half — and getting that subtly wrong produces an evaluation off by one in the midgame half, completely
-plausible in every position, that passes every test not specifically written to catch it. Two named
-`i16` fields cost one extra instruction the compiler will very likely vectorize away, and they match
-a workspace running `clippy::pedantic` with `unsafe_code = "forbid"`.
+**Amended 2026-10-02 by D-25.** This record previously settled an internal
+`struct Score { mg: i16, eg: i16 }`, continuous tapering by a 0–24 phase derived from D-10's material
+counts, and a departure from the packed-`i32` idiom for that pair. NNUE in v1 removes the midgame and
+endgame terms: the net outputs one value, and any phase handling is internal to the net (output
+buckets, for instance). The pair, the tapering, the phase formula and the departure all go. The
+sentinel bands and the `i32` rule stand unchanged, because their reasons never involved the HCE.
+The clamp is new: a hand-crafted eval stays far from the bands by construction, but nothing bounds a
+net's output except a clamp.
 
 ## Why
 
@@ -55,28 +59,26 @@ a workspace running `clippy::pedantic` with `unsafe_code = "forbid"`.
   normal scores; D-17's fail-soft means scores legitimately return from outside `[alpha, beta]`, so
   `INFINITE` must sit strictly above `MATE` with headroom and clamping happens only at the root;
   D-19 adjusts mate scores by ply on store and probe and the TB band must be exempt, because a
-  tablebase win is not a distance to mate; D-10 makes phase a pure function of the material counts.
-- The layout satisfies all four at once: everything fits in `i16` with room to spare so negation
+  tablebase win is not a distance to mate; a net's output has no natural bound and must be clamped.
+- The layout satisfies all of these at once: everything fits in `i16` with room to spare so negation
   never overflows, and the bands are ordered so a single comparison classifies a score.
 - The `i32` rule is easy to get wrong later rather than now: scores fit in 16 bits, but *intermediate
   expressions* do not, because D-22's futility and reverse futility compute `alpha + margin`, and a
   margin tuned upward by SPSA will eventually push that past `i16::MAX`.
-- Continuous interpolation rather than discrete buckets is not a close call: buckets create
-  evaluation discontinuities, and the search's entire job is finding and exploiting discontinuities.
 
 ## Rejected
 
-- **Packed `Score(i32)`** (the recommendation) — one instruction cheaper, one sign-correction bug
-  class more expensive.
-- **Millipawns or arbitrary internal units scaled at output** — more resolution for the tuner, at the
-  cost of a conversion on every UCI report and a constant translation burden when reading any
-  external reference.
-- **Discrete phase buckets** — cheaper than interpolation, and it hands the search discontinuities to
-  exploit.
-- **A single untapered term set** — simpler, and it cannot express that a king belongs in a corner in
-  the opening and in the centre in the endgame.
+- **`struct Score { mg, eg }` with continuous 0–24 tapering** (the original decision): right for a
+  hand-crafted eval, with nothing left to taper once the net produces one value (D-25).
+- **Packed `Score(i32)`**: one instruction cheaper, one sign-correction bug class more expensive, and
+  moot along with the pair it packed.
+- **Millipawns or arbitrary internal units scaled at output**: more resolution, at the cost of a
+  conversion on every UCI report. The net's own scale is the inference crate's business; it hands
+  Voyager centipawns.
+- **Returning the net's output unclamped**: one comparison cheaper, and a large enough output would
+  land in the TB or mate band and be reported as a forced result.
 
 ## Constrains
 
-Every evaluation term, the PST layout, D-29's parameter vector, D-19's and D-22's mate arithmetic,
-D-33's reserved band, and D-39's `score cp` / `score mate` reporting.
+D-19's and D-22's mate arithmetic, D-33's reserved band, and D-39's `score cp` / `score mate`
+reporting.

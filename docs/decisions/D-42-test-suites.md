@@ -6,8 +6,10 @@ group_name: Testing and development process
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-25
 ratifies_existing_code: false
-one_line: WAC and null-move positions as CI smoke tests, Silent but Deadly for Texel; no suite overrides an SPRT
+one_line: WAC and null-move positions as CI smoke tests; no suite overrides an SPRT
 depends_on:
 - D-20
 - D-22
@@ -28,8 +30,11 @@ refs:
 
 ## Decision
 
-Win at Chess and the null-move test positions run as fast smoke tests in CI; Silent but Deadly
-supplies quiet positions for D-29's Texel tuning. **No suite result may override an SPRT verdict.**
+Win at Chess and the null-move test positions run as fast smoke tests in CI. **No suite result may
+override an SPRT verdict.**
+
+**Amended 2026-10-02 by D-25.** Silent but Deadly was the quiet-position source for D-29's Texel
+tuning. With no Texel tuner, it has no role.
 
 ## Why
 
@@ -40,9 +45,6 @@ supplies quiet positions for D-29's Texel tuning. **No suite result may override
   moves. Writing the subordination rule down is the whole decision.
 - The null-move positions earn their place specifically as the zugzwang check on D-22's null-move
   guard — a class of bug that costs games and that no general suite isolates.
-- Silent but Deadly is the quiet-position source for Texel, and D-29 cannot run its first pass until
-  D-20's quiescence search exists; the alternative to a pre-quiet suite is running each position
-  through qsearch and tuning the leaf.
 
 ## Rejected
 

@@ -17,7 +17,7 @@ the engine must not link.** Today that means two, neither of which exists yet:
 
 - `crates/voyager-perft` — D-40's differential harness against `derived.db` (rusqlite, clap).
   Note the in-engine `perft` command is *not* this; it lives in `crates/voyager`.
-- `crates/voyager-tuner` — D-29's Texel and SPSA drivers (rayon, serde, clap).
+- `crates/voyager-tuner` — D-29's SPSA driver (rayon, serde, clap).
 
 "It feels like its own thing" is not a reason. "It would be nice to test in isolation" is not
 one either — a `#[cfg(test)] mod tests` inside the module can reach private state that an
