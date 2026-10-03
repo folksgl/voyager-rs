@@ -40,6 +40,7 @@ Only `voyager-rs/` and `chessprogramming-org-reference-data/` are git repos. The
 - `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment.
 - Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.
+- Chess Programming Wiki pages (a curated subset) are in `../reference/`. The `chess-wiki` skill indexes them; consult it rather than recalling engine techniques.
 - Doc examples compile as an **external** consumer: write `voyager::notation::fen::parse`, never `crate::`. Ordinary code in the same file uses `crate::`/`super::`.
 
 ## Verify

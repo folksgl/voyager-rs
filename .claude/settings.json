@@ -50,6 +50,9 @@
       "Edit(./target/**)",
       "Read(./.env)",
       "Read(./target/**)"
+    ],
+    "additionalDirectories": [
+      "../reference"
     ]
   }
 }
