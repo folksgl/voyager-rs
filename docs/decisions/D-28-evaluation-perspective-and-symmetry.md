@@ -24,12 +24,23 @@ refs:
 ## Decision
 
 Scores are **side-to-move relative**, as negamax requires, and the evaluation is **strictly
-colour-symmetric**: `eval(pos) == -eval(mirror(pos))` exactly, enforced by a test over `derived.db`'s
+colour-symmetric**: `eval(pos) == eval(mirror(pos))` exactly, enforced by a test over `derived.db`'s
 position corpus (D-43). Contempt is kept out of the evaluation entirely and applied only at D-30's
 draw-scoring points (see INVARIANTS).
 
-This requires a primitive that does not exist: **`Position::mirror()`** — flip the ranks, swap the
-colours, and mirror the castling rights and the en passant square with them.
+This requires a primitive, **`Position::mirror()`** — flip the ranks, swap the colours, and mirror
+the castling rights and the en passant square with them.
+
+## Amendment
+
+**Amended 2026-10-03: the identity's sign.** This record wrote `eval(pos) == -eval(mirror(pos))`.
+That is wrong for the mirror it defines: `mirror()` also swaps the side to move, and scores are
+side-to-move relative, so the side to move in the mirror holds exactly the position the side to
+move held before, and a symmetric evaluation returns the **same** value. The negated form holds
+only for a white-relative score or a mirror that keeps the side to move. Stated reason: a
+correctness error found while implementing S5.2/S5.5, not a change of design. The net project's
+requirements (§7.3) and its own symmetry check use the corrected form. INVARIANT 26, the S5.6 row
+and `.claude/rules/decisions-eval.md` are corrected to match.
 
 ## Why
 

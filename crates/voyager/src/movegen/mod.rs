@@ -18,12 +18,16 @@ mod attacks;
 mod magic;
 mod make;
 mod moves;
+#[cfg(test)]
+pub(crate) mod test_support;
 
 pub use attacks::{
     RayWalk, SlidingAttacks, is_attacked_by, king_attacks, knight_attacks, pawn_attacks,
 };
 pub use magic::{Magic, bishop_relevant_occupancy, rook_relevant_occupancy};
 pub use make::{Undo, make_move, unmake_move};
+// The evaluation turns moves into feature changes with the same rules make/unmake use.
+pub(crate) use make::{castling_rook_squares, en_passant_victim};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
 
 /// The sliding-attack backend the engine actually uses.

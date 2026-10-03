@@ -30,9 +30,11 @@ tune = []
 [dependencies]
 anyhow.workspace = true
 thiserror.workspace = true
+voyager-nnue.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
+sha2.workspace = true
 
 [[bench]]
 name = "fen_parse"

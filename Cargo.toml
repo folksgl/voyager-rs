@@ -15,9 +15,14 @@ authors = ["Garrett Folks <gfolks14@gmail.com>"]
 # no workspace package. See docs/decisions/D-05.
 voyager = { path = "crates/voyager", version = "0.1.0" }
 
+# The net project's inference crate (D-25), pinned exactly: a new version is a functional
+# change (D-39, D-41). Path-only until it is published, which blocks publishing voyager.
+voyager-nnue = { path = "../nnue/crates/voyager-nnue", version = "=0.1.0" }
+
 thiserror = "2"
 criterion = "0.5"
 anyhow = "1"
+sha2 = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

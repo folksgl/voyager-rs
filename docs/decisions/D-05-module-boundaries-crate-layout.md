@@ -126,6 +126,10 @@ ordinary external dependency. That is not a new workspace package, so the packag
 untouched. Voyager never reimplements the net's arithmetic, and the inference crate never depends
 on Voyager. Because the crate is published, `voyager` remains publishable.
 
+**Note 2026-10-03.** `voyager-nnue` is not yet on crates.io: the net project has deferred
+publishing, so the workspace depends on it by path (`../nnue/crates/voyager-nnue`, pinned
+`=0.1.0`). Until it is published, `voyager` cannot be published either.
+
 D-29's tuner and D-40's perft differential harness are the two packages this layout
 anticipates; both link `voyager` and neither may put its dependencies into the engine. The
 in-engine `perft` command stays in `crates/voyager` — only the SQLite differential harness is

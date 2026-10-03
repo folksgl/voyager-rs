@@ -96,7 +96,7 @@ pub struct Undo {
 const _: () = assert!(size_of::<Undo>() <= 32);
 
 /// The square a rook stands on and moves to for `flag`, on `rank`.
-fn castling_rook_squares(flag: MoveFlag, rank: Rank) -> (Square, Square) {
+pub(crate) fn castling_rook_squares(flag: MoveFlag, rank: Rank) -> (Square, Square) {
     let (origin, destination) = match flag {
         MoveFlag::QueenCastle => QUEEN_SIDE_ROOK,
         _ => KING_SIDE_ROOK,
@@ -110,7 +110,7 @@ fn castling_rook_squares(flag: MoveFlag, rank: Rank) -> (Square, Square) {
 /// The square the captured pawn stands on for an en-passant capture.
 ///
 /// Not the destination: the taken pawn is on the destination's file but the mover's rank.
-fn en_passant_victim(from: Square, to: Square) -> Square {
+pub(crate) fn en_passant_victim(from: Square, to: Square) -> Square {
     Square::from_coords(to.file(), from.rank())
 }
 
@@ -305,8 +305,9 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::board::{Bitboard, Rank};
-    use crate::movegen::{Magic, SlidingAttacks, king_attacks, knight_attacks, pawn_attacks};
+    use crate::board::Rank;
+    use crate::movegen::pawn_attacks;
+    use crate::movegen::test_support::{pseudo_legal_moves, xorshift};
     use crate::notation::fen;
 
     /// Kiwipete, which has every castling right, a capture for the knight and a free double
@@ -571,111 +572,8 @@ mod tests {
     // below is a `#[cfg(test)]` shim that emits pseudo-legal candidates. That is deliberate and
     // sufficient: this test proves the **inverse** right, not the rules — S1.8's perft is what
     // proves the rules — and an inverse does not care whether the move left a king en prise.
-    // Castling is omitted here and covered exhaustively by the table above.
+    // The shim lives in `movegen::test_support`, shared with the evaluation's feature tests.
     // ---------------------------------------------------------------------------------------
-
-    /// One step of the same xorshift the engine's tables use, so the playouts are reproducible
-    /// without a `rand` dependency.
-    fn xorshift(state: u64) -> u64 {
-        let mut x = state;
-        x ^= x << 12;
-        x ^= x >> 25;
-        x ^= x << 27;
-        x
-    }
-
-    fn push_pawn_move(moves: &mut Vec<Move>, from: Square, to: Square, capture: bool) {
-        let promoting = matches!(to.rank().index(), 0 | 7);
-        let flags: &[MoveFlag] = match (promoting, capture) {
-            (false, false) => &[MoveFlag::Quiet],
-            (false, true) => &[MoveFlag::Capture],
-            (true, false) => &[
-                MoveFlag::KnightPromotion,
-                MoveFlag::BishopPromotion,
-                MoveFlag::RookPromotion,
-                MoveFlag::QueenPromotion,
-            ],
-            (true, true) => &[
-                MoveFlag::KnightPromotionCapture,
-                MoveFlag::BishopPromotionCapture,
-                MoveFlag::RookPromotionCapture,
-                MoveFlag::QueenPromotionCapture,
-            ],
-        };
-        moves.extend(flags.iter().map(|&flag| Move::new(from, to, flag)));
-    }
-
-    fn pawn_moves(position: &Position, from: Square, moves: &mut Vec<Move>) {
-        let us = position.side_to_move();
-        let theirs = position.by_color(us.opposite());
-        let kings = position.by_kind(PieceKind::King);
-        let (step, home_rank) = match us {
-            Color::White => (8i16, 1),
-            Color::Black => (-8i16, 6),
-        };
-
-        let one = i16::from(from.index()) + step;
-        if (0..64).contains(&one) {
-            let one = Square::from_u6(u8::try_from(one).unwrap_or(0));
-            if position.piece_at(one).is_none() {
-                push_pawn_move(moves, from, one, false);
-                let two = i16::from(from.index()) + 2 * step;
-                if from.rank().index() == home_rank {
-                    let two = Square::from_u6(u8::try_from(two).unwrap_or(0));
-                    if position.piece_at(two).is_none() {
-                        moves.push(Move::new(from, two, MoveFlag::DoublePawnPush));
-                    }
-                }
-            }
-        }
-
-        for to in pawn_attacks(us, from) - kings {
-            if theirs.contains(to) {
-                push_pawn_move(moves, from, to, true);
-            } else if position.en_passant() == Some(to) {
-                moves.push(Move::new(from, to, MoveFlag::EnPassant));
-            }
-        }
-    }
-
-    fn pseudo_legal_moves(position: &Position) -> Vec<Move> {
-        let us = position.side_to_move();
-        let ours = position.by_color(us);
-        let theirs = position.by_color(us.opposite());
-        let occupied = ours | theirs;
-        let kings = position.by_kind(PieceKind::King);
-        let mut moves = Vec::new();
-
-        for from in ours {
-            let Some(piece) = position.piece_at(from) else {
-                continue;
-            };
-            if piece.kind == PieceKind::Pawn {
-                pawn_moves(position, from, &mut moves);
-                continue;
-            }
-
-            let targets = match piece.kind {
-                PieceKind::Knight => knight_attacks(from),
-                PieceKind::King => king_attacks(from),
-                PieceKind::Bishop => Magic::bishop_attacks(from, occupied),
-                PieceKind::Rook => Magic::rook_attacks(from, occupied),
-                PieceKind::Queen => Magic::queen_attacks(from, occupied),
-                PieceKind::Pawn => Bitboard::EMPTY,
-            };
-
-            for to in targets - ours - kings {
-                let flag = if theirs.contains(to) {
-                    MoveFlag::Capture
-                } else {
-                    MoveFlag::Quiet
-                };
-                moves.push(Move::new(from, to, flag));
-            }
-        }
-
-        moves
-    }
 
     /// Plays a random line, then unwinds it, asserting equality at every ply on the way back.
     fn playout(seed: u64, depth: usize) {

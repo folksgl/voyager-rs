@@ -14,6 +14,10 @@ const NAME: &str = concat!("Voyager ", env!("CARGO_PKG_VERSION"));
 const AUTHOR: &str = "Garrett Folks";
 
 fn main() -> Result<()> {
+    // Parsed once, before the first command, so a bad net fails at startup rather than at the
+    // first `go`. Shared read-only from here; the search takes `&Network` once it exists.
+    let _network = voyager::eval::net::load()?;
+
     let stdin = std::io::stdin();
     let mut stdout = std::io::stdout().lock();
 
