@@ -5,16 +5,23 @@
 //! that command's grammar governs the rest of the line. Move tokens are read in their pure
 //! spelling (`movegen::moves`), and [`resolve`] matches them against the position's generated
 //! moves (D-38).
+//!
+//! `Display` writes the canonical spelling of each command, and parsing that spelling gives
+//! the same value back. The exceptions are values the wire cannot carry: an option name that
+//! contains the token `value`, a registration name that contains `code` (or a code that
+//! contains `name`), runs of spaces inside rejoined text (§2.2 rule 8), and the move `a1a1`,
+//! which D-13 encodes with the null move's bits and so renders as `0000`.
 
+use std::fmt;
 use std::str::FromStr;
 
-use thiserror::Error;
-
+use super::error::{UciParseError, bad};
+use super::lex::{self, Token};
 use crate::board::Position;
 use crate::movegen::{self, Move, MoveList};
 use crate::notation::fen;
 
-/// A command sent from the GUI to the engine.
+/// A command sent from the GUI to the engine (§6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// Ask the engine to identify itself and report `uciok`.
@@ -30,6 +37,8 @@ pub enum Command {
         /// The value, rejoined with single spaces, or `None` for a button.
         value: Option<String>,
     },
+    /// Registration details for an engine that requires them (§6.5).
+    Register(Register),
     /// Reset the engine for a new game.
     UciNewGame,
     /// Set up a position: `position (startpos | fen <fen>) [moves <move>*]`.
@@ -51,6 +60,20 @@ pub enum Command {
     PonderHit,
     /// Shut the engine down.
     Quit,
+}
+
+/// The arguments of `register` (§6.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Register {
+    /// `register later`: the user will register later.
+    Later,
+    /// `register [name <x>] [code <y>]`. At least one of the two is present.
+    Now {
+        /// The registration name, rejoined with single spaces.
+        name: Option<String>,
+        /// The registration code, rejoined with single spaces.
+        code: Option<String>,
+    },
 }
 
 /// The arguments of `go` (`docs/uci.md` §6.8). Every field is optional, so the default value
@@ -86,73 +109,48 @@ pub struct Go {
     pub infinite: bool,
 }
 
-/// An error encountered while parsing a UCI command line.
-#[derive(Debug, Error, PartialEq, Eq)]
-pub enum UciParseError {
-    /// The line was blank or contained only whitespace.
-    #[error("empty command")]
-    Empty,
-    /// No token on the line was a command this engine understands.
-    #[error("unknown command: {0}")]
-    Unknown(String),
-    /// The command was recognized but its arguments were malformed.
-    #[error("bad arguments for `{command}`: {detail}")]
-    BadArguments {
-        /// The command whose arguments failed to parse.
-        command: &'static str,
-        /// What was wrong with them.
-        detail: String,
-    },
-}
-
-/// The command keywords this engine accepts, for prefix skipping (§2.5 rule 13). `register`
-/// is left out on purpose: D-35's surface does not include it.
+/// The GUI-to-engine command keywords, for prefix skipping (§2.5 rule 13).
 const KEYWORDS: [&str; 11] = [
     "uci",
     "debug",
     "isready",
     "setoption",
+    "register",
     "ucinewgame",
     "position",
     "go",
     "stop",
     "ponderhit",
     "quit",
-    "perft",
 ];
 
 impl FromStr for Command {
     type Err = UciParseError;
 
     fn from_str(line: &str) -> Result<Self, Self::Err> {
-        let tokens: Vec<&str> = line.split_whitespace().collect();
-        let first = *tokens.first().ok_or(UciParseError::Empty)?;
-        // `perft` is in KEYWORDS only so that `go perft` survives prefix skipping when a
-        // junk token precedes `go`. On its own it is not a command.
-        let start = tokens
-            .iter()
-            .position(|t| KEYWORDS.contains(t) && *t != "perft")
-            .ok_or_else(|| UciParseError::Unknown(first.to_owned()))?;
-        let head = tokens[start];
+        let tokens = lex::tokenize(lex::strip_terminator(line));
+        let start = lex::find_keyword(&tokens, &KEYWORDS)?;
         let args = &tokens[start + 1..];
+        let first = args.first().map(|t| t.text);
 
         // Trailing tokens after an argument-free command are ignored (§2.5 rule 16).
-        match head {
+        match tokens[start].text {
             "uci" => Ok(Self::Uci),
             "isready" => Ok(Self::IsReady),
             "ucinewgame" => Ok(Self::UciNewGame),
             "stop" => Ok(Self::Stop),
             "ponderhit" => Ok(Self::PonderHit),
             "quit" => Ok(Self::Quit),
-            "debug" => match args.first() {
-                Some(&"on") => Ok(Self::Debug(true)),
-                Some(&"off") => Ok(Self::Debug(false)),
+            "debug" => match first {
+                Some("on") => Ok(Self::Debug(true)),
+                Some("off") => Ok(Self::Debug(false)),
                 other => Err(bad(
                     "debug",
                     format!("expected `on` or `off`, found {other:?}"),
                 )),
             },
             "setoption" => parse_setoption(args),
+            "register" => parse_register(args).map(Self::Register),
             "position" => parse_position(args),
             "go" => parse_go(args),
             other => Err(UciParseError::Unknown(other.to_owned())),
@@ -160,44 +158,94 @@ impl FromStr for Command {
     }
 }
 
-/// Builds a [`UciParseError::BadArguments`].
-fn bad(command: &'static str, detail: String) -> UciParseError {
-    UciParseError::BadArguments { command, detail }
-}
-
 /// `setoption name <id> [value <x>]` (§6.4).
-fn parse_setoption(args: &[&str]) -> Result<Command, UciParseError> {
-    let Some((&"name", rest)) = args.split_first() else {
-        return Err(bad("setoption", "expected `name`".to_owned()));
+fn parse_setoption(args: &[Token<'_>]) -> Result<Command, UciParseError> {
+    let Some((Token { text: "name", .. }, rest)) = args.split_first() else {
+        return Err(bad("setoption", "expected `name`"));
     };
-    let (name, value) = match rest.iter().position(|t| *t == "value") {
-        Some(i) => (&rest[..i], Some(rest[i + 1..].join(" "))),
+    let (name, value) = match rest.iter().position(|t| t.text == "value") {
+        Some(i) => (&rest[..i], Some(lex::join(&rest[i + 1..]))),
         None => (rest, None),
     };
     if name.is_empty() {
-        return Err(bad("setoption", "the option name is empty".to_owned()));
+        return Err(bad("setoption", "the option name is empty"));
     }
     Ok(Command::SetOption {
-        name: name.join(" "),
+        name: lex::join(name),
         value,
     })
 }
 
+/// `register ( later | [name <x>] [code <y>] )` (§6.5).
+fn parse_register(args: &[Token<'_>]) -> Result<Register, UciParseError> {
+    match args.first().map(|t| t.text) {
+        None => return Err(bad("register", "expected `later`, `name` or `code`")),
+        Some("later") => {
+            // Rule 2: `later` stands alone. Other trailing tokens are ignored (rule 16).
+            if args[1..]
+                .iter()
+                .any(|t| t.text == "name" || t.text == "code")
+            {
+                return Err(bad(
+                    "register",
+                    "`later` cannot be combined with `name` or `code`",
+                ));
+            }
+            return Ok(Register::Later);
+        }
+        Some(_) => {}
+    }
+
+    let (mut name, mut code) = (None, None);
+    let mut i = 0;
+    while let Some(key) = args.get(i).map(|t| t.text) {
+        i += 1;
+        // Each value runs to the other keyword, if that one is still to come (rules 3 and 4).
+        let (is_name, other) = match key {
+            "name" if name.is_none() => (true, "code"),
+            "code" if code.is_none() => (false, "name"),
+            other => return Err(bad("register", format!("unexpected `{other}`"))),
+        };
+        let other_pending = if is_name {
+            code.is_none()
+        } else {
+            name.is_none()
+        };
+        let start = i;
+        while args
+            .get(i)
+            .is_some_and(|t| !(other_pending && t.text == other))
+        {
+            i += 1;
+        }
+        if i == start {
+            return Err(bad("register", format!("`{key}` needs a value")));
+        }
+        let value = Some(lex::join(&args[start..i]));
+        if is_name {
+            name = value;
+        } else {
+            code = value;
+        }
+    }
+    Ok(Register::Now { name, code })
+}
+
 /// `position (startpos | fen <fen>) [moves <move>*]` (§6.7).
-fn parse_position(args: &[&str]) -> Result<Command, UciParseError> {
-    let (root, rest) = match args.first() {
-        Some(&"startpos") => (Position::startpos(), &args[1..]),
-        Some(&"fen") => {
+fn parse_position(args: &[Token<'_>]) -> Result<Command, UciParseError> {
+    let (root, rest) = match args.first().map(|t| t.text) {
+        Some("startpos") => (Position::startpos(), &args[1..]),
+        Some("fen") => {
             let end = args
                 .iter()
-                .position(|t| *t == "moves")
+                .position(|t| t.text == "moves")
                 .unwrap_or(args.len());
             let fields = &args[1..end];
             // §6.7 rule 3: a lenient parser accepts the four-field form and defaults the
             // clocks.
             let record = match fields.len() {
-                6 => fields.join(" "),
-                4 => format!("{} 0 1", fields.join(" ")),
+                6 => lex::join(fields),
+                4 => format!("{} 0 1", lex::join(fields)),
                 n => {
                     return Err(bad(
                         "position",
@@ -219,14 +267,14 @@ fn parse_position(args: &[&str]) -> Result<Command, UciParseError> {
 
     let moves = match rest.split_first() {
         None => Vec::new(),
-        Some((&"moves", tokens)) => tokens
+        Some((Token { text: "moves", .. }, tokens)) => tokens
             .iter()
-            .map(|token| list_move(token).map_err(|detail| bad("position", detail)))
+            .map(|token| list_move(token.text).map_err(|detail| bad("position", detail)))
             .collect::<Result<_, _>>()?,
         Some((other, _)) => {
             return Err(bad(
                 "position",
-                format!("expected `moves`, found `{other}`"),
+                format!("expected `moves`, found `{}`", other.text),
             ));
         }
     };
@@ -234,54 +282,43 @@ fn parse_position(args: &[&str]) -> Result<Command, UciParseError> {
 }
 
 /// A move token inside a GUI-to-engine move list, where `0000` is not allowed (§3.1 rule 4).
+///
+/// The check is on the token's text, not on [`Move::NONE`]: D-13's encoding gives `a1a1` the
+/// same bits as the null move, but `a1a1` is a well-formed token (§3.2) whose illegality is a
+/// question for [`resolve`] (L3), not for the parser.
 fn list_move(token: &str) -> Result<Move, String> {
-    match token.parse::<Move>() {
-        Ok(Move::NONE) => Err("`0000` is not allowed in a move list".to_owned()),
-        Ok(m) => Ok(m),
-        Err(e) => Err(format!("`{token}`: {e}")),
+    if token == "0000" {
+        return Err("`0000` is not allowed in a move list".to_owned());
     }
-}
-
-/// A `uint` operand (§4): one or more ASCII digits, saturating at `u64::MAX`.
-fn uint(token: &str) -> Option<u64> {
-    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    Some(token.bytes().fold(0u64, |acc, b| {
-        acc.saturating_mul(10).saturating_add(u64::from(b - b'0'))
-    }))
+    token.parse::<Move>().map_err(|e| format!("`{token}`: {e}"))
 }
 
 /// `go gosub*` (§6.8), plus D-35's `go perft <depth>`.
-fn parse_go(args: &[&str]) -> Result<Command, UciParseError> {
-    if args.first() == Some(&"perft") {
+fn parse_go(args: &[Token<'_>]) -> Result<Command, UciParseError> {
+    if args.first().map(|t| t.text) == Some("perft") {
         let depth = args
             .get(1)
-            .and_then(|t| uint(t))
+            .and_then(|t| lex::uint(t.text))
             .and_then(|d| u8::try_from(d).ok())
-            .ok_or_else(|| bad("go", "`perft` needs a depth in 0..=255".to_owned()))?;
+            .ok_or_else(|| bad("go", "`perft` needs a depth in 0..=255"))?;
         return Ok(Command::Perft(depth));
     }
 
     let mut go = Go::default();
     let mut i = 0;
-    while let Some(&key) = args.get(i) {
+    while let Some(key) = args.get(i).map(|t| t.text) {
         i += 1;
         match key {
             "ponder" => go.ponder = true,
             "infinite" => go.infinite = true,
             "searchmoves" => {
                 // Greedy: take every following token that is a well-formed move (rule 4).
-                let start = i;
-                while let Some(Ok(m)) = args.get(i).map(|t| list_move(t)) {
+                while let Some(m) = args.get(i).and_then(|t| list_move(t.text).ok()) {
                     go.searchmoves.push(m);
                     i += 1;
                 }
-                if i == start {
-                    return Err(bad(
-                        "go",
-                        "`searchmoves` needs at least one move".to_owned(),
-                    ));
+                if go.searchmoves.is_empty() {
+                    return Err(bad("go", "`searchmoves` needs at least one move"));
                 }
             }
             _ => {
@@ -299,7 +336,7 @@ fn parse_go(args: &[&str]) -> Result<Command, UciParseError> {
                 };
                 let value = args
                     .get(i)
-                    .and_then(|t| uint(t))
+                    .and_then(|t| lex::uint(t.text))
                     .ok_or_else(|| bad("go", format!("`{key}` needs an unsigned integer")))?;
                 // A repeated parameter is allowed, and the last one wins (rule 6).
                 *slot = Some(value);
@@ -308,6 +345,98 @@ fn parse_go(args: &[&str]) -> Result<Command, UciParseError> {
         }
     }
     Ok(Command::Go(go))
+}
+
+impl fmt::Display for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uci => f.write_str("uci"),
+            Self::Debug(on) => f.write_str(if *on { "debug on" } else { "debug off" }),
+            Self::IsReady => f.write_str("isready"),
+            Self::SetOption { name, value } => {
+                write!(f, "setoption name {name}")?;
+                match value.as_deref() {
+                    None => Ok(()),
+                    Some("") => f.write_str(" value"),
+                    Some(value) => write!(f, " value {value}"),
+                }
+            }
+            Self::Register(register) => write!(f, "{register}"),
+            Self::UciNewGame => f.write_str("ucinewgame"),
+            Self::Position { root, moves } => {
+                if *root == Position::startpos() {
+                    f.write_str("position startpos")?;
+                } else {
+                    write!(f, "position fen {}", fen::serialize(root))?;
+                }
+                if !moves.is_empty() {
+                    f.write_str(" moves")?;
+                    for m in moves {
+                        write!(f, " {m}")?;
+                    }
+                }
+                Ok(())
+            }
+            Self::Go(go) => write!(f, "{go}"),
+            Self::Perft(depth) => write!(f, "go perft {depth}"),
+            Self::Stop => f.write_str("stop"),
+            Self::PonderHit => f.write_str("ponderhit"),
+            Self::Quit => f.write_str("quit"),
+        }
+    }
+}
+
+impl fmt::Display for Register {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Later => f.write_str("register later"),
+            Self::Now { name, code } => {
+                f.write_str("register")?;
+                if let Some(name) = name {
+                    write!(f, " name {name}")?;
+                }
+                if let Some(code) = code {
+                    write!(f, " code {code}")?;
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+impl fmt::Display for Go {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("go")?;
+        if self.ponder {
+            f.write_str(" ponder")?;
+        }
+        let operands = [
+            ("wtime", self.wtime),
+            ("btime", self.btime),
+            ("winc", self.winc),
+            ("binc", self.binc),
+            ("movestogo", self.movestogo),
+            ("depth", self.depth),
+            ("nodes", self.nodes),
+            ("mate", self.mate),
+            ("movetime", self.movetime),
+        ];
+        for (key, value) in operands {
+            if let Some(value) = value {
+                write!(f, " {key} {value}")?;
+            }
+        }
+        if self.infinite {
+            f.write_str(" infinite")?;
+        }
+        if !self.searchmoves.is_empty() {
+            f.write_str(" searchmoves")?;
+            for m in &self.searchmoves {
+                write!(f, " {m}")?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Resolves a pure-spelling move token against `position`, as D-38 requires. The token is
@@ -356,6 +485,8 @@ mod tests {
             ("debug off", Command::Debug(false)),
             // §2.5 rule 16: trailing tokens are ignored.
             ("isready now", Command::IsReady),
+            // §2.1 rule 2: any terminator is stripped.
+            ("isready\r\n", Command::IsReady),
         ];
         for (line, expected) in cases {
             assert_eq!(parse(line).unwrap(), expected, "{line}");
@@ -372,22 +503,26 @@ mod tests {
     fn reports_unknown_and_empty() {
         assert_eq!(parse(""), Err(UciParseError::Empty));
         assert_eq!(parse(" \t "), Err(UciParseError::Empty));
+        assert_eq!(parse("\r\n"), Err(UciParseError::Empty));
         assert_eq!(
             parse("frobnicate"),
             Err(UciParseError::Unknown("frobnicate".to_owned()))
         );
         // Keywords are case-sensitive (§2.4 rule 10).
         assert!(matches!(parse("Debug on"), Err(UciParseError::Unknown(_))));
-        // `register` is outside D-35's surface, and `perft` is not a top-level command.
-        assert!(matches!(
-            parse("register later"),
-            Err(UciParseError::Unknown(_))
-        ));
-        assert!(matches!(parse("perft 3"), Err(UciParseError::Unknown(_))));
-        assert!(matches!(
-            parse("debug maybe"),
-            Err(UciParseError::BadArguments { .. })
-        ));
+        // `perft` is not a top-level command, and engine-to-GUI keywords are not commands.
+        for line in ["perft 3", "bestmove e2e4", "readyok", "info depth 1"] {
+            assert!(
+                matches!(parse(line), Err(UciParseError::Unknown(_))),
+                "{line}"
+            );
+        }
+        for line in ["debug", "debug maybe", "debug joho on", "debug ON"] {
+            assert!(
+                matches!(parse(line), Err(UciParseError::BadArguments { .. })),
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -402,6 +537,11 @@ mod tests {
             ("setoption name Clear Hash", "Clear Hash", None),
             ("setoption name draw value", "draw", Some("")),
             ("setoption name X value a  b", "X", Some("a b")),
+            (
+                "setoption name NalimovPath value c:\\chess\\tb\\4;c:\\chess\\tb\\5",
+                "NalimovPath",
+                Some("c:\\chess\\tb\\4;c:\\chess\\tb\\5"),
+            ),
         ];
         for (line, name, value) in cases {
             assert_eq!(
@@ -421,6 +561,56 @@ mod tests {
             "setoption Hash value 3",
             "setoption name",
             "setoption name value 3",
+        ] {
+            assert!(
+                matches!(parse(line), Err(UciParseError::BadArguments { .. })),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_register() {
+        let now = |name: Option<&str>, code: Option<&str>| {
+            Command::Register(Register::Now {
+                name: name.map(str::to_owned),
+                code: code.map(str::to_owned),
+            })
+        };
+        let cases = [
+            ("register later", Command::Register(Register::Later)),
+            (
+                "register name Stefan MK code 4359874324",
+                now(Some("Stefan MK"), Some("4359874324")),
+            ),
+            ("register code 4359874324", now(None, Some("4359874324"))),
+            ("register name Stefan MK", now(Some("Stefan MK"), None)),
+            // Rule 4: either order, each value terminated by the other keyword.
+            (
+                "register code 12 34 name A B",
+                now(Some("A B"), Some("12 34")),
+            ),
+            // Once `name` is done, the code is the rest of the line (rule 3).
+            (
+                "register name A code 1 code 2",
+                now(Some("A"), Some("1 code 2")),
+            ),
+        ];
+        for (line, expected) in cases {
+            assert_eq!(parse(line).unwrap(), expected, "{line}");
+        }
+    }
+
+    #[test]
+    fn rejects_malformed_register() {
+        for line in [
+            "register",
+            "register later name Stefan",
+            "register name",
+            "register name code 12",
+            "register code",
+            "register stefan",
+            "register code 1 name",
         ] {
             assert!(
                 matches!(parse(line), Err(UciParseError::BadArguments { .. })),
@@ -473,6 +663,7 @@ mod tests {
             "position moves e2e4",
             "position startpos moves e2e4 xyz",
             "position startpos moves 0000",
+            "position startpos moves e2e4 0000",
             "position startpos e2e4",
             "position fen 8/8/8 w",
             "position fen 8/8/8/8/8/8/8/8 w - - 0 1",
@@ -527,6 +718,19 @@ mod tests {
             })
         );
         assert_eq!(parse("go perft 5").unwrap(), Command::Perft(5));
+        // `a1a1` is well-formed (§3.2), though D-13 encodes it with the null move's bits.
+        assert_eq!(
+            parse("go searchmoves a1a1 depth 1").unwrap(),
+            Command::Go(Go {
+                searchmoves: vec![mv("a1a1")],
+                depth: Some(1),
+                ..Go::default()
+            })
+        );
+        assert!(matches!(
+            parse("position startpos moves a1a1"),
+            Ok(Command::Position { moves, .. }) if moves.len() == 1
+        ));
     }
 
     #[test]
@@ -547,6 +751,82 @@ mod tests {
                 matches!(parse(line), Err(UciParseError::BadArguments { .. })),
                 "{line}"
             );
+        }
+    }
+
+    #[test]
+    fn every_command_round_trips_through_display() {
+        let midgame =
+            fen::parse("r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4")
+                .unwrap();
+        let full_go = Go {
+            searchmoves: vec![mv("e2e4"), mv("d2d4"), mv("a7a8q")],
+            ponder: true,
+            wtime: Some(300_000),
+            btime: Some(299_000),
+            winc: Some(2000),
+            binc: Some(1000),
+            movestogo: Some(40),
+            depth: Some(12),
+            nodes: Some(u64::MAX),
+            mate: Some(3),
+            movetime: Some(5000),
+            infinite: true,
+        };
+        let commands = [
+            Command::Uci,
+            Command::Debug(true),
+            Command::Debug(false),
+            Command::IsReady,
+            Command::SetOption {
+                name: "Move Overhead".into(),
+                value: Some("50".into()),
+            },
+            Command::SetOption {
+                name: "Clear Hash".into(),
+                value: None,
+            },
+            Command::SetOption {
+                name: "draw".into(),
+                value: Some(String::new()),
+            },
+            Command::Register(Register::Later),
+            Command::Register(Register::Now {
+                name: Some("Stefan MK".into()),
+                code: Some("4359874324".into()),
+            }),
+            Command::Register(Register::Now {
+                name: Some("A".into()),
+                code: None,
+            }),
+            Command::Register(Register::Now {
+                name: None,
+                code: Some("1 2".into()),
+            }),
+            Command::UciNewGame,
+            Command::Position {
+                root: Position::startpos(),
+                moves: Vec::new(),
+            },
+            Command::Position {
+                root: Position::startpos(),
+                moves: vec![mv("e2e4"), mv("e7e5")],
+            },
+            Command::Position {
+                root: midgame,
+                moves: vec![mv("e1g1")],
+            },
+            Command::Go(Go::default()),
+            Command::Go(full_go),
+            Command::Perft(0),
+            Command::Perft(255),
+            Command::Stop,
+            Command::PonderHit,
+            Command::Quit,
+        ];
+        for command in commands {
+            let line = command.to_string();
+            assert_eq!(parse(&line).as_ref(), Ok(&command), "{line}");
         }
     }
 

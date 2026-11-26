@@ -5,8 +5,9 @@ paths:
 
 # uci (src/uci/)
 
-- **Codec only.** The public surface is `Command: FromStr`, `Response: Display` and the plain
-  data types they carry (`Go`, `Info`, `OptionDecl`), plus one position-aware function:
+- **Codec only, both directions.** The public surface is `Command: FromStr + Display`,
+  `Response: Display + FromStr` and the plain data types they carry (`Go`, `Register`, `Info`,
+  `OptionDecl`, ...), plus one position-aware function:
   `resolve`, which D-38 places here. It matches a move token against `movegen::generate` +
   `is_legal`, and it never rebuilds a move from board rules. No `std::io`, no event loop, no
   search state, no engine identity. `control` owns the state and `src/main.rs` owns the I/O.
@@ -17,11 +18,14 @@ paths:
   required rather than recalling the protocol from memory. Token text is not negotiable;
   a GUI parses it literally.
 - Unknown input is not fatal: the protocol requires the engine ignore what it doesn't
-  understand, so parse failures return `UciParseError` for the caller to report as
-  `info string ...` — they never panic and never abort the loop.
+  understand, so parse failures return `UciParseError` — they never panic and never abort the
+  loop. `control` reports `BadArguments` as `info string ...` and ignores `Unknown` (rule 13)
+  unless `debug` is on.
+- Raw tails (`info string`, a `string` option's default, §2.3) are cut from the original line
+  through `lex`'s token offsets, never rejoined from tokens.
 - Parse errors are `UciParseError` (`thiserror`). Use `BadArguments` when the command was
   recognized but its arguments were malformed, `Unknown` only when the head token isn't a
   command at all.
-- Every `Command` variant needs round-trip coverage: a parse test for the accepted spelling
-  and one for the malformed form. Every `Response` variant needs a `Display` test asserting
-  the exact wire line.
+- Every `Command` and `Response` variant needs round-trip coverage (`to_string().parse()`
+  gives the value back), a parse test for the accepted spelling and one for the malformed form.
+  Every `Response` variant also needs a `Display` test asserting the exact wire line.

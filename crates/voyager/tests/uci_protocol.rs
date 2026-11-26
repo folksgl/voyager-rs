@@ -104,12 +104,11 @@ fn a_position_is_reachable_from_outside_the_crate() {
 
 /// Drives the library's `Engine` the way `main.rs` does, collecting the wire lines.
 fn drive(lines: &[&str]) -> Vec<String> {
-    use std::sync::{Arc, Mutex};
-    use voyager::control::{Engine, Flow, Identity, Sink};
+    use std::sync::Arc;
+    use std::sync::mpsc;
+    use voyager::control::{Engine, Flow, Identity};
 
-    let out = Arc::new(Mutex::new(Vec::new()));
-    let sink_out = Arc::clone(&out);
-    let sink: Sink = Arc::new(move |r: &Response| sink_out.lock().unwrap().push(r.to_string()));
+    let (sink, out) = mpsc::channel();
     let net = Arc::new(voyager::eval::net::load().unwrap());
     let identity = Identity {
         name: "Voyager 0.1.0".to_owned(),
@@ -124,7 +123,7 @@ fn drive(lines: &[&str]) -> Vec<String> {
         }
     }
     drop(engine);
-    Arc::try_unwrap(out).unwrap().into_inner().unwrap()
+    out.iter().map(|r: Response| r.to_string()).collect()
 }
 
 #[test]

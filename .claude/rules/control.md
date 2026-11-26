@@ -14,8 +14,13 @@ Game control: the top library layer, driven only by `src/main.rs`. It owns:
 
 Binding here (full list in `docs/decisions/INVARIANTS.md`):
 
-- **No I/O.** Every line goes through the `Sink` that `main.rs` supplies. Both the reader thread
-  and the search thread call it, so it must write each line whole (INVARIANT 3).
+- **No I/O** (INVARIANT 3). Commands arrive as `Input`s on a channel from `main.rs`'s reader;
+  `Engine::run` is the control loop, and a closed channel (EOF) counts as `quit`. Every line
+  leaves as a typed `Response` on the `Sink`, an unbounded `mpsc::Sender` whose only receiver
+  is `main.rs`'s writer thread. The control loop and the worker each hold a clone; nothing in
+  the reader does, so the writer sees the channel close once control and the worker are gone.
+- The control loop never blocks on a search except to stop it, so `stop`, `ponderhit` and
+  `quit` act the moment they arrive. `go perft` also runs on the worker.
 - **Exactly one `bestmove` per `go`** (INVARIANT 32). The search thread emits it on its way
   out. A new `go` (or `go perft`) arriving mid-search stops and joins the old search first,
   never ignores it. If the thread can't be spawned, `go` still answers `bestmove 0000`.
