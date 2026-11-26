@@ -43,29 +43,61 @@ const PHASE_WEIGHTS: [(PieceKind, u32); 4] = [
 /// The phase of a position with every piece still on the board.
 const MAX_PHASE: u32 = 24;
 
-/// A position-legality rule from the FEN specification's semantic stage.
+/// A rule that a legal chess position satisfies, named for the way a position breaks it.
+///
+/// These are `docs/fen.md`'s legality rules S1–S8, the checks that separate a well-formed FEN
+/// record from a position a game can reach. Each variant's doc gives its spec ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LegalityRule {
-    /// S1: exactly one king per side.
-    KingCount,
-    /// S2: no pawn on rank 1 or rank 8.
+    /// S1: a side has no king, or more than one.
+    WrongKingCount,
+    /// S2: a pawn stands on rank 1 or rank 8.
     PawnOnBackRank,
-    /// S3: at most 8 pawns and 16 pieces per side.
-    PieceCount,
-    /// S4: the side not to move must not already be in check.
+    /// S3: a side has more than 8 pawns or more than 16 pieces.
+    TooManyPieces,
+    /// S4: the side not to move is in check, so the previous move was illegal.
     ///
     /// Decided by `notation::fen` rather than here, because it needs attack generation
     /// and `board` may not read `movegen` (D-5). The variant lives in this enum because
-    /// this is the vocabulary of Stage B, not because this module raises it.
+    /// this enum is the vocabulary of the legality rules, not because this module raises it.
     SideNotToMoveInCheck,
-    /// S5: castling rights require the king and rook on their home squares.
-    CastlingRights,
-    /// S6: the en passant target must be consistent with the board.
-    EnPassant,
-    /// S7: a non-zero halfmove clock forbids an en passant target.
-    HalfmoveClock,
-    /// S8: the two kings must not stand on adjacent squares.
+    /// S5: a castling right is recorded but its king or rook is not on its home square.
+    CastlingPiecesNotHome,
+    /// S6: the en passant target is not where a double push just left one: the target or the
+    /// square behind it is occupied, or the pushed pawn is missing.
+    EnPassantInconsistent,
+    /// S6 under [`EnPassantConvention::OnlyWhenCapturable`]: no pawn of the side to move can
+    /// capture onto the en passant target.
+    ///
+    /// [`EnPassantConvention::OnlyWhenCapturable`]: crate::notation::fen::EnPassantConvention::OnlyWhenCapturable
+    EnPassantNotCapturable,
+    /// S7: an en passant target is recorded with a non-zero halfmove clock, though the double
+    /// push that set it would have reset the clock.
+    EnPassantWithNonzeroHalfmove,
+    /// S8: the two kings stand on adjacent squares.
     KingsAdjacent,
+}
+
+impl core::fmt::Display for LegalityRule {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::WrongKingCount => "each side must have exactly one king",
+            Self::PawnOnBackRank => "a pawn stands on rank 1 or rank 8",
+            Self::TooManyPieces => "a side has more than 8 pawns or more than 16 pieces",
+            Self::SideNotToMoveInCheck => "the side not to move is in check",
+            Self::CastlingPiecesNotHome => {
+                "a castling right is recorded without its king and rook on their home squares"
+            }
+            Self::EnPassantInconsistent => {
+                "the en passant target does not follow a double pawn push"
+            }
+            Self::EnPassantNotCapturable => "no pawn can capture onto the en passant target",
+            Self::EnPassantWithNonzeroHalfmove => {
+                "an en passant target requires a halfmove clock of 0"
+            }
+            Self::KingsAdjacent => "the kings stand on adjacent squares",
+        })
+    }
 }
 
 /// A chess position, held as both piece-centric bitboards and a square-centric mailbox.
@@ -99,7 +131,7 @@ pub struct Position {
 }
 
 impl Position {
-    /// An empty board with White to move, no castling rights, and the clocks at their
+    /// An empty board with White to move, no castling rights, and the move counters at their
     /// starting values.
     #[must_use]
     pub(crate) const fn empty() -> Self {
@@ -341,7 +373,7 @@ impl Position {
             (bits >> 2) | ((bits & 0b11) << 2),
         ));
         mirrored.set_side_to_move(self.side_to_move.opposite());
-        mirrored.set_clocks(self.halfmove_clock, self.fullmove_number);
+        mirrored.set_move_counters(self.halfmove_clock, self.fullmove_number);
         // Set last: the en-passant key contribution depends on the board and the side to move.
         mirrored.set_en_passant(self.en_passant.map(Square::flip_rank));
         mirrored
@@ -387,7 +419,7 @@ impl Position {
     /// side-to-move change.** `movegen::make` is written to that order, and the FEN and EPD
     /// parsers already read the field last.
     ///
-    /// The target itself is stored unconditionally, following `docs/fen.md` §5.3's classic
+    /// The target itself is stored unconditionally, following `docs/fen.md` §5.3's original
     /// convention (recorded after every double push, capturable or not) — that is what
     /// round-trips through FEN serialization. INVARIANT 9 governs the *hashing*, not the
     /// storage, which is precisely why the two are allowed to differ.
@@ -426,44 +458,53 @@ impl Position {
         }
     }
 
-    /// Sets the halfmove clock and fullmove number.
-    pub(crate) const fn set_clocks(&mut self, halfmove_clock: u16, fullmove_number: u16) {
+    /// Sets the move counters: the halfmove clock and the fullmove number.
+    pub(crate) const fn set_move_counters(&mut self, halfmove_clock: u16, fullmove_number: u16) {
         self.halfmove_clock = halfmove_clock;
         self.fullmove_number = fullmove_number;
     }
 }
 
-/// Stage B: semantic legality rules that are decidable from the position alone.
+/// The legality rules (`docs/fen.md` S1–S8) that are decidable from the position alone.
 ///
 /// Rule S4 — the side not to move must not be in check — is **absent from this module by
 /// design**: deciding it needs attack generation, and under D-5's layering `board` may not
 /// read `movegen`. It is applied by `notation::fen`, which sits above both.
 ///
 /// That is why the rules arrive here in two groups rather than one function. `docs/fen.md`
-/// requires validation "in the order A1 → A8 → S1 → S8", reporting the first failure, and S4
-/// falls between them — so the caller sequences S1–S3, then S4, then S5–S8. Collapsing these
-/// two into one would silently report S5 for a record whose real problem is S4.
+/// requires the rules checked in order, reporting the first failure, and S4 falls between them,
+/// so the caller sequences S1–S3, then S4, then S5–S8. Collapsing these two into one would
+/// silently report S5 for a record whose real problem is S4.
 impl Position {
-    /// S1–S3: the rules about which pieces stand on the board.
+    /// S1–S3: the rules about which pieces stand on the board: one king a side, no pawn on a
+    /// back rank, and no more pieces than a game can have.
     ///
     /// # Errors
     ///
     /// Returns the first of S1, S2 or S3 the position violates.
-    pub(crate) fn check_placement_rules(&self) -> Result<(), LegalityRule> {
+    pub(crate) fn check_piece_rules(&self) -> Result<(), LegalityRule> {
         self.check_king_count()?;
         self.check_pawns_off_back_ranks()?;
         self.check_piece_counts()
     }
 
-    /// S5–S8: the rules about the state fields and the kings' relative position.
+    /// S5–S8: the castling rights, the en passant target and the halfmove clock agree with the
+    /// board, and the kings are not adjacent.
+    ///
+    /// `en_passant_must_be_capturable` selects `docs/fen.md` §5.3's second convention, under
+    /// which S6 also requires that a pawn be able to make the capture. It is part of S6, so it
+    /// is decided before S7 and S8 and §12's first-failure order holds.
     ///
     /// # Errors
     ///
     /// Returns the first of S5 through S8 the position violates.
-    pub(crate) fn check_state_rules(&self) -> Result<(), LegalityRule> {
+    pub(crate) fn check_castling_en_passant_and_king_rules(
+        &self,
+        en_passant_must_be_capturable: bool,
+    ) -> Result<(), LegalityRule> {
         self.check_castling_rights()?;
-        self.check_en_passant()?;
-        self.check_halfmove_clock()?;
+        self.check_en_passant(en_passant_must_be_capturable)?;
+        self.check_halfmove_clock_with_en_passant()?;
         self.check_kings_not_adjacent()
     }
 
@@ -471,7 +512,7 @@ impl Position {
     fn check_king_count(&self) -> Result<(), LegalityRule> {
         for color in Color::ALL {
             if self.pieces(color, PieceKind::King).count() != 1 {
-                return Err(LegalityRule::KingCount);
+                return Err(LegalityRule::WrongKingCount);
             }
         }
         Ok(())
@@ -491,7 +532,7 @@ impl Position {
         for color in Color::ALL {
             if self.by_color(color).count() > 16 || self.pieces(color, PieceKind::Pawn).count() > 8
             {
-                return Err(LegalityRule::PieceCount);
+                return Err(LegalityRule::TooManyPieces);
             }
         }
         Ok(())
@@ -537,14 +578,15 @@ impl Position {
             if king != Some(Piece::new(color, PieceKind::King))
                 || rook != Some(Piece::new(color, PieceKind::Rook))
             {
-                return Err(LegalityRule::CastlingRights);
+                return Err(LegalityRule::CastlingPiecesNotHome);
             }
         }
         Ok(())
     }
 
-    /// S6: the en passant target, the pushing pawn's origin, and the pawn itself.
-    fn check_en_passant(&self) -> Result<(), LegalityRule> {
+    /// S6: the en passant target, the pushing pawn's origin, and the pawn itself. With
+    /// `must_be_capturable`, also a pawn of the side to move that can capture onto the target.
+    fn check_en_passant(&self, must_be_capturable: bool) -> Result<(), LegalityRule> {
         let Some(target) = self.en_passant else {
             return Ok(());
         };
@@ -554,7 +596,7 @@ impl Position {
         let (origin, pawn_square, mover) = match target.rank().index() {
             5 => (index + 8, index - 8, Color::Black),
             2 => (index - 8, index + 8, Color::White),
-            _ => return Err(LegalityRule::EnPassant),
+            _ => return Err(LegalityRule::EnPassantInconsistent),
         };
 
         // Both indices are derived from a square already known to be on rank 3 or 6,
@@ -565,15 +607,21 @@ impl Position {
             || self.piece_at(Square::from_u6(pawn_square))
                 != Some(Piece::new(mover, PieceKind::Pawn))
         {
-            return Err(LegalityRule::EnPassant);
+            return Err(LegalityRule::EnPassantInconsistent);
+        }
+        // "A capture is available" is exactly the predicate the key hashes the file under
+        // (INVARIANT 9), so this convention reuses it rather than restating it.
+        if must_be_capturable && self.hashed_en_passant_file().is_none() {
+            return Err(LegalityRule::EnPassantNotCapturable);
         }
         Ok(())
     }
 
-    /// S7: an en passant target implies the previous move was a pawn advance.
-    fn check_halfmove_clock(&self) -> Result<(), LegalityRule> {
+    /// S7: an en passant target implies the previous move was a pawn advance, which resets
+    /// the halfmove clock.
+    fn check_halfmove_clock_with_en_passant(&self) -> Result<(), LegalityRule> {
         if self.halfmove_clock != 0 && self.en_passant.is_some() {
-            return Err(LegalityRule::HalfmoveClock);
+            return Err(LegalityRule::EnPassantWithNonzeroHalfmove);
         }
         Ok(())
     }
@@ -716,7 +764,7 @@ mod tests {
         // The two constructions are independent — one places pieces, the other runs
         // the DFA over 56 bytes of text — so this is a real cross-check rather than a
         // restatement. It also pins the fields FEN carries and placement does not:
-        // side to move, castling rights, both clocks.
+        // side to move, castling rights, both move counters.
         assert_eq!(
             Position::startpos(),
             fen::parse(fen::STARTING_POSITION).expect("the starting FEN is valid")
@@ -772,8 +820,12 @@ mod tests {
     #[test]
     fn startpos_is_legal_under_every_rule_this_crate_can_decide() {
         let start = Position::startpos();
-        assert_eq!(start.check_placement_rules(), Ok(()));
-        assert_eq!(start.check_state_rules(), Ok(()));
+        assert_eq!(start.check_piece_rules(), Ok(()));
+        assert_eq!(
+            start.check_castling_en_passant_and_king_rules(false),
+            Ok(())
+        );
+        assert_eq!(start.check_castling_en_passant_and_king_rules(true), Ok(()));
     }
 
     /// The pair of records INVARIANT 9 is about: identical boards, one with an en-passant
@@ -792,15 +844,13 @@ mod tests {
         fen::parse(record).expect("a valid record")
     }
 
-    /// Parses without Stage B, for the deliberately illegal boards below — an empty board and
+    /// Parses without the legality rules, for the deliberately illegal boards below — an empty board and
     /// a nine-queens-a-side one are exactly the positions `assert_consistent` must accept and
     /// the legality rules must not.
     fn parse_illegal(record: &str) -> Position {
-        let options = fen::Options {
-            stage_b: false,
-            ..fen::Options::default()
-        };
-        fen::parse_with(record, options).expect("a syntactically valid record")
+        fen::parse_well_formed(record, fen::ParseOptions::default())
+            .expect("a syntactically valid record")
+            .assume_legal()
     }
 
     #[test]
@@ -818,7 +868,7 @@ mod tests {
 
     #[test]
     fn the_en_passant_square_is_stored_whether_or_not_it_is_hashed() {
-        // The key and the field answer different questions: `docs/fen.md` §5.3's classic
+        // The key and the field answer different questions: `docs/fen.md` §5.3's original
         // convention records the square after every double push, and it has to survive a FEN
         // round-trip even when no capture is available to hash it.
         let (target, _) = NO_CAPTURER;

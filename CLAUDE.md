@@ -6,11 +6,16 @@ target. See README.md for the module map.
 ## Invariants
 
 - Modules layer one way and acyclically: `board` depends on nothing above it, `movegen` on
-  `board`, `eval` on both, `search` on all three. `notation` and `uci` are leaf codecs.
+  `board`, `eval` on both, `search` on all three, and `control` (game state, options, the search
+  lifecycle) on everything. `notation` and `uci` are codecs. `uci::resolve` reads `movegen`
+  (D-38).
+- Unbuilt pieces are inert stubs with their final signatures, marked `STUB(Sx.y)` with the
+  item that replaces them. `grep -rn 'STUB(S' crates/voyager/src` lists them. Replace the
+  body and keep the signature.
 - `src/main.rs` is the **only** place that owns I/O. `std::io` appears nowhere else under
   `src/`; CI greps for it.
 - `Position`'s bitboards and mailbox are private to `board::position`. Construction and
-  mutation (`empty`, `put`, the setters, `check_legality`) are `pub(crate)` — the public API
+  mutation (`empty`, `put`, the setters, the legality checks) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
 - A new **package** is warranted only by dependencies the engine must not link — that means
   D-40's SQLite perft harness and D-29's tuner, and nothing else. A developer tool that links

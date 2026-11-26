@@ -8,11 +8,15 @@
 //! the engine must not link. See `docs/decisions/D-05-module-boundaries-crate-layout.md`.
 //!
 //! Modules are layered one way: [`board`] depends on nothing above it, [`movegen`]
-//! on `board`, `eval` on both, `search` on all three. [`notation`] and [`uci`] are
-//! leaf codecs. The binary target is the only place that owns I/O.
+//! on `board`, [`eval`] on both, [`search`] on all three, and [`control`] (game state,
+//! options and the search lifecycle) on everything. [`notation`] and [`uci`] are
+//! codecs. `uci::resolve` reads `movegen`, as D-38 places it. The binary target is the
+//! only place that owns I/O.
 
 pub mod board;
+pub mod control;
 pub mod eval;
 pub mod movegen;
 pub mod notation;
+pub mod search;
 pub mod uci;

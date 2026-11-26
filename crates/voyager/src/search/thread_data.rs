@@ -1,0 +1,167 @@
+//! Per-thread search state (D-24): everything a search thread owns and doesn't share.
+//!
+//! `ThreadData` lives on the heap, so D-18's 128 KB PV table never sits on a search stack
+//! that D-15's per-ply move lists have already filled (INVARIANT 14).
+//!
+//! Each of these lands here with its own item:
+//! - the NNUE accumulator stack (S5.4)
+//! - butterfly history (S4.7)
+//! - the repetition key stack (S4.8)
+
+use super::MAX_PLY;
+use crate::movegen::Move;
+
+/// The triangular principal-variation table (D-18): one row per ply, `MAX_PLY` moves wide,
+/// in one flat heap allocation.
+pub(crate) struct PvTable {
+    /// Row `ply` starts at `ply * MAX_PLY`.
+    moves: Box<[Move]>,
+    /// How many moves of each row are meaningful.
+    len: [usize; MAX_PLY],
+}
+
+impl PvTable {
+    /// An empty table. The rows are allocated directly on the heap and never built on the
+    /// stack.
+    fn new() -> Self {
+        Self {
+            moves: vec![Move::NONE; MAX_PLY * MAX_PLY].into_boxed_slice(),
+            len: [0; MAX_PLY],
+        }
+    }
+
+    /// Empties every row.
+    fn clear(&mut self) {
+        self.len = [0; MAX_PLY];
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the search calls this at each node once it exists (S4.5)"
+        )
+    )]
+    /// Empties row `ply`, on entry to a node at that ply.
+    pub(crate) const fn clear_ply(&mut self, ply: usize) {
+        self.len[ply] = 0;
+    }
+
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the search calls this on a new best move (S4.5)")
+    )]
+    /// Sets row `ply` to `m` followed by row `ply + 1`, the child's principal variation.
+    pub(crate) fn update(&mut self, ply: usize, m: Move) {
+        let child_len = if ply + 1 < MAX_PLY {
+            self.len[ply + 1].min(MAX_PLY - 1)
+        } else {
+            0
+        };
+        let (head, child) = self.moves.split_at_mut((ply + 1) * MAX_PLY);
+        let row = &mut head[ply * MAX_PLY..];
+        row[0] = m;
+        row[1..=child_len].copy_from_slice(&child[..child_len]);
+        self.len[ply] = child_len + 1;
+    }
+
+    /// Row `ply`: the principal variation from that ply.
+    pub(crate) fn line(&self, ply: usize) -> &[Move] {
+        let start = ply * MAX_PLY;
+        &self.moves[start..start + self.len[ply]]
+    }
+}
+
+/// One search thread's private state. Built with [`ThreadData::new`], which returns it boxed.
+pub struct ThreadData {
+    /// The principal variation.
+    pub(crate) pv: PvTable,
+    /// Nodes searched in the current search. Counts only moves that passed `is_legal`
+    /// (INVARIANT 10).
+    pub(crate) nodes: u64,
+    /// The deepest ply reached in the current search.
+    pub(crate) seldepth: u32,
+}
+
+impl ThreadData {
+    /// Fresh per-thread state, on the heap (INVARIANT 14).
+    #[must_use]
+    pub fn new() -> Box<Self> {
+        Box::new(Self {
+            pv: PvTable::new(),
+            nodes: 0,
+            seldepth: 0,
+        })
+    }
+
+    /// Resets the per-search counters and the PV. Learned state, such as history tables,
+    /// carries over from one search to the next.
+    pub(crate) fn new_search(&mut self) {
+        self.pv.clear();
+        self.nodes = 0;
+        self.seldepth = 0;
+    }
+
+    /// Forgets everything, including learned state. `ucinewgame` does this (INVARIANT 30).
+    pub fn clear(&mut self) {
+        self.new_search();
+        // History tables are cleared here when they land (S4.7).
+    }
+
+    /// Nodes searched in the current search.
+    #[must_use]
+    pub const fn nodes(&self) -> u64 {
+        self.nodes
+    }
+
+    /// The deepest ply reached in the current search.
+    #[must_use]
+    pub const fn seldepth(&self) -> u32 {
+        self.seldepth
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mv(token: &str) -> Move {
+        token.parse().unwrap()
+    }
+
+    #[test]
+    fn pv_rows_extend_the_child_line() {
+        let mut td = ThreadData::new();
+        let pv = &mut td.pv;
+        pv.clear_ply(2);
+        pv.update(2, mv("g1f3"));
+        pv.update(1, mv("e7e5"));
+        pv.update(0, mv("e2e4"));
+        assert_eq!(pv.line(0), &[mv("e2e4"), mv("e7e5"), mv("g1f3")]);
+        assert_eq!(pv.line(1), &[mv("e7e5"), mv("g1f3")]);
+
+        // A new best move at ply 1 with an empty child row truncates the line beneath it.
+        pv.clear_ply(2);
+        pv.update(1, mv("c7c5"));
+        pv.update(0, mv("e2e4"));
+        assert_eq!(pv.line(0), &[mv("e2e4"), mv("c7c5")]);
+    }
+
+    #[test]
+    fn the_last_ply_has_no_child() {
+        let mut td = ThreadData::new();
+        td.pv.update(MAX_PLY - 1, mv("a2a3"));
+        assert_eq!(td.pv.line(MAX_PLY - 1), &[mv("a2a3")]);
+    }
+
+    #[test]
+    fn clearing_resets_counters_and_pv() {
+        let mut td = ThreadData::new();
+        td.nodes = 7;
+        td.seldepth = 3;
+        td.pv.update(0, mv("e2e4"));
+        td.clear();
+        assert_eq!((td.nodes(), td.seldepth()), (0, 0));
+        assert_eq!(td.pv.line(0), &[] as &[Move]);
+    }
+}

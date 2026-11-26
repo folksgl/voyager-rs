@@ -1,4 +1,4 @@
-//! Byte classification.
+//! Byte classes: what each byte of a record can be.
 //!
 //! Every input byte maps to a dense class id in `0..=33`. The class is only ever used
 //! to decide what a byte *is*; payload values (a digit's value, a file's index) are
@@ -9,17 +9,21 @@
 //! is why one table serves all six fields.
 
 /// A byte that may not appear anywhere in a record.
-pub(crate) const INVALID: u8 = 0;
+pub(crate) const OUTSIDE_ALPHABET: u8 = 0;
 /// Lowest piece-letter class.
-pub(crate) const PIECE_MIN: u8 = 1;
+pub(crate) const PIECE_LETTER_MIN: u8 = 1;
 /// Highest piece-letter class.
-pub(crate) const PIECE_MAX: u8 = 12;
+pub(crate) const PIECE_LETTER_MAX: u8 = 12;
 /// Class of the digit `0`; digit `d` has class `DIGIT_BASE + d`.
 pub(crate) const DIGIT_BASE: u8 = 13;
 /// Highest digit class, that of `9`.
 pub(crate) const DIGIT_MAX: u8 = 22;
+/// Lowest class of a file letter other than `b`, that of `a`.
+const FILE_LETTER_MIN: u8 = 23;
+/// Highest class of a file letter other than `b`, that of `h`.
+const FILE_LETTER_MAX: u8 = 29;
 /// Class of the byte `w`.
-pub(crate) const ACTIVE_WHITE: u8 = 30;
+pub(crate) const LOWERCASE_W: u8 = 30;
 /// Class of the byte `/`.
 pub(crate) const SLASH: u8 = 31;
 /// Class of the byte ` `.
@@ -28,32 +32,33 @@ pub(crate) const SPACE: u8 = 32;
 pub(crate) const DASH: u8 = 33;
 /// The number of distinct classes. Only the table tests need to name it.
 #[cfg(test)]
-pub(crate) const ALPHABET: usize = 34;
-/// Class of the byte `b`, which doubles as the black bishop and the active color Black.
-pub(crate) const BLACK_BISHOP: u8 = 6;
+pub(crate) const CLASS_COUNT: usize = 34;
+/// Class of the byte `b`, which is the black bishop, the active color Black and file b.
+pub(crate) const LOWERCASE_B: u8 = 6;
 
-/// Uppercase piece letters in `PieceKind` index order.
-const UPPER: [u8; 6] = *b"PNBRQK";
-/// Lowercase piece letters in `PieceKind` index order.
-const LOWER: [u8; 6] = *b"pnbrqk";
+/// White's piece letters in `PieceKind` index order.
+const WHITE_PIECE_LETTERS: [u8; 6] = *b"PNBRQK";
+/// Black's piece letters in `PieceKind` index order.
+const BLACK_PIECE_LETTERS: [u8; 6] = *b"pnbrqk";
 /// File letters other than `b`, which reuses the black-bishop class.
 const FILES_EXCEPT_B: [u8; 7] = *b"acdefgh";
 
-/// The byte for each piece, indexed by `kind * 2 + color` — the exact inverse of the
-/// piece class layout, so `PIECE_BYTE[class - 1]` recovers the character.
-pub(crate) const PIECE_BYTE: [u8; 12] = *b"PpNnBbRrQqKk";
+/// The letter for each piece, indexed by `kind * 2 + color` — the exact inverse of the
+/// piece class layout, so `PIECE_LETTERS[class - 1]` recovers the letter.
+pub(crate) const PIECE_LETTERS: [u8; 12] = *b"PpNnBbRrQqKk";
 
 /// Builds the byte classification table.
 // Table builders run in const context, where `usize::from` is not callable, so the
 // index and value casts have to be written as `as`.
 #[allow(clippy::cast_lossless, clippy::cast_possible_truncation)]
 const fn build_class_table() -> [u8; 256] {
-    let mut table = [INVALID; 256];
+    let mut table = [OUTSIDE_ALPHABET; 256];
 
     let mut kind = 0usize;
     while kind < 6 {
-        table[UPPER[kind] as usize] = (PIECE_MIN as usize + kind * 2) as u8;
-        table[LOWER[kind] as usize] = (PIECE_MIN as usize + kind * 2 + 1) as u8;
+        table[WHITE_PIECE_LETTERS[kind] as usize] = (PIECE_LETTER_MIN as usize + kind * 2) as u8;
+        table[BLACK_PIECE_LETTERS[kind] as usize] =
+            (PIECE_LETTER_MIN as usize + kind * 2 + 1) as u8;
         kind += 1;
     }
 
@@ -65,11 +70,11 @@ const fn build_class_table() -> [u8; 256] {
 
     let mut file = 0usize;
     while file < 7 {
-        table[FILES_EXCEPT_B[file] as usize] = (23 + file) as u8;
+        table[FILES_EXCEPT_B[file] as usize] = (FILE_LETTER_MIN as usize + file) as u8;
         file += 1;
     }
 
-    table[b'w' as usize] = ACTIVE_WHITE;
+    table[b'w' as usize] = LOWERCASE_W;
     table[b'/' as usize] = SLASH;
     table[b' ' as usize] = SPACE;
     table[b'-' as usize] = DASH;
@@ -81,7 +86,7 @@ pub(crate) const CLASS_OF: [u8; 256] = build_class_table();
 
 /// Whether `class` is a piece letter.
 pub(crate) const fn is_piece(class: u8) -> bool {
-    class >= PIECE_MIN && class <= PIECE_MAX
+    class >= PIECE_LETTER_MIN && class <= PIECE_LETTER_MAX
 }
 
 /// Whether `class` is a decimal digit.
@@ -91,7 +96,7 @@ pub(crate) const fn is_digit(class: u8) -> bool {
 
 /// Whether `class` is a file letter `a`..`h`.
 pub(crate) const fn is_file(class: u8) -> bool {
-    (class >= 23 && class <= 29) || class == BLACK_BISHOP
+    (class >= FILE_LETTER_MIN && class <= FILE_LETTER_MAX) || class == LOWERCASE_B
 }
 
 /// The castling-rights bit for `class`, or zero if it is not a castling letter.
@@ -158,16 +163,20 @@ mod tests {
     #[test]
     fn bytes_outside_the_character_set_are_invalid() {
         for byte in [b'\t', b'\n', b'\r', b'W', b'j', b'x', b';', 0x00, 0xff] {
-            assert_eq!(CLASS_OF[usize::from(byte)], INVALID, "byte {byte:#04x}");
+            assert_eq!(
+                CLASS_OF[usize::from(byte)],
+                OUTSIDE_ALPHABET,
+                "byte {byte:#04x}"
+            );
         }
     }
 
     #[test]
-    fn piece_byte_inverts_the_piece_classes() {
+    fn piece_letters_invert_the_piece_classes() {
         for byte in 0..=u8::MAX {
             let class = CLASS_OF[usize::from(byte)];
             if is_piece(class) {
-                assert_eq!(PIECE_BYTE[usize::from(class - 1)], byte);
+                assert_eq!(PIECE_LETTERS[usize::from(class - 1)], byte);
             }
         }
     }

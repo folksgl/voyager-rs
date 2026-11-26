@@ -22,7 +22,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   the representation allows, deriving the full obvious set (`Debug, Clone, Copy, PartialEq, Eq,
   Hash`) so no consumer is blocked by a missing impl. New shared types land in `board`.
 - `Position`'s bitboards and mailbox stay private to `board::position`; `empty`, `put`, the setters
-  and `check_legality` stay `pub(crate)`. The public API is the read accessors — this is what D-5's
+  and the legality checks (`check_piece_rules`, `check_castling_en_passant_and_king_rules`)
+  stay `pub(crate)`. The public API is the read accessors — this is what D-5's
   single-crate layout buys, and re-exposing a mutator gives it back (D-5, D-6, D-10).
 - `Bitboard`'s field is private — go through `bits()` / `from_bits()`. Every `u64` is a valid
   bitboard, so this is not an invariant; it is what makes INVARIANT 7's ban on bare direction shifts

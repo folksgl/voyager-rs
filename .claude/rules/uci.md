@@ -5,9 +5,14 @@ paths:
 
 # uci (src/uci/)
 
-- **Codec only.** The public surface is `Command: FromStr` and `Response: Display`, nothing
-  more. No `std::io`, no event loop, no search state, no engine identity — `src/main.rs`
-  owns all of that and passes strings in and out.
+- **Codec only.** The public surface is `Command: FromStr`, `Response: Display` and the plain
+  data types they carry (`Go`, `Info`, `OptionDecl`), plus one position-aware function:
+  `resolve`, which D-38 places here. It matches a move token against `movegen::generate` +
+  `is_legal`, and it never rebuilds a move from board rules. No `std::io`, no event loop, no
+  search state, no engine identity. `control` owns the state and `src/main.rs` owns the I/O.
+- Parsing follows `docs/uci.md` §2.5. Leading unknown tokens are skipped up to the first
+  command keyword (rule 13). Trailing tokens after an argument-free command are ignored
+  (rule 16). An unknown token inside an argument list is `BadArguments` (rule 14).
 - Consult `docs/uci.md` for exact token spelling, argument order, and which responses are
   required rather than recalling the protocol from memory. Token text is not negotiable;
   a GUI parses it literally.

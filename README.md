@@ -13,20 +13,24 @@ than being forced public by a crate boundary. See
 | Module     | Path            | Role                                                                                                                                                                                                                                   |
 | ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `board`    | `src/board/`    | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, `CastlingRights`, Zobrist keys, direction shifts, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
-| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token. _Not written yet:_ bulk generation, legality, evasions, perft, the picker.                                                         |
+| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token, and the perft/divide recursion. _Stubs:_ `generate` and `is_legal` (S1.8), `is_pseudo_legal` (S4.1). _Not written yet:_ evasions, the picker. |
 | `eval`     | `src/eval/`     | Score sentinels and the clamp, the embedded net `v1a-40` (`net/`, with provenance and test vectors), move-to-feature changes and the two-perspective `Accumulators`, and `evaluate`. Inference is the net project's `voyager-nnue` crate (D-25). _Not yet:_ the per-ply stack in `ThreadData`. |
-| `search`   | `src/search/`   | _Not written yet._ Alpha-beta, transposition table, ordering, time.                                                                                                                                                                    |
+| `search`   | `src/search/`   | The iterative-deepening shell, D-31's soft/hard `TimeManager`, the stop/ponder `Signals`, heap `ThreadData` with the triangular PV table, and `draw_score`. _Stubs:_ the root search (S4.5) and the transposition table (S4.4). |
 | `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
-| `uci`      | `src/uci/`      | UCI protocol codec — no I/O, no search.                                                                                                                                                                                                |
-| —          | `src/main.rs`   | The `voyager` binary: the stdin/stdout UCI loop. **The only I/O in the workspace.**                                                                                                                                                    |
+| `uci`      | `src/uci/`      | UCI protocol codec covering D-35's full surface: `Command: FromStr`, `Response: Display`, and `resolve` (D-38's move-token resolution by generation). No I/O, no state. |
+| `control`  | `src/control/`  | Game control: the `Game` (root, moves, repetition keys), the D-36 `Options`, and the `Engine`, which owns the search thread's lifecycle (`go`/`stop`/`ponderhit`/`quit`, one `bestmove` per `go`). Output goes to a sink `main.rs` supplies. |
+| —          | `src/main.rs`   | The `voyager` binary: reads stdin, parses lines, and hands each command to `control::Engine`. **The only I/O in the workspace.**                                                                                                         |
 
 Modules layer one way, and the binary target sits on top of all of them:
 
 ```
-board <- movegen <- eval <- search
-notation, uci      (leaf codecs over board)
-main.rs -> everything
+board <- movegen <- eval <- search <- control
+notation, uci      (codecs; uci::resolve reads movegen, per D-38)
+main.rs -> control
 ```
+
+Every placeholder is marked in the source with the item that replaces it. `grep -rn 'STUB(S'
+crates/voyager/src` lists them, and BUILD_STATUS.md has the same list as a table.
 
 Separate **packages** exist only for tools carrying dependencies the engine must not link:
 `crates/voyager-perft` (D-40's SQLite differential harness) and `crates/voyager-tuner`

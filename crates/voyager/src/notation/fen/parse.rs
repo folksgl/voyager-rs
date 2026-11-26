@@ -1,4 +1,5 @@
-//! The single-pass record parser: placement plus the five scalar fields.
+//! The FEN record parser: the syntax rules in one forward pass over the bytes, then the
+//! legality rules over the position that pass built.
 
 use crate::board::{CastlingRights, Position};
 use crate::board::{Color, LegalityRule, PieceKind, Square};
@@ -9,23 +10,37 @@ use crate::board::{Color, LegalityRule, PieceKind, Square};
 // dependency on `notation`, and the graph stays acyclic (INVARIANT 3).
 use crate::movegen::{Gen, is_attacked_by};
 
-use super::class::{ACTIVE_WHITE, BLACK_BISHOP, CLASS_OF, DASH, castling_bit, is_digit, is_file};
+use super::byte_class::{
+    CLASS_OF, DASH, LOWERCASE_B, LOWERCASE_W, SPACE, castling_bit, is_digit, is_file,
+};
 use super::error::{FenError, Field};
 
-use super::{EpConvention, Options};
+use super::{EnPassantConvention, MAX_HALFMOVE_CLOCK, ParseOptions};
 
-/// The rank digit each active color requires of an en passant target (`docs/fen.md` §5.2).
-const EP_REQUIRED_RANK: [u8; 2] = *b"63";
+/// The rank digit an en passant target must have, indexed by the side to move
+/// (`docs/fen.md` §5.2): White to move means Black just pushed, onto rank 6.
+const EN_PASSANT_RANK_BY_SIDE_TO_MOVE: [u8; 2] = *b"63";
 
-/// Consumes exactly one separating space.
+/// Consumes the single space between the field `ending` and the field `next`.
 ///
-/// A record with two spaces in a row fails here or at the next field's first byte,
-/// which is how `docs/fen.md` A2 is enforced without collapsing runs of whitespace.
-fn expect_space(bytes: &[u8], offset: usize, field: Field) -> Result<usize, FenError> {
+/// Any other byte continues `ending` where it should have stopped, so it is reported against
+/// `ending`. Running out of input means `next` is missing. Two spaces in a row fail at the
+/// first byte of `next`, which is how `docs/fen.md` A2 is enforced without collapsing runs of
+/// whitespace.
+fn expect_space(
+    bytes: &[u8],
+    offset: usize,
+    ending: Field,
+    next: Field,
+) -> Result<usize, FenError> {
     match bytes.get(offset) {
         Some(b' ') => Ok(offset + 1),
-        Some(&byte) => Err(FenError::InvalidByte { offset, byte }),
-        None => Err(FenError::UnexpectedEnd { field }),
+        Some(&byte) => Err(FenError::UnexpectedByte {
+            field: ending,
+            offset,
+            byte,
+        }),
+        None => Err(FenError::UnexpectedEnd { field: next }),
     }
 }
 
@@ -36,30 +51,32 @@ fn scan_active_color(bytes: &[u8], offset: usize) -> Result<(Color, usize), FenE
             field: Field::ActiveColor,
         });
     };
-    // `W` and `B` classify as invalid bytes, so §3's uppercase rule needs no test.
+    // `W` and `B` are outside FEN's alphabet, so §3's lowercase rule needs no test of its own.
     let color = match CLASS_OF[usize::from(byte)] {
-        ACTIVE_WHITE => Color::White,
-        BLACK_BISHOP => Color::Black,
-        _ => return Err(FenError::BadActiveColor { offset }),
+        LOWERCASE_W => Color::White,
+        LOWERCASE_B => Color::Black,
+        _ => return Err(FenError::InvalidActiveColor { offset }),
     };
     Ok((color, offset + 1))
 }
 
 /// Reads field 3, castling availability (`docs/fen.md` §4).
 ///
-/// This function is the Chess960 extension point. Shredder-FEN and X-FEN spell these
-/// rights with rook file letters, which classify as invalid bytes here — as §8
-/// requires of a standard-chess validator. Supporting them would additionally require
-/// `CastlingRights` to store rook files rather than four fixed bits, so it is not a
-/// parser-only change.
+/// This function is the Chess960 extension point. Shredder-FEN and X-FEN spell these rights
+/// with rook file letters, which this field rejects as unexpected bytes, as §8 requires of a
+/// standard-chess validator. Supporting them would also require `CastlingRights` to store rook
+/// files rather than four fixed bits, so it is not a parser-only change.
 fn scan_castling(bytes: &[u8], offset: usize) -> Result<(CastlingRights, usize), FenError> {
     let Some(&first) = bytes.get(offset) else {
         return Err(FenError::UnexpectedEnd {
-            field: Field::Castling,
+            field: Field::CastlingAvailability,
         });
     };
-    if CLASS_OF[usize::from(first)] == DASH {
-        return Ok((CastlingRights::NONE, offset + 1));
+    match CLASS_OF[usize::from(first)] {
+        DASH => return Ok((CastlingRights::NONE, offset + 1)),
+        // A second space in a row: the field is present but empty.
+        SPACE => return Err(FenError::CastlingEmpty { offset }),
+        _ => {}
     }
 
     // Bits descend in canonical KQkq order, so "strictly decreasing" is simultaneously
@@ -73,7 +90,7 @@ fn scan_castling(bytes: &[u8], offset: usize) -> Result<(CastlingRights, usize),
             break;
         }
         if bit == previous {
-            return Err(FenError::CastlingDuplicate { offset: cursor });
+            return Err(FenError::CastlingRepeated { offset: cursor });
         }
         if bit > previous {
             return Err(FenError::CastlingOutOfOrder { offset: cursor });
@@ -84,7 +101,8 @@ fn scan_castling(bytes: &[u8], offset: usize) -> Result<(CastlingRights, usize),
     }
 
     if rights == 0 {
-        return Err(FenError::InvalidByte {
+        return Err(FenError::UnexpectedByte {
+            field: Field::CastlingAvailability,
             offset,
             byte: first,
         });
@@ -96,27 +114,27 @@ fn scan_castling(bytes: &[u8], offset: usize) -> Result<(CastlingRights, usize),
 fn scan_en_passant(
     bytes: &[u8],
     offset: usize,
-    active: Color,
+    side_to_move: Color,
 ) -> Result<(Option<Square>, usize), FenError> {
     let Some(&first) = bytes.get(offset) else {
         return Err(FenError::UnexpectedEnd {
-            field: Field::EnPassant,
+            field: Field::EnPassantTarget,
         });
     };
     if CLASS_OF[usize::from(first)] == DASH {
         return Ok((None, offset + 1));
     }
     if !is_file(CLASS_OF[usize::from(first)]) {
-        return Err(FenError::BadEnPassantFile { offset });
+        return Err(FenError::InvalidEnPassantFile { offset });
     }
 
     let Some(&rank_byte) = bytes.get(offset + 1) else {
         return Err(FenError::UnexpectedEnd {
-            field: Field::EnPassant,
+            field: Field::EnPassantTarget,
         });
     };
-    // §5.2: the rank is fully determined by the active color.
-    let expected = EP_REQUIRED_RANK[active.index()];
+    // §5.2: the rank is fully determined by the side to move.
+    let expected = EN_PASSANT_RANK_BY_SIDE_TO_MOVE[side_to_move.index()];
     if rank_byte != expected {
         return Err(FenError::EnPassantRankMismatch {
             offset: offset + 1,
@@ -130,28 +148,29 @@ fn scan_en_passant(
     Ok((Some(Square::ALL[usize::from(rank * 8 + file)]), offset + 2))
 }
 
-/// Reads one decimal clock field (`docs/fen.md` §6, §7).
-fn scan_clock(
+/// Reads field 5 or 6: the halfmove clock or the fullmove number (`docs/fen.md` §6, §7).
+///
+/// The whole digit run is consumed before any rule is applied, so the rules report in a fixed
+/// order: no digits, then a leading zero, then the range.
+fn scan_move_counter(
     bytes: &[u8],
     offset: usize,
     field: Field,
-    options: Options,
+    options: ParseOptions,
 ) -> Result<(u16, usize), FenError> {
-    let mut value = 0u16;
-    let mut digits = 0usize;
+    let mut value = Some(0u16);
     let mut cursor = offset;
     while let Some(&byte) = bytes.get(cursor) {
         if !is_digit(CLASS_OF[usize::from(byte)]) {
             break;
         }
         value = value
-            .checked_mul(10)
-            .and_then(|scaled| scaled.checked_add(u16::from(byte & 0x0f)))
-            .ok_or(FenError::ClockOverflow { field, offset })?;
-        digits += 1;
+            .and_then(|value| value.checked_mul(10))
+            .and_then(|scaled| scaled.checked_add(u16::from(byte & 0x0f)));
         cursor += 1;
     }
 
+    let digits = cursor - offset;
     if digits == 0 {
         return Err(FenError::MissingDigits { field, offset });
     }
@@ -159,42 +178,72 @@ fn scan_clock(
     if !options.allow_leading_zeros && digits > 1 && bytes[offset] == b'0' {
         return Err(FenError::LeadingZero { field, offset });
     }
-    Ok((value, cursor))
+    check_move_counter_range(value, field, offset).map(|value| (value, cursor))
 }
 
-/// Reads fields 1 through 4, which FEN and EPD share.
-///
-/// Returns the offset just past the en passant field.
-pub(crate) fn scan_prefix(bytes: &[u8], position: &mut Position) -> Result<usize, FenError> {
-    let offset = super::dfa::scan_placement(bytes, 0, position)?;
-    let offset = expect_space(bytes, offset, Field::Placement)?;
+/// Holds a move counter to its range: the halfmove clock to [`MAX_HALFMOVE_CLOCK`]
+/// (`docs/fen.md` §6.4), the fullmove number to 16 bits. `value` is `None` when the digits
+/// overflowed `u16`. EPD's `hmvc` and `fmvn` operations share this.
+pub(crate) fn check_move_counter_range(
+    value: Option<u16>,
+    field: Field,
+    offset: usize,
+) -> Result<u16, FenError> {
+    match (field, value) {
+        (Field::HalfmoveClock, Some(value)) if value <= MAX_HALFMOVE_CLOCK => Ok(value),
+        (Field::HalfmoveClock, _) => Err(FenError::HalfmoveTooLarge { offset }),
+        (_, Some(value)) => Ok(value),
+        (_, None) => Err(FenError::FullmoveTooLarge { offset }),
+    }
+}
 
-    let (active, offset) = scan_active_color(bytes, offset)?;
-    position.set_side_to_move(active);
-    let offset = expect_space(bytes, offset, Field::ActiveColor)?;
+/// Reads fields 1 through 4, which FEN and EPD share, into `position`.
+///
+/// Returns the offset just past the en passant target.
+pub(crate) fn scan_first_four_fields(
+    bytes: &[u8],
+    position: &mut Position,
+) -> Result<usize, FenError> {
+    let offset = super::placement::scan_placement(bytes, 0, position)?;
+    let offset = expect_space(bytes, offset, Field::PiecePlacement, Field::ActiveColor)?;
+
+    let (side_to_move, offset) = scan_active_color(bytes, offset)?;
+    position.set_side_to_move(side_to_move);
+    let offset = expect_space(
+        bytes,
+        offset,
+        Field::ActiveColor,
+        Field::CastlingAvailability,
+    )?;
 
     let (castling, offset) = scan_castling(bytes, offset)?;
     position.set_castling(castling);
-    let offset = expect_space(bytes, offset, Field::Castling)?;
+    let offset = expect_space(
+        bytes,
+        offset,
+        Field::CastlingAvailability,
+        Field::EnPassantTarget,
+    )?;
 
-    let (en_passant, offset) = scan_en_passant(bytes, offset, active)?;
+    let (en_passant, offset) = scan_en_passant(bytes, offset, side_to_move)?;
     position.set_en_passant(en_passant);
     Ok(offset)
 }
 
-/// Reads fields 5 and 6 and finishes the record.
-fn scan_clocks(
+/// Reads fields 5 and 6, the halfmove clock and the fullmove number, and checks that nothing
+/// follows them.
+fn scan_move_counters(
     bytes: &[u8],
     offset: usize,
     position: &mut Position,
-    options: Options,
+    options: ParseOptions,
 ) -> Result<(), FenError> {
-    let offset = expect_space(bytes, offset, Field::EnPassant)?;
-    let (halfmove, offset) = scan_clock(bytes, offset, Field::Halfmove, options)?;
-    let offset = expect_space(bytes, offset, Field::Halfmove)?;
+    let offset = expect_space(bytes, offset, Field::EnPassantTarget, Field::HalfmoveClock)?;
+    let (halfmove, offset) = scan_move_counter(bytes, offset, Field::HalfmoveClock, options)?;
+    let offset = expect_space(bytes, offset, Field::HalfmoveClock, Field::FullmoveNumber)?;
 
     let fullmove_start = offset;
-    let (fullmove, offset) = scan_clock(bytes, offset, Field::Fullmove, options)?;
+    let (fullmove, offset) = scan_move_counter(bytes, offset, Field::FullmoveNumber, options)?;
     // §7.1: the fullmove number starts at 1.
     if fullmove == 0 {
         return Err(FenError::FullmoveZero {
@@ -205,32 +254,28 @@ fn scan_clocks(
         return Err(FenError::TrailingData { offset });
     }
 
-    position.set_clocks(halfmove, fullmove);
+    position.set_move_counters(halfmove, fullmove);
     Ok(())
 }
 
-/// Applies the semantic rules of `docs/fen.md` §9 Stage B.
+/// Applies the legality rules, `docs/fen.md` S1–S8, to a well-formed record's position.
 ///
-/// The rules run in specification order, S1 through S8, and the first failure is what the
-/// caller sees — `docs/fen.md` requires exactly that ("validate in the order A1 → A8 → S1 →
-/// S8 and report the **first** failing rule"). S4 sits between the two groups `board` can
-/// decide for itself, which is why it is sequenced here rather than inside
-/// [`Position`]: this module is the one that can see both halves.
-pub(crate) fn check_stage_b(position: &Position, options: Options) -> Result<(), FenError> {
+/// The rules run in specification order and the first failure is what the caller sees, as
+/// `docs/fen.md` §12 requires. S4 sits between the two groups `board` can decide for itself,
+/// which is why it is sequenced here rather than inside [`Position`]: this module is the one
+/// that can see both halves.
+pub(crate) fn check_legality(position: &Position, options: ParseOptions) -> Result<(), FenError> {
     position
-        .check_placement_rules()
-        .map_err(|rule| FenError::Illegal { rule })?;
+        .check_piece_rules()
+        .map_err(|rule| FenError::IllegalPosition { rule })?;
 
     check_side_not_to_move_in_check(position)?;
 
+    let en_passant_must_be_capturable =
+        options.en_passant_convention == EnPassantConvention::OnlyWhenCapturable;
     position
-        .check_state_rules()
-        .map_err(|rule| FenError::Illegal { rule })?;
-
-    if options.en_passant == EpConvention::Strict {
-        check_en_passant_available(position)?;
-    }
-    Ok(())
+        .check_castling_en_passant_and_king_rules(en_passant_must_be_capturable)
+        .map_err(|rule| FenError::IllegalPosition { rule })
 }
 
 /// S4: the side not to move must not already be in check.
@@ -242,15 +287,15 @@ pub(crate) fn check_stage_b(position: &Position, options: Options) -> Result<(),
 /// S1 has already run, so the enemy king exists; the empty case returns `Ok` rather than
 /// panicking, because this function should not be the one that reports a missing king.
 fn check_side_not_to_move_in_check(position: &Position) -> Result<(), FenError> {
-    let mover = position.side_to_move();
-    let mut kings = position.pieces(mover.opposite(), PieceKind::King);
+    let side_to_move = position.side_to_move();
+    let mut kings = position.pieces(side_to_move.opposite(), PieceKind::King);
 
     let Some(king) = kings.pop_lsb() else {
         return Ok(());
     };
 
-    if is_attacked_by::<Gen>(position, king, mover) {
-        Err(FenError::Illegal {
+    if is_attacked_by::<Gen>(position, king, side_to_move) {
+        Err(FenError::IllegalPosition {
             rule: LegalityRule::SideNotToMoveInCheck,
         })
     } else {
@@ -258,49 +303,13 @@ fn check_side_not_to_move_in_check(position: &Position) -> Result<(), FenError> 
     }
 }
 
-/// S6, strict convention only: the capture must actually be available to the mover.
-fn check_en_passant_available(position: &Position) -> Result<(), FenError> {
-    let Some(target) = position.en_passant() else {
-        return Ok(());
-    };
-    let mover = position.side_to_move();
-    // The pushed pawn stands directly in front of the target, from the mover's view.
-    let pawn_index = match target.rank().index() {
-        5 => target.index() - 8,
-        _ => target.index() + 8,
-    };
-    let pawn_square = Square::ALL[usize::from(pawn_index)];
-    let pawn_file = pawn_square.file().index();
-
-    let friendly_pawns = position.pieces(mover, PieceKind::Pawn);
-    let adjacent = [
-        pawn_file.checked_sub(1),
-        (pawn_file + 1 < 8).then_some(pawn_file + 1),
-    ];
-    let available = adjacent.into_iter().flatten().any(|file| {
-        let square = Square::from_coords(
-            crate::board::File::ALL[usize::from(file)],
-            pawn_square.rank(),
-        );
-        friendly_pawns.contains(square)
-    });
-
-    if available {
-        Ok(())
-    } else {
-        Err(FenError::Illegal {
-            rule: crate::board::LegalityRule::EnPassant,
-        })
-    }
-}
-
-/// Parses a complete six-field FEN record.
-pub(crate) fn parse_record(bytes: &[u8], options: Options) -> Result<Position, FenError> {
+/// Applies the syntax rules (`docs/fen.md` A1–A8) to a complete six-field FEN record.
+///
+/// The legality rules are the caller's. Until they run, the result may describe an illegal
+/// position, which is why it leaves this module only inside [`WellFormed`](super::WellFormed).
+pub(crate) fn parse_well_formed(bytes: &[u8], options: ParseOptions) -> Result<Position, FenError> {
     let mut position = Position::empty();
-    let offset = scan_prefix(bytes, &mut position)?;
-    scan_clocks(bytes, offset, &mut position, options)?;
-    if options.stage_b {
-        check_stage_b(&position, options)?;
-    }
+    let offset = scan_first_four_fields(bytes, &mut position)?;
+    scan_move_counters(bytes, offset, &mut position, options)?;
     Ok(position)
 }

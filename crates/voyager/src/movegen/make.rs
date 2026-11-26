@@ -194,9 +194,19 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
     );
 
     let reset = piece.kind == PieceKind::Pawn || flag.is_capture();
-    position.set_clocks(
-        if reset { 0 } else { halfmove_clock + 1 },
-        position.fullmove_number() + u16::from(mover == Color::Black),
+    // Neither clock can panic or corrupt the position. The halfmove clock saturates (the parser
+    // bounds it at 150, so only a game of 65k moves could reach the cap) and unmake restores it
+    // from the token. The fullmove number has no bound, and a legal FEN can carry 65535, so it
+    // wraps, and unmake's `wrapping_sub` cancels the wrap exactly.
+    position.set_move_counters(
+        if reset {
+            0
+        } else {
+            halfmove_clock.saturating_add(1)
+        },
+        position
+            .fullmove_number()
+            .wrapping_add(u16::from(mover == Color::Black)),
     );
 
     position.set_side_to_move(mover.opposite());
@@ -277,9 +287,11 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
         position.put(victim_square, captured);
     }
 
-    position.set_clocks(
+    position.set_move_counters(
         undo.halfmove_clock,
-        position.fullmove_number() - u16::from(mover == Color::Black),
+        position
+            .fullmove_number()
+            .wrapping_sub(u16::from(mover == Color::Black)),
     );
     position.set_en_passant(undo.en_passant);
 
@@ -418,14 +430,9 @@ mod tests {
         // The case a branch-per-rule implementation forgets: Black's bishop takes on h1, and
         // it is White that loses a right.
         let record = "r3k2r/8/8/8/8/8/8/R3K2b b KQkq - 0 1";
-        let mut position = fen::parse_with(
-            record,
-            fen::Options {
-                stage_b: false,
-                ..fen::Options::default()
-            },
-        )
-        .expect("a syntactically valid record");
+        let mut position = fen::parse_well_formed(record, fen::ParseOptions::default())
+            .expect("a syntactically valid record")
+            .assume_legal();
         let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
 
         let m = Move::new(Square::H1, Square::A8, MoveFlag::Capture);
@@ -446,14 +453,9 @@ mod tests {
         let push = Move::new(Square::D2, Square::D4, MoveFlag::DoublePawnPush);
 
         for (record, hashed) in [(takeable, true), (quiet, false)] {
-            let mut position = fen::parse_with(
-                record,
-                fen::Options {
-                    stage_b: false,
-                    ..fen::Options::default()
-                },
-            )
-            .expect("a syntactically valid record");
+            let mut position = fen::parse_well_formed(record, fen::ParseOptions::default())
+                .expect("a syntactically valid record")
+                .assume_legal();
             let undo = make_move(&mut position, push);
             assert_eq!(position.en_passant(), Some(Square::D3), "{record}");
 
@@ -464,6 +466,31 @@ mod tests {
 
             unmake_move(&mut position, push, undo);
         }
+    }
+
+    #[test]
+    fn the_clocks_survive_make_and_unmake_at_the_u16_edges() {
+        // A legal record can carry fullmove 65535. Black's move wraps it, and unmake must cancel
+        // the wrap exactly rather than panic or drift.
+        let mut position = parse("4k3/8/8/8/8/8/8/4K3 b - - 0 65535");
+        let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
+        let m = Move::new(Square::E8, Square::D8, MoveFlag::Quiet);
+        let undo = make_move(&mut position, m);
+        assert_eq!(position.fullmove_number(), 0);
+        assert_eq!(position.halfmove_clock(), 1);
+        unmake_move(&mut position, m, undo);
+        assert_eq!(position, before);
+
+        // The parser bounds the halfmove clock at 150, so the `u16` cap is reachable only
+        // through the setter. A quiet move saturates there instead of overflowing.
+        let mut position = parse("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
+        position.set_move_counters(u16::MAX, 1);
+        let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
+        let m = Move::new(Square::E1, Square::D1, MoveFlag::Quiet);
+        let undo = make_move(&mut position, m);
+        assert_eq!(position.halfmove_clock(), u16::MAX);
+        unmake_move(&mut position, m, undo);
+        assert_eq!(position, before);
     }
 
     #[test]

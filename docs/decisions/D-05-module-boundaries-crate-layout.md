@@ -74,7 +74,7 @@ Judged against the four things a Rust package boundary actually decides:
   redundancy and D-10's incrementally maintained fields want private fields and a narrow
   public surface. Across a crate boundary, make/unmake forces every `Position` mutator to be
   `pub`, so any consumer can desynchronize them silently. Under this layout `empty`, `put`,
-  the setters and `check_legality` are `pub(crate)`, and `Position`'s public API is the read
+  the setters and the legality checks are `pub(crate)`, and `Position`'s public API is the read
   accessors alone.
 - **Build and shareability.** Nothing consumes `voyager-bitboard`. D-45 ships binaries. The
   split bought semver obligations on internals with no consumer.
@@ -125,6 +125,15 @@ behaviour-preserving, and would not have been once movegen, eval and search were
 ordinary external dependency. That is not a new workspace package, so the package rule above is
 untouched. Voyager never reimplements the net's arithmetic, and the inference crate never depends
 on Voyager. Because the crate is published, `voyager` remains publishable.
+
+**Note 2026-11-26: a `control` layer on top.** The game-control skeleton added a `control`
+module above `search`. It holds the game (root, moves, repetition keys), D-36's options, and the
+`Engine`, which owns the search thread's lifecycle. Its I/O goes through a sink that `main.rs`
+supplies, so it owns none of its own. The layering is now `board <- movegen <- eval <- search <-
+control`, with `main.rs` driving `control`. `uci` stays a codec. Its `resolve` reads `movegen`,
+which is where D-38 places position-aware resolution. Nothing this record decides changes: one
+crate, one-way layering, and packages only for dependencies the engine must not link. This adds a
+module, the answer this record gives for everything that isn't a package.
 
 **Note 2026-10-03.** `voyager-nnue` is not yet on crates.io: the net project has deferred
 publishing, so the workspace depends on it by path (`../nnue/crates/voyager-nnue`, pinned

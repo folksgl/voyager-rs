@@ -22,8 +22,10 @@ decision is). Changing a rule means amending its record, with a stated reason �
    would hide a Zen 1–2 regression. (D-2, D-7)
 3. Layering stays one-way and acyclic, at both levels. Across packages: `crates/voyager` depends on
    no workspace package; tool packages depend on it and never on each other. Inside it: `board`
-   depends on nothing above it, `movegen` on `board`, `eval` on both, `search` on all three;
-   `notation` and `uci` are leaf codecs. The **binary target** is the only place that owns I/O —
+   depends on nothing above it, `movegen` on `board`, `eval` on both, `search` on all three,
+   `control` (game state, options, the search lifecycle) on everything;
+   `notation` and `uci` are codecs, and `uci::resolve` reads `movegen` as D-38 places it. The
+   **binary target** is the only place that owns I/O —
    `std::io` appears in `crates/voyager/src/main.rs` and nowhere else under `src/`, which CI greps
    for. A new *package* is warranted only by dependencies the engine must not link. (D-5)
 4. `lto = "thin"` with `codegen-units = 1` stays on in the release and bench profiles for build
@@ -47,7 +49,7 @@ decision is). Changing a rule means amending its record, with a stated reason �
 8. Every incrementally maintained field carries a `debug_assert!` that recomputes it from scratch,
    enabled in perft and test builds. `Position`'s bitboards and mailbox stay private to
    `board::position`, and construction and mutation (`empty`, `put`, the setters,
-   `check_legality`) stay `pub(crate)` — the public surface is the read accessors, so nothing
+   the legality checks) stay `pub(crate)` — the public surface is the read accessors, so nothing
    outside the crate can desynchronize the redundant representation. (D-6, D-10, D-5)
 9. The en-passant file is hashed into the Zobrist key **only when a pseudo-legal en-passant capture
    actually exists**. Hashing it unconditionally silently loses every transposition between
