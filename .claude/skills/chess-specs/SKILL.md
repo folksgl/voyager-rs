@@ -5,7 +5,7 @@ description: Points at the vendored FEN and UCI specifications in docs/ and says
 
 # Vendored chess specifications
 
-Two specs are vendored at the repository root. They are the authority for this project;
+Two specs are vendored in `docs/`. They are the authority for this project;
 protocol and notation details recalled from memory are frequently subtly wrong, and the
 failure mode is a GUI that silently rejects the engine.
 

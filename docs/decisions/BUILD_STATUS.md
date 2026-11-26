@@ -127,6 +127,13 @@ reconstructed later.
 | ---- | ------ | ------------------------------------------------------------------------- | --------- | -------- | ------ |
 | S8.1 | todo   | Release process - per-arch binaries plus source, CCRL and CEGT submission | D-45      | S6.8     | M      |
 
+## Open: the position corpus is gone
+
+S1.11 (D-40's differentials), S3.1 (bench FEN selection) and S5.6 (the mirror-symmetry test) are
+written against `derived.db`. That file, `chess_analysis.db` and `build_derived.py` no longer exist
+and are not to be recreated without a good reason (D-43, amended 2026-11-26). Choose a replacement
+source for each before starting any of them.
+
 ## Not tracked here, deliberately
 
 - **D-32 (no opening book) and D-34 (no persistent learning) are permanent rules**, not postponed

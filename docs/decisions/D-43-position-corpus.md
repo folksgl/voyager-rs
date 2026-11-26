@@ -36,6 +36,16 @@ Texel tuner. Its `sf_cp` / `sf_mate` columns remain available as a comparison or
 shipped net was trained on is the net project's decision, recorded in its provenance file (D-4);
 the labels point below still applies to anything it uses.
 
+**Amended 2026-11-26: the corpus no longer exists.** `derived.db`, `chess_analysis.db`,
+`build_derived.py`, `verify_derived.py` and the vendored Stockfish 16.1 fixture predate the split of
+training and data curation into `../training`, and they were deleted with it. They are not to be
+recreated without a good reason. Everything this record says about them is a description of what
+was, not of a resource that can be read. Each obligation it supplied therefore needs a new source,
+not yet decided: D-28's mirror-symmetry corpus (S5.6), both of D-40's differentials (S1.11) and
+D-39's bench position selection (S3.1). Stated reason: a fact about the workspace, recorded so the
+dependent build items are not started against a file that is gone. The decision is otherwise
+unchanged.
+
 `chess_analysis.db` is used **only** as the FEN source and for its derived features. Never fit on its
 raw `evaluation` column, and branch on `typeof(evaluation)='integer'` if it is read at all. Both
 databases stay read-only (see INVARIANTS). The vendored Stockfish 16.1 is a GPLv3 **test fixture**

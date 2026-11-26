@@ -1,6 +1,7 @@
 # Stage 1 implementation recommendations
 
-Design guidance for S1.1–S1.12, written before any of it was implemented. Each entry states the
+Design guidance for S1.1–S1.12, written before any of it was implemented. The **[done]** markers
+were rechecked against the code on 2026-11-26, with S1.1–S1.7 complete. Each entry states the
 recommendation, the Stage 1 item it serves, and the later-stage decision that shapes it — so a
 reader can check the reasoning against source material rather than taking it on trust.
 
@@ -27,7 +28,7 @@ that looks obviously correct on rediscovery.
 
 ## 1. Domain modeling
 
-### 1.1 Keep `Move(u16)` as storage; add a `MoveFlag` enum for dispatch only — [rec]
+### 1.1 Keep `Move(u16)` as storage; add a `MoveFlag` enum for dispatch only — [done]
 
 **Stage 1:** S1.3 (`Move(u16)`, flag layout, `Move::NONE`).
 **Future:** D-19 budgets 16 bits for the TT best-move field; D-21 notes killer and countermove
@@ -42,7 +43,7 @@ _Tradeoff:_ bare bit tests everywhere are simpler, and move a missed en-passant 
 a compile error to a perft mismatch at depth 4. Take the enum; the bit tests remain for the hot
 predicates.
 
-### 1.2 Give `Move` a total, panic-free decode path — [rec]
+### 1.2 Give `Move` a total, panic-free decode path — [done]
 
 **Stage 1:** S1.3.
 **Constraint:** CLAUDE.md — "No `unwrap` outside `#[cfg(test)]`"; INVARIANT 1 — `forbid(unsafe_code)`.
@@ -81,8 +82,10 @@ Two consequences to hold onto:
   — undo tokens stop at the search root, and repetition must see moves played before the search
   began. D-23 and D-24 were corrected to say this.
 
-`Undo` is also where D-25's per-ply NNUE accumulator slot lands, which is what BUILD_ORDER means by
-"the only thing that must be decided now is that make/unmake can carry a per-ply accumulator."
+This paragraph originally said `Undo` would carry D-25's per-ply NNUE accumulator. It will not.
+D-9's amendment explains why: `Undo` is pinned at 32 bytes or less, an accumulator is about a
+kilobyte, and updating it needs the net's weights, which `movegen` cannot reach. The accumulator
+stack lives in `ThreadData` (INVARIANT 25), and `Undo` never carries evaluation state.
 
 ### 1.4 Check and pin masks are a node-local `CheckInfo` value — [settled]
 
@@ -105,7 +108,7 @@ inverse to apply. Two things this buys, both worth preserving if the signatures 
   `generate_evasions` and `generate_all` reachable (`pub(crate)`, re-exported for the harness) —
   otherwise S1.11's differential cannot be written from outside the crate at all.
 
-### 1.5 Three distinct key newtypes, not three `u64`s — [rec]
+### 1.5 Three distinct key newtypes, not three `u64`s — [done]
 
 **Stage 1:** S1.2 (main, pawn and material keys).
 **Future:** D-19 indexes the TT by the main key; D-27's pawn hash (S5.5) by the pawn key, where
@@ -116,7 +119,7 @@ piece placement."
 a compile error — at the point where D-11 has already accepted the cost of carrying a key nothing
 yet reads, "so that make/unmake is not reopened twice."
 
-### 1.6 Move `CastlingRights` to its own module and add the 64-entry update mask — [rec]
+### 1.6 Move `CastlingRights` to its own module and add the 64-entry update mask — [done]
 
 **Stage 1:** S1.7 (castling rights are irreversible state).
 **Future:** D-13 encodes castling king-to-G1/C1; D-3 excluded Chess960, so the home squares are
@@ -130,7 +133,7 @@ case when written as branches. Build it with `const fn` and test it against a ru
 Note D-5's file tree is explicitly **illustrative**, so `board/castling.rs` is a suggestion rather
 than a mandate — but the mask table wants a home and `position.rs` is already 377 lines.
 
-### 1.7 Named square constants and `Square::flip_rank()` — [rec]
+### 1.7 Named square constants and `Square::flip_rank()` — [done]
 
 **Stage 1:** S1.1 (`Position::startpos`), S1.5, S1.7.
 **Future:** S5.2 / D-28 — `mirror()` "must also swap castling rights between sides and flip the en
@@ -143,7 +146,7 @@ passant square"; INVARIANT 26.
 `flip_rank` earns its place three times over — colour-mirrored tables, D-28's mirror, and pawn
 direction handling. Free at S1.1; a retrofit across call sites at S5.2.
 
-### 1.8 `Bitboard` iterates — [rec]; its field is private — [done]
+### 1.8 `Bitboard` iterates; its field is private — [done]
 
 **Stage 1:** S1.1 (`pop_lsb` and iteration).
 **Constraint:** INVARIANT 7, INVARIANT 8.
@@ -152,10 +155,9 @@ The field is now private behind `bits()` / `from_bits()`, with a CI grep for bar
 covering the multi-square offsets (6, 7, 8, 9, 10, 15, 17). The ±1 east/west shifts cannot be matched
 without unacceptable false positives and stay review-enforced — that gap is real, know about it.
 
-Still to do in S1.1: `impl Iterator for Bitboard` with `Item = Square` (pop-lsb-as-next), so
-`for sq in position.pieces(us, Knight)` works and the accumulator stays in a register. Keep
-`pop_lsb` as the explicit primitive underneath. `board::position::first_square` is superseded by it
-and should go when S1.1 lands.
+S1.1 added `impl Iterator for Bitboard` with `Item = Square` (pop-lsb-as-next), so
+`for sq in position.pieces(us, Knight)` works and the accumulator stays in a register. `pop_lsb`
+remains the explicit primitive underneath, and `board::position::first_square` is gone.
 
 ### 1.9 Generation reads `side_to_move()`; the corpus differential flips a clone — [settled]
 
@@ -181,7 +183,7 @@ Three matching rules the corpus imposes, all recorded in D-40 and D-43:
   but it is a state the search never produces, so any position-sanity `debug_assert!` must tolerate
   it (see 3.2).
 
-### 1.10 `MoveList` holds moves only in Stage 1 — [rec]
+### 1.10 `MoveList` holds moves only in Stage 1 — [done]
 
 **Stage 1:** S1.8 ("fixed per-ply arrays", D-15).
 **Future:** D-15's parallel `[i32; 256]` score array; D-14's byte-identical picker.
@@ -246,7 +248,7 @@ applies the _same_ filter the search applies, so a filter bug agrees with itself
 passes." One file, one differential, one place to look. No performance cost: intra-crate calls
 inline unconditionally (INVARIANT 4).
 
-### 2.4 Confine the `pext` cfg to `movegen::magic` — [rec]
+### 2.4 Confine the `pext` cfg to `movegen::magic` — [done]
 
 **Constraint:** INVARIANT 2; CLAUDE.md — "features are declared once … There is no feature chain to
 forward."
@@ -306,8 +308,8 @@ No `Board` or `MoveGenerator` trait abstraction (D-5's rejected list; nothing co
 anything it produces." No score array, no `ThreadData`, no packed `[u8; 64]` mailbox (D-6, parked on
 D-44).
 
-The one thing to keep _shaped_ is D-25's per-ply accumulator slot, which 1.3's `Undo` already
-provides at no cost.
+D-25's accumulator stack needs nothing from Stage 1: it lives in `ThreadData` (S5.4), not in
+`Undo` (see 1.3).
 
 ---
 
@@ -325,7 +327,7 @@ Resist making `make_move` fallible on an illegal move: under D-12 the caller has
 and a `Result` there puts a branch in the hottest loop in the engine to express a caller bug. A
 `debug_assert!` is the right instrument.
 
-### 3.2 One `assert_consistent()`, not scattered `debug_assert!`s — [rec]
+### 3.2 One `assert_consistent()`, not scattered `debug_assert!`s — [done]
 
 **Constraint:** INVARIANT 8 — "Every incrementally maintained field carries a `debug_assert!` that
 recomputes it from scratch, enabled in perft and test builds."
@@ -354,7 +356,7 @@ test. `const fn` bodies cannot use iterators and come out as index-`while` loops
 `position.rs`'s `king_attack_table()` already is — which makes them different enough from the runtime
 version that the comparison is meaningful rather than tautological.
 
-### 3.4 Static-assert the CONSTANTS.md layout numbers — [rec]
+### 3.4 Static-assert the CONSTANTS.md layout numbers — [done]
 
 ```rust
 const _: () = assert!(size_of::<Move>() == 2);

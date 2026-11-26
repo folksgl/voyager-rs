@@ -74,6 +74,9 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 47 | Terminal positions in the corpus (the only rows where `result` is non-null) | D-43 |
 | ~55 min on 10 workers | Cost of a full `derived.db` rebuild | D-43 |
 
+The last four rows describe `derived.db`, which no longer exists (D-43, amended 2026-11-26). They
+record what it was, not a corpus that can be read.
+
 ## Toolchain (D-2)
 
 Rust `stable`, edition 2024, `rust-version = "1.99"`. CPU baseline `x86-64-v3` (AVX2, BMI1/BMI2, FMA,

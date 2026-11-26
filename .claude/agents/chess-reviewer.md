@@ -11,7 +11,7 @@ so do not report style, naming, or lint issues.
 
 ## Ground truth
 
-`docs/uci.md` and `docs/fen.md` at the repository root are the specification. Read the
+`docs/uci.md` and `docs/fen.md` are the specification. Read the
 relevant sections before judging any code against them — never from recall. When a finding
 turns on a spec detail, quote the line.
 

@@ -14,10 +14,10 @@ paths:
 - Two stages, in order. A-rules are syntax and always run; S-rules are semantics and run
   under `Options::stage_b`. §12 requires reporting the **first** failing rule — when §11's
   annotation and the ordering disagree, the ordering wins.
-- S4 (side not to move in check) is not applied yet: it needs attack generation. When `movegen`
-  lands it becomes a direct call under `Options::stage_b` — see the `TODO(D-40)` there and on
-  `LegalityRule::SideNotToMoveInCheck`. Do not reintroduce a trait for it; that indirection only
-  existed to cross a crate boundary that no longer exists.
+- S4 (side not to move in check) is a direct call into `movegen::is_attacked_by::<Gen>` from
+  `check_side_not_to_move_in_check` in `parse.rs`, under `Options::stage_b` (S1.5). Do not
+  reintroduce a trait for it; that indirection only existed to cross a crate boundary that no
+  longer exists.
 - Errors are `FenError` (`thiserror`). Syntax failures get one variant per distinguishable
   malformation, each carrying the byte `offset` and a `Field` where one applies. Semantic
   failures are the single `Illegal { rule: LegalityRule }` variant — `LegalityRule` belongs

@@ -30,8 +30,10 @@ record in the same change. `INDEX.md` is generated: after editing any record run
 `python3 docs/decisions/build_index.py` (`--check` validates frontmatter, cross-references, and wiki
 refs without writing).
 
-Only `voyager-rs/` and `chessprogramming-org-reference-data/` are git repos. The parent `chess/` and
-`test-chess-positions/` are not — nothing there is recoverable, so move rather than delete.
+The parent `chess/` is not a git repo — nothing there is recoverable, so move rather than delete.
+Its other git repos are `nnue/` (the net and the `voyager-nnue` crate) and `papers/nnue-pytorch/`.
+The position databases the decision records cite (`derived.db`, `chess_analysis.db`) no longer
+exist; see D-43's amendment before relying on them.
 
 ## Conventions
 
