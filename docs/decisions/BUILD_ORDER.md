@@ -27,8 +27,16 @@ place is the point: prose describing current state drifts the moment work starts
 2. **The minimum protocol surface.** D-35's command set, D-38's FEN and EPD I/O, D-37's reader thread
    and stop flag, D-31's soft/hard time manager, and D-36's v1 option surface (`Hash`, `Threads`,
    `Move Overhead`, `Ponder`), which D-31 reads for `Move Overhead`. The engine must be _playable_
-   before it can be strong, because D-41 cannot measure anything it cannot run. Still to write:
-   `position`, `go`, `setoption`, `bestmove`, `info`, `option`.
+   before it can be strong, because D-41 cannot measure anything it cannot run.
+
+   **Amended 2026-11-26: built ahead of stage 1, over stubs.** The full command surface, game
+   state, options, time manager, reader thread and stop/ponder lifecycle were written before
+   S1.8. That puts the architecture and game control in place first, and the complex pieces fill
+   stable seams afterwards. Stage 1's own pieces are inert `STUB(S1.8)`/`STUB(S4.1)` seams with
+   their final signatures, and the search core is a `STUB(S4.5)`. BUILD_STATUS lists them all.
+   D-40's "perft before a line of search" still holds: the root search searches nothing. Move
+   tokens follow D-38 strictly, so they stay rejected until S1.8 lands (S2.6). No decision record
+   changes.
 3. **The measurement discipline.** D-41's `fast-chess` SPRT loop, D-39's `bench` (including the
    one-time position selection from `derived.db` and committing the resulting FENs), D-44's timing
    protocol, D-42's smoke suites. The `bench` _command_ is a search at fixed depth and necessarily
@@ -57,8 +65,10 @@ place is the point: prose describing current state drifts the moment work starts
 
 ## Code obligations carried forward
 
-Six primitives are required by settled decisions. Only the mailbox read exists so far
-(`Position::piece_at`); the rest exist nowhere yet:
+Six primitives are required by settled decisions. As of 2026-11-26, three exist: the mailbox read
+(`Position::piece_at`), `Position::mirror()` and the heap `ThreadData` with its PV table.
+`is_pseudo_legal` exists as an inert `STUB(S4.1)`. The bench FEN list and `legal_destinations`
+don't exist yet:
 
 - **`movegen::is_pseudo_legal(&Position, Move)`** (D-19) — every TT move is validated before it is
   played, because two positions sharing a 64-bit Zobrist key are indistinguishable to the table and

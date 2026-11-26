@@ -34,9 +34,9 @@ add it to `[workspace.dependencies]` with both `path` and `version`, and give it
 Modules layer one way and acyclically (INVARIANT 3):
 
 ```
-board <- movegen <- eval <- search
-notation, uci      (leaf codecs over board)
-main.rs -> everything
+board <- movegen <- eval <- search <- control
+notation, uci      (codecs; uci::resolve reads movegen, per D-38)
+main.rs -> control
 ```
 
 Before writing anything, state which existing modules the new one will use and confirm none

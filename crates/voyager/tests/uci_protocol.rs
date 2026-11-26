@@ -101,3 +101,64 @@ fn a_position_is_reachable_from_outside_the_crate() {
         voyager::notation::fen::STARTING_POSITION
     );
 }
+
+/// Drives the library's `Engine` the way `main.rs` does, collecting the wire lines.
+fn drive(lines: &[&str]) -> Vec<String> {
+    use std::sync::{Arc, Mutex};
+    use voyager::control::{Engine, Flow, Identity, Sink};
+
+    let out = Arc::new(Mutex::new(Vec::new()));
+    let sink_out = Arc::clone(&out);
+    let sink: Sink = Arc::new(move |r: &Response| sink_out.lock().unwrap().push(r.to_string()));
+    let net = Arc::new(voyager::eval::net::load().unwrap());
+    let identity = Identity {
+        name: "Voyager 0.1.0".to_owned(),
+        author: "Garrett Folks".to_owned(),
+    };
+    let mut engine = Engine::new(identity, net, sink);
+    for line in lines {
+        if let Ok(command) = Command::from_str(line)
+            && engine.handle(command) == Flow::Quit
+        {
+            break;
+        }
+    }
+    drop(engine);
+    Arc::try_unwrap(out).unwrap().into_inner().unwrap()
+}
+
+#[test]
+fn a_full_session_gets_one_bestmove_per_go_and_none_for_perft() {
+    // INVARIANT 32: exactly one `bestmove` per `go`, and `go perft` is the one exception.
+    let lines = drive(&[
+        "uci",
+        "isready",
+        "ucinewgame",
+        "position startpos",
+        "go wtime 1000 btime 1000",
+        "go infinite",
+        "isready",
+        "stop",
+        "go perft 1",
+        "quit",
+    ]);
+    let bestmoves = lines.iter().filter(|l| l.starts_with("bestmove ")).count();
+    assert_eq!(bestmoves, 2, "{lines:#?}");
+    assert_eq!(lines.iter().filter(|l| *l == "readyok").count(), 2);
+    assert!(lines.iter().any(|l| l == "Nodes searched: 0"), "{lines:#?}");
+}
+
+#[test]
+fn the_full_command_surface_parses_from_outside_the_crate() {
+    for line in [
+        "setoption name Hash value 32",
+        "position startpos moves e2e4 e7e5",
+        "position fen 8/8/8/4k3/8/8/4K3/8 w - - 0 1",
+        "go wtime 1000 btime 1000 winc 10 binc 10 movestogo 20",
+        "go infinite searchmoves e2e4 d2d4",
+        "go perft 3",
+        "ponderhit",
+    ] {
+        assert!(Command::from_str(line).is_ok(), "{line:?} should parse");
+    }
+}

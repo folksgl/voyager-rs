@@ -126,6 +126,15 @@ ordinary external dependency. That is not a new workspace package, so the packag
 untouched. Voyager never reimplements the net's arithmetic, and the inference crate never depends
 on Voyager. Because the crate is published, `voyager` remains publishable.
 
+**Note 2026-11-26: a `control` layer on top.** The game-control skeleton added a `control`
+module above `search`. It holds the game (root, moves, repetition keys), D-36's options, and the
+`Engine`, which owns the search thread's lifecycle. Its I/O goes through a sink that `main.rs`
+supplies, so it owns none of its own. The layering is now `board <- movegen <- eval <- search <-
+control`, with `main.rs` driving `control`. `uci` stays a codec. Its `resolve` reads `movegen`,
+which is where D-38 places position-aware resolution. Nothing this record decides changes: one
+crate, one-way layering, and packages only for dependencies the engine must not link. This adds a
+module, the answer this record gives for everything that isn't a package.
+
 **Note 2026-10-03.** `voyager-nnue` is not yet on crates.io: the net project has deferred
 publishing, so the workspace depends on it by path (`../nnue/crates/voyager-nnue`, pinned
 `=0.1.0`). Until it is published, `voyager` cannot be published either.

@@ -13,19 +13,30 @@
 //!
 //! Stage 1 fills this module in checkpoint order: the move vocabulary here at S1.3, attack
 //! generation at S1.4 and S1.6, bulk generation and legality at S1.8, and evasions at S1.9.
+//!
+//! **Stubs in place.** [`generate`] (S1.8), [`is_legal`] (S1.8) and [`is_pseudo_legal`]
+//! (S4.1) have their final signatures and inert bodies: they generate nothing and accept
+//! nothing. Everything above them (perft, `uci::resolve`, the search) is already wired to
+//! them. `grep -rn 'STUB(S' src/` lists every seam.
 
 mod attacks;
+mod generate;
+mod legality;
 mod magic;
 mod make;
 mod moves;
+mod perft;
 #[cfg(test)]
 pub(crate) mod test_support;
 
 pub use attacks::{
     RayWalk, SlidingAttacks, is_attacked_by, king_attacks, knight_attacks, pawn_attacks,
 };
+pub use generate::generate;
+pub use legality::{is_legal, is_pseudo_legal};
 pub use magic::{Magic, bishop_relevant_occupancy, rook_relevant_occupancy};
 pub use make::{Undo, make_move, unmake_move};
+pub use perft::{divide, perft};
 // The evaluation turns moves into feature changes with the same rules make/unmake use.
 pub(crate) use make::{castling_rook_squares, en_passant_victim};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
