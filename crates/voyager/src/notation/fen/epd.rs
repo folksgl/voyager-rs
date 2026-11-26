@@ -13,7 +13,7 @@ use crate::board::Position;
 
 use super::Options;
 use super::error::{FenError, Field};
-use super::parse::{check_stage_b, scan_prefix};
+use super::parse::{check_clock_range, check_stage_b, scan_prefix};
 
 /// Whether `byte` may appear in an opcode.
 fn is_opcode_byte(byte: u8) -> bool {
@@ -46,26 +46,36 @@ fn skip_operand(bytes: &[u8], offset: usize) -> Result<usize, FenError> {
     Ok(cursor)
 }
 
-/// Reads the decimal value of an unquoted operand.
-fn operand_value(bytes: &[u8], start: usize, end: usize) -> Option<u16> {
-    if start == end {
-        return None;
+/// The value of an `hmvc` or `fmvn` operand that starts at `start`.
+///
+/// Anything but a run of digits, a quoted operand included, is a malformed operation. A run
+/// of digits is held to the clock's range, the same way a FEN clock field is.
+fn clock_operand(
+    operand: &[u8],
+    field: Field,
+    opcode_start: usize,
+    start: usize,
+) -> Result<u16, FenError> {
+    if operand.is_empty() || !operand.iter().all(u8::is_ascii_digit) {
+        return Err(FenError::BadEpdOperation {
+            offset: opcode_start,
+        });
     }
-    let mut value: u16 = 0;
-    for &byte in &bytes[start..end] {
-        let digit = byte.checked_sub(b'0').filter(|digit| *digit <= 9)?;
-        value = value.checked_mul(10)?.checked_add(u16::from(digit))?;
-    }
-    Some(value)
+    let value = operand.iter().try_fold(0u16, |value, &byte| {
+        value.checked_mul(10)?.checked_add(u16::from(byte - b'0'))
+    });
+    check_clock_range(value, field, start)
 }
 
-/// Parses an EPD record.
+/// Parses an EPD record and applies Stage B, which EPD never skips.
 pub(crate) fn parse_epd_record(bytes: &[u8], options: Options) -> Result<Position, FenError> {
     let mut position = Position::empty();
     let mut offset = scan_prefix(bytes, &mut position)?;
 
     let mut halfmove = 0u16;
     let mut fullmove = 1u16;
+    // Where the `fmvn` operand began, for a `FullmoveZero` report.
+    let mut fullmove_offset = 0usize;
 
     while offset < bytes.len() {
         // Operations are separated from the fields, and from each other, by one space.
@@ -127,24 +137,22 @@ pub(crate) fn parse_epd_record(bytes: &[u8], options: Options) -> Result<Positio
             } else {
                 Field::Fullmove
             };
-            let value = operand_value(bytes, start, end).ok_or(FenError::ClockOverflow {
-                field,
-                offset: start,
-            })?;
+            let value = clock_operand(&bytes[start..end], field, opcode_start, start)?;
             if opcode == b"hmvc" {
                 halfmove = value;
             } else {
                 fullmove = value;
+                fullmove_offset = start;
             }
         }
     }
 
     if fullmove == 0 {
-        return Err(FenError::FullmoveZero { offset: 0 });
+        return Err(FenError::FullmoveZero {
+            offset: fullmove_offset,
+        });
     }
     position.set_clocks(halfmove, fullmove);
-    if options.stage_b {
-        check_stage_b(&position, options)?;
-    }
+    check_stage_b(&position, options)?;
     Ok(position)
 }

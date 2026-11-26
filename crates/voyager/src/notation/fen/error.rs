@@ -38,7 +38,7 @@ impl core::fmt::Display for Field {
 ///
 /// Every variant carries the byte offset at which the record became invalid, so a
 /// caller can point at the offending character.
-// The crate is named `fen` and this is its established public error name.
+// The module is named `fen` and this is its established public error name.
 #[allow(clippy::module_name_repetitions)]
 #[derive(Debug, Error, PartialEq, Eq, Clone)]
 pub enum FenError {
@@ -166,7 +166,15 @@ pub enum FenError {
         offset: usize,
     },
 
-    /// A clock field's value did not fit in the supported range.
+    /// The halfmove clock exceeded [`MAX_HALFMOVE_CLOCK`](super::MAX_HALFMOVE_CLOCK)
+    /// (`docs/fen.md` §6.4).
+    #[error("halfmove clock at offset {offset} exceeds {max}", max = super::MAX_HALFMOVE_CLOCK)]
+    HalfmoveTooLarge {
+        /// Byte offset where the field began.
+        offset: usize,
+    },
+
+    /// The fullmove number did not fit in 16 bits.
     #[error("{field} at offset {offset} is too large")]
     ClockOverflow {
         /// Which clock field.
@@ -192,7 +200,7 @@ pub enum FenError {
     },
 
     /// The record is well-formed but does not describe a legal position.
-    #[error("position is not legal: {rule:?}")]
+    #[error("position is not legal: {rule}")]
     Illegal {
         /// The legality rule the position violates.
         rule: LegalityRule,

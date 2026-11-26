@@ -90,6 +90,10 @@ impl Game {
     }
 
     /// The key of every position before the current one, oldest first.
+    ///
+    /// It starts at the root, but a root parsed from FEN can carry a halfmove clock of up to
+    /// 150 with no keys behind it. A repetition scan must look back
+    /// `min(halfmove_clock, history.len())` plies, never `halfmove_clock` alone (S4.8).
     #[must_use]
     pub fn history(&self) -> &[Key] {
         &self.keys

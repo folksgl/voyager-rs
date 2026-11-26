@@ -9,10 +9,12 @@ use crate::board::{Color, LegalityRule, PieceKind, Square};
 // dependency on `notation`, and the graph stays acyclic (INVARIANT 3).
 use crate::movegen::{Gen, is_attacked_by};
 
-use super::class::{ACTIVE_WHITE, BLACK_BISHOP, CLASS_OF, DASH, castling_bit, is_digit, is_file};
+use super::class::{
+    ACTIVE_WHITE, BLACK_BISHOP, CLASS_OF, DASH, SPACE, castling_bit, is_digit, is_file,
+};
 use super::error::{FenError, Field};
 
-use super::{EpConvention, Options};
+use super::{EpConvention, MAX_HALFMOVE_CLOCK, Options};
 
 /// The rank digit each active color requires of an en passant target (`docs/fen.md` §5.2).
 const EP_REQUIRED_RANK: [u8; 2] = *b"63";
@@ -58,8 +60,11 @@ fn scan_castling(bytes: &[u8], offset: usize) -> Result<(CastlingRights, usize),
             field: Field::Castling,
         });
     };
-    if CLASS_OF[usize::from(first)] == DASH {
-        return Ok((CastlingRights::NONE, offset + 1));
+    match CLASS_OF[usize::from(first)] {
+        DASH => return Ok((CastlingRights::NONE, offset + 1)),
+        // A second space in a row: the field is present but empty.
+        SPACE => return Err(FenError::CastlingEmpty { offset }),
+        _ => {}
     }
 
     // Bits descend in canonical KQkq order, so "strictly decreasing" is simultaneously
@@ -131,27 +136,28 @@ fn scan_en_passant(
 }
 
 /// Reads one decimal clock field (`docs/fen.md` §6, §7).
+///
+/// The whole digit run is consumed before any rule is applied, so the rules report in a fixed
+/// order: no digits, then a leading zero, then the range.
 fn scan_clock(
     bytes: &[u8],
     offset: usize,
     field: Field,
     options: Options,
 ) -> Result<(u16, usize), FenError> {
-    let mut value = 0u16;
-    let mut digits = 0usize;
+    let mut value = Some(0u16);
     let mut cursor = offset;
     while let Some(&byte) = bytes.get(cursor) {
         if !is_digit(CLASS_OF[usize::from(byte)]) {
             break;
         }
         value = value
-            .checked_mul(10)
-            .and_then(|scaled| scaled.checked_add(u16::from(byte & 0x0f)))
-            .ok_or(FenError::ClockOverflow { field, offset })?;
-        digits += 1;
+            .and_then(|value| value.checked_mul(10))
+            .and_then(|scaled| scaled.checked_add(u16::from(byte & 0x0f)));
         cursor += 1;
     }
 
+    let digits = cursor - offset;
     if digits == 0 {
         return Err(FenError::MissingDigits { field, offset });
     }
@@ -159,7 +165,22 @@ fn scan_clock(
     if !options.allow_leading_zeros && digits > 1 && bytes[offset] == b'0' {
         return Err(FenError::LeadingZero { field, offset });
     }
-    Ok((value, cursor))
+    check_clock_range(value, field, offset).map(|value| (value, cursor))
+}
+
+/// Applies a clock's range: the halfmove clock to §6.4's bound, the fullmove number to 16
+/// bits. `None` means the digits overflowed `u16`. EPD's `hmvc` and `fmvn` share this.
+pub(crate) fn check_clock_range(
+    value: Option<u16>,
+    field: Field,
+    offset: usize,
+) -> Result<u16, FenError> {
+    match (field, value) {
+        (Field::Halfmove, Some(value)) if value <= MAX_HALFMOVE_CLOCK => Ok(value),
+        (Field::Halfmove, _) => Err(FenError::HalfmoveTooLarge { offset }),
+        (_, Some(value)) => Ok(value),
+        (_, None) => Err(FenError::ClockOverflow { field, offset }),
+    }
 }
 
 /// Reads fields 1 through 4, which FEN and EPD share.
@@ -224,13 +245,8 @@ pub(crate) fn check_stage_b(position: &Position, options: Options) -> Result<(),
     check_side_not_to_move_in_check(position)?;
 
     position
-        .check_state_rules()
-        .map_err(|rule| FenError::Illegal { rule })?;
-
-    if options.en_passant == EpConvention::Strict {
-        check_en_passant_available(position)?;
-    }
-    Ok(())
+        .check_state_rules(options.en_passant == EpConvention::Strict)
+        .map_err(|rule| FenError::Illegal { rule })
 }
 
 /// S4: the side not to move must not already be in check.
@@ -258,49 +274,12 @@ fn check_side_not_to_move_in_check(position: &Position) -> Result<(), FenError> 
     }
 }
 
-/// S6, strict convention only: the capture must actually be available to the mover.
-fn check_en_passant_available(position: &Position) -> Result<(), FenError> {
-    let Some(target) = position.en_passant() else {
-        return Ok(());
-    };
-    let mover = position.side_to_move();
-    // The pushed pawn stands directly in front of the target, from the mover's view.
-    let pawn_index = match target.rank().index() {
-        5 => target.index() - 8,
-        _ => target.index() + 8,
-    };
-    let pawn_square = Square::ALL[usize::from(pawn_index)];
-    let pawn_file = pawn_square.file().index();
-
-    let friendly_pawns = position.pieces(mover, PieceKind::Pawn);
-    let adjacent = [
-        pawn_file.checked_sub(1),
-        (pawn_file + 1 < 8).then_some(pawn_file + 1),
-    ];
-    let available = adjacent.into_iter().flatten().any(|file| {
-        let square = Square::from_coords(
-            crate::board::File::ALL[usize::from(file)],
-            pawn_square.rank(),
-        );
-        friendly_pawns.contains(square)
-    });
-
-    if available {
-        Ok(())
-    } else {
-        Err(FenError::Illegal {
-            rule: crate::board::LegalityRule::EnPassant,
-        })
-    }
-}
-
-/// Parses a complete six-field FEN record.
-pub(crate) fn parse_record(bytes: &[u8], options: Options) -> Result<Position, FenError> {
+/// Applies Stage A to a complete six-field FEN record. Stage B is the caller's: the result
+/// may describe an illegal position, which is why it leaves this module only inside
+/// [`Unchecked`](super::Unchecked).
+pub(crate) fn parse_syntax(bytes: &[u8], options: Options) -> Result<Position, FenError> {
     let mut position = Position::empty();
     let offset = scan_prefix(bytes, &mut position)?;
     scan_clocks(bytes, offset, &mut position, options)?;
-    if options.stage_b {
-        check_stage_b(&position, options)?;
-    }
     Ok(position)
 }

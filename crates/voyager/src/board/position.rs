@@ -68,6 +68,23 @@ pub enum LegalityRule {
     KingsAdjacent,
 }
 
+impl core::fmt::Display for LegalityRule {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::KingCount => "S1: each side must have exactly one king",
+            Self::PawnOnBackRank => "S2: no pawn may stand on rank 1 or rank 8",
+            Self::PieceCount => "S3: each side may have at most 8 pawns and 16 pieces",
+            Self::SideNotToMoveInCheck => "S4: the side not to move is in check",
+            Self::CastlingRights => {
+                "S5: a castling right needs its king and rook on their home squares"
+            }
+            Self::EnPassant => "S6: the en passant target is inconsistent with the board",
+            Self::HalfmoveClock => "S7: an en passant target requires a halfmove clock of 0",
+            Self::KingsAdjacent => "S8: the kings stand on adjacent squares",
+        })
+    }
+}
+
 /// A chess position, held as both piece-centric bitboards and a square-centric mailbox.
 ///
 /// The redundant representation is deliberate: bitboards answer "where are the rooks",
@@ -457,12 +474,16 @@ impl Position {
 
     /// S5–S8: the rules about the state fields and the kings' relative position.
     ///
+    /// `en_passant_strict` selects `docs/fen.md` §5.3's strict convention, under which S6 also
+    /// requires that a capture be available. It is part of S6, so it is decided before S7 and
+    /// S8 and §12's first-failure order holds.
+    ///
     /// # Errors
     ///
     /// Returns the first of S5 through S8 the position violates.
-    pub(crate) fn check_state_rules(&self) -> Result<(), LegalityRule> {
+    pub(crate) fn check_state_rules(&self, en_passant_strict: bool) -> Result<(), LegalityRule> {
         self.check_castling_rights()?;
-        self.check_en_passant()?;
+        self.check_en_passant(en_passant_strict)?;
         self.check_halfmove_clock()?;
         self.check_kings_not_adjacent()
     }
@@ -543,8 +564,9 @@ impl Position {
         Ok(())
     }
 
-    /// S6: the en passant target, the pushing pawn's origin, and the pawn itself.
-    fn check_en_passant(&self) -> Result<(), LegalityRule> {
+    /// S6: the en passant target, the pushing pawn's origin, and the pawn itself. Under the
+    /// strict convention, also a pawn of the side to move that can capture onto the target.
+    fn check_en_passant(&self, strict: bool) -> Result<(), LegalityRule> {
         let Some(target) = self.en_passant else {
             return Ok(());
         };
@@ -565,6 +587,11 @@ impl Position {
             || self.piece_at(Square::from_u6(pawn_square))
                 != Some(Piece::new(mover, PieceKind::Pawn))
         {
+            return Err(LegalityRule::EnPassant);
+        }
+        // "A capture is available" is exactly the predicate the key hashes the file under
+        // (INVARIANT 9), so the strict convention reuses it rather than restating it.
+        if strict && self.hashed_en_passant_file().is_none() {
             return Err(LegalityRule::EnPassant);
         }
         Ok(())
@@ -773,7 +800,8 @@ mod tests {
     fn startpos_is_legal_under_every_rule_this_crate_can_decide() {
         let start = Position::startpos();
         assert_eq!(start.check_placement_rules(), Ok(()));
-        assert_eq!(start.check_state_rules(), Ok(()));
+        assert_eq!(start.check_state_rules(false), Ok(()));
+        assert_eq!(start.check_state_rules(true), Ok(()));
     }
 
     /// The pair of records INVARIANT 9 is about: identical boards, one with an en-passant
@@ -796,11 +824,9 @@ mod tests {
     /// a nine-queens-a-side one are exactly the positions `assert_consistent` must accept and
     /// the legality rules must not.
     fn parse_illegal(record: &str) -> Position {
-        let options = fen::Options {
-            stage_b: false,
-            ..fen::Options::default()
-        };
-        fen::parse_with(record, options).expect("a syntactically valid record")
+        fen::parse_unchecked(record, fen::Options::default())
+            .expect("a syntactically valid record")
+            .assume_legal()
     }
 
     #[test]

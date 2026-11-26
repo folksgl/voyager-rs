@@ -4,6 +4,12 @@
 //! follows rule by rule. Parsing is a single allocation-free forward pass over the
 //! record's bytes; the result is a [`Position`].
 //!
+//! **Every `Position` this module returns is legal** under all of Stage A and Stage B
+//! (`docs/fen.md` §9). Move generation, make/unmake and evaluation assume S1–S8 hold (one
+//! king a side, no pawn on a back rank, castling rights backed by a king and rook), so there is
+//! no option to skip Stage B. A caller that wants syntax alone gets an [`Unchecked`], which
+//! becomes a `Position` only through [`Unchecked::validate`].
+//!
 //! ```
 //! let position = voyager::notation::fen::parse(voyager::notation::fen::STARTING_POSITION)?;
 //! assert_eq!(voyager::notation::fen::serialize(&position), voyager::notation::fen::STARTING_POSITION);
@@ -24,12 +30,19 @@ pub use error::{FenError, Field};
 /// The starting position, in FEN.
 pub const STARTING_POSITION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-/// The longest FEN record this crate can produce.
+/// The longest FEN record this module can produce.
 ///
 /// 71 bytes of placement (64 squares plus 7 separators), 5 separating spaces, 1 for the
-/// active color, up to 4 for castling, 2 for an en passant square, and up to 5 digits
-/// for each clock, is 93; the constant is rounded up.
+/// active color, up to 4 for castling, 2 for an en passant square, 3 digits for the halfmove
+/// clock and 5 for the fullmove number, is 91; the constant is rounded up.
 pub const MAX_FEN_LEN: usize = 96;
+
+/// The largest halfmove clock a record may carry (`docs/fen.md` §6.4).
+///
+/// A larger value is impossible under the 75-move rule, which ends the game automatically at
+/// 150 halfmoves. Bounding it here also keeps every clock make/unmake will see far from `u16`
+/// overflow.
+pub const MAX_HALFMOVE_CLOCK: u16 = 150;
 
 /// Which en passant convention a record is read under (`docs/fen.md` §5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -46,29 +59,57 @@ pub enum EpConvention {
     Strict,
 }
 
-/// How strictly a record is read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+/// How strictly a record is read. Stage B (S1–S8) always applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Options {
     /// Whether to accept non-canonical leading zeros in the clock fields.
     pub allow_leading_zeros: bool,
     /// Which en passant convention applies.
     pub en_passant: EpConvention,
-    /// Whether to apply the semantic legality rules of `docs/fen.md` §9 Stage B.
-    ///
-    /// All eight, S1 through S8, in specification order. S4 — the side not to move must
-    /// not be in check — is the one that costs anything: it is an attack test, so turning
-    /// Stage B off is worth considering when loading a corpus of records already known to
-    /// be legal.
-    pub stage_b: bool,
 }
 
-impl Default for Options {
-    fn default() -> Self {
-        Self {
-            allow_leading_zeros: false,
-            en_passant: EpConvention::Classic,
-            stage_b: true,
-        }
+/// A record that passed Stage A (syntax) but has not been checked against Stage B.
+///
+/// It may describe an illegal position: no king, three kings, a pawn on rank 8, castling
+/// rights with no rook. That is why it does not expose the board. Any `&Position` could be
+/// handed straight to move generation, which assumes S1–S8 hold. [`Unchecked::validate`] is
+/// the only way out.
+///
+/// ```
+/// use voyager::notation::fen::{self, FenError};
+/// use voyager::board::LegalityRule;
+///
+/// // Well-formed, but White has no king.
+/// let unchecked = fen::parse_unchecked("4k3/8/8/8/8/8/8/8 w - - 0 1", fen::Options::default())?;
+/// assert_eq!(
+///     unchecked.validate(),
+///     Err(FenError::Illegal { rule: LegalityRule::KingCount })
+/// );
+/// # Ok::<(), FenError>(())
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unchecked {
+    /// The board as parsed, possibly illegal.
+    position: Position,
+    /// The options it was parsed under, which also govern Stage B's S6.
+    options: Options,
+}
+
+impl Unchecked {
+    /// Applies Stage B (S1–S8) under the options the record was parsed with.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first Stage B rule the position violates, as [`FenError::Illegal`].
+    pub fn validate(self) -> Result<Position, FenError> {
+        parse::check_stage_b(&self.position, self.options)?;
+        Ok(self.position)
+    }
+
+    /// The position without Stage B, for tests that need a deliberately illegal board.
+    #[cfg(test)]
+    pub(crate) fn assume_legal(self) -> Position {
+        self.position
     }
 }
 
@@ -93,7 +134,18 @@ pub fn parse(record: &str) -> Result<Position, FenError> {
 ///
 /// Returns the first rule of `docs/fen.md` the record violates.
 pub fn parse_with(record: &str, options: Options) -> Result<Position, FenError> {
-    parse::parse_record(record.as_bytes(), options)
+    parse_unchecked(record, options)?.validate()
+}
+
+/// Applies Stage A (syntax) only. The result becomes a [`Position`] through
+/// [`Unchecked::validate`].
+///
+/// # Errors
+///
+/// Returns the first Stage A rule of `docs/fen.md` the record violates.
+pub fn parse_unchecked(record: &str, options: Options) -> Result<Unchecked, FenError> {
+    let position = parse::parse_syntax(record.as_bytes(), options)?;
+    Ok(Unchecked { position, options })
 }
 
 /// Parses an EPD record: four FEN fields followed by zero or more operations.
@@ -111,7 +163,16 @@ pub fn parse_with(record: &str, options: Options) -> Result<Position, FenError> 
 /// # Ok::<(), voyager::notation::fen::FenError>(())
 /// ```
 pub fn parse_epd(record: &str) -> Result<Position, FenError> {
-    epd::parse_epd_record(record.as_bytes(), Options::default())
+    parse_epd_with(record, Options::default())
+}
+
+/// Parses an EPD record under the given options. Stage B always applies.
+///
+/// # Errors
+///
+/// Returns the first rule the record violates.
+pub fn parse_epd_with(record: &str, options: Options) -> Result<Position, FenError> {
+    epd::parse_epd_record(record.as_bytes(), options)
 }
 
 /// Writes `position` as a FEN record into `buf`, returning the record as a string.
@@ -365,14 +426,165 @@ mod tests {
     }
 
     #[test]
-    fn stage_b_can_be_disabled() {
-        let record = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1";
-        assert!(parse(record).is_err());
-        let syntax_only = Options {
-            stage_b: false,
+    fn parse_unchecked_accepts_what_validate_rejects() {
+        // No white king, and three kings: well-formed FEN, and neither may become a `Position`.
+        for record in [
+            "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1",
+            "4k3/8/8/8/8/8/8/K3K3 w - - 0 1",
+        ] {
+            assert!(parse(record).is_err(), "{record}");
+            let unchecked = parse_unchecked(record, Options::default()).unwrap();
+            assert_eq!(
+                unchecked.validate(),
+                Err(FenError::Illegal {
+                    rule: LegalityRule::KingCount
+                }),
+                "{record}"
+            );
+        }
+        // A legal record validates to exactly what `parse` returns.
+        let unchecked = parse_unchecked(STARTING_POSITION, Options::default()).unwrap();
+        assert_eq!(unchecked.validate(), parse(STARTING_POSITION));
+    }
+
+    /// One case per syntax error the §11 table doesn't reach, each asserting the exact variant
+    /// and offset (`.claude/rules/fen.md`: a rejection test for every `FenError` variant).
+    #[test]
+    fn rejects_each_remaining_malformation_with_its_own_variant() {
+        let cases: [(&str, FenError); 7] = [
+            (
+                "8/8/8/8/8/8/8/8/8 w - - 0 1",
+                FenError::TooManyRanks { offset: 15 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 1 x",
+                FenError::TrailingData { offset: 29 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w KK - 0 1",
+                FenError::CastlingDuplicate { offset: 23 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w  - - 0 1",
+                FenError::CastlingEmpty { offset: 22 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 0 65536",
+                FenError::ClockOverflow {
+                    field: Field::Fullmove,
+                    offset: 28,
+                },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 151 1",
+                FenError::HalfmoveTooLarge { offset: 26 },
+            ),
+            // Too large for `u16` is still "too large for a halfmove clock".
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - 99999 1",
+                FenError::HalfmoveTooLarge { offset: 26 },
+            ),
+        ];
+        for (record, expected) in cases {
+            assert_eq!(parse(record), Err(expected), "record: {record}");
+        }
+    }
+
+    /// docs/fen.md §6.4: the bound is inclusive.
+    #[test]
+    fn accepts_a_halfmove_clock_of_exactly_the_bound() {
+        let record = "4k3/8/8/8/8/8/8/4K3 w - - 150 200";
+        assert_eq!(parse(record).unwrap().halfmove_clock(), MAX_HALFMOVE_CLOCK);
+    }
+
+    #[test]
+    fn epd_rejects_each_malformed_operation_with_its_own_variant() {
+        let cases: [(&str, FenError); 7] = [
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - hmvc 151;",
+                FenError::HalfmoveTooLarge { offset: 31 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - fmvn 65536;",
+                FenError::ClockOverflow {
+                    field: Field::Fullmove,
+                    offset: 31,
+                },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - id \"x\"; fmvn 0;",
+                FenError::FullmoveZero { offset: 39 },
+            ),
+            // A clock operand must be bare digits; a quoted one is malformed, not "too large".
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - hmvc \"3\";",
+                FenError::BadEpdOperation { offset: 26 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - id \"open;",
+                FenError::BadEpdOperation { offset: 29 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - ;",
+                FenError::BadEpdOperation { offset: 26 },
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 w - - hmvc;",
+                FenError::BadEpdOperation { offset: 26 },
+            ),
+        ];
+        for (record, expected) in cases {
+            assert_eq!(parse_epd(record), Err(expected), "record: {record}");
+        }
+    }
+
+    #[test]
+    fn parse_epd_with_honours_the_en_passant_convention() {
+        let record = "rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq c6 hmvc 0;";
+        assert!(parse_epd(record).is_ok());
+        let strict = Options {
+            en_passant: EpConvention::Strict,
             ..Options::default()
         };
-        assert!(parse_with(record, syntax_only).is_ok());
+        assert_eq!(
+            parse_epd_with(record, strict),
+            Err(FenError::Illegal {
+                rule: LegalityRule::EnPassant
+            })
+        );
+    }
+
+    /// docs/fen.md §12: the strict convention is part of S6, so it is reported before S7.
+    #[test]
+    fn strict_en_passant_is_reported_before_the_halfmove_clock_rule() {
+        // No white pawn beside c5 (strict S6 fails) *and* a non-zero clock (S7 fails).
+        let record = "rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq c6 3 2";
+        assert_eq!(
+            parse(record),
+            Err(FenError::Illegal {
+                rule: LegalityRule::HalfmoveClock
+            })
+        );
+        let strict = Options {
+            en_passant: EpConvention::Strict,
+            ..Options::default()
+        };
+        assert_eq!(
+            parse_with(record, strict),
+            Err(FenError::Illegal {
+                rule: LegalityRule::EnPassant
+            })
+        );
+    }
+
+    /// The message reaches a GUI as `info string`, so it names the rule rather than a variant.
+    #[test]
+    fn illegal_positions_name_the_rule_in_their_message() {
+        let error = parse("4k3/8/8/8/8/8/4R3/K7 w - - 0 1").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "position is not legal: S4: the side not to move is in check"
+        );
     }
 
     /// Real lines from the Win at Chess and Nolot suites.
@@ -459,12 +671,10 @@ mod tests {
     #[test]
     fn write_into_bounds_the_longest_record() {
         // A board full of pieces with both clocks at their widest.
-        let record = "rnbqkbnr/pppppppp/pppppppp/pppppppp/PPPPPPPP/PPPPPPPP/PPPPPPPP/RNBQKBNR w KQkq - 65535 65535";
-        let syntax_only = Options {
-            stage_b: false,
-            ..Options::default()
-        };
-        let position = parse_with(record, syntax_only).unwrap();
+        let record = "rnbqkbnr/pppppppp/pppppppp/pppppppp/PPPPPPPP/PPPPPPPP/PPPPPPPP/RNBQKBNR w KQkq - 150 65535";
+        let position = parse_unchecked(record, Options::default())
+            .unwrap()
+            .assume_legal();
         assert_eq!(serialize(&position), record);
         assert!(record.len() <= MAX_FEN_LEN);
     }
@@ -548,15 +758,19 @@ mod tests {
     }
 
     #[test]
-    fn stage_b_off_accepts_what_s4_rejects() {
-        let syntax_only = Options {
-            stage_b: false,
-            ..Options::default()
-        };
+    fn s4_is_a_stage_b_rule_not_a_syntax_rule() {
         for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
+            let unchecked = parse_unchecked(record, Options::default());
             assert!(
-                parse_with(record, syntax_only).is_ok(),
+                unchecked.is_ok(),
                 "{why}: {record} is well-formed FEN whatever its legality"
+            );
+            assert_eq!(
+                unchecked.unwrap().validate(),
+                Err(FenError::Illegal {
+                    rule: LegalityRule::SideNotToMoveInCheck,
+                }),
+                "{why}: {record}"
             );
         }
     }

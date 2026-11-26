@@ -80,7 +80,7 @@ rather than argued.
 | S4.5  | todo   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows                                 | D-16, D-17, D-18 | S4.3, S4.4       | L      |
 | S4.6  | todo   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
 | S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
-| S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point                                   | D-23, D-30       | S4.5             | M      |
+| S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
 | S4.9  | todo   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
 | S4.10 | todo   | `bench` command - committed FENs, fixed depth, single-threaded, cleared TT                                         | D-39             | S3.1, S4.5       | S      |
 
