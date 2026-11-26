@@ -38,6 +38,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - The en-passant square is cleared first and set last, around every board or side-to-move change.
   INVARIANT 9's hashing predicate reads the board *and* the side to move, so `set_en_passant` is
   order-sensitive and both `make_move` and `unmake_move` are written to that order (D-11).
-- Required primitives that do not exist yet: `Position::mirror()` (D-28, castling rights and en
-  passant included). `is_pseudo_legal` is **not** one of them — under D-5's layering it is
+- `Position::mirror()` (D-28) flips ranks, swaps colours, swaps castling rights between the sides
+  and flips the en passant square, then sets the other side to move. It is built through the
+  setters, so its keys are consistent, and is tested against an independent reference.
+- `is_pseudo_legal` is **not** a `Position` method — under D-5's layering it is
   `movegen::is_pseudo_legal(&Position, Move)`, a free function, because `Move` is a `movegen` type.

@@ -12,6 +12,7 @@
 //! leaf codecs. The binary target is the only place that owns I/O.
 
 pub mod board;
+pub mod eval;
 pub mod movegen;
 pub mod notation;
 pub mod uci;

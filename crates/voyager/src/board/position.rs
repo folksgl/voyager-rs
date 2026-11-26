@@ -318,6 +318,35 @@ impl Position {
         phase.min(MAX_PHASE)
     }
 
+    /// The colour-flipped position: ranks flipped, colours swapped, castling rights swapped
+    /// between the sides, the en passant square flipped with them, and the other side to move.
+    ///
+    /// D-28's symmetry test rests on this. Scores are side-to-move relative, so a symmetric
+    /// evaluation gives `eval(pos) == eval(pos.mirror())` exactly. Castling and en passant are
+    /// the two fields a placement-only mirror gets wrong (INVARIANT 26), which is why they are
+    /// built here rather than left to the caller.
+    #[must_use]
+    pub fn mirror(&self) -> Self {
+        let mut mirrored = Self::empty();
+        for (index, slot) in self.mailbox.iter().enumerate() {
+            if let Some(piece) = slot {
+                let square = Square::from_u6(u8::try_from(index).unwrap_or(0)).flip_rank();
+                mirrored.put(square, Piece::new(piece.color.opposite(), piece.kind));
+            }
+        }
+        // WHITE_KING/WHITE_QUEEN are the high pair of bits and BLACK_KING/BLACK_QUEEN the low
+        // pair, in the same order, so swapping the pairs swaps the sides.
+        let bits = self.castling.bits();
+        mirrored.set_castling(CastlingRights::from_bits(
+            (bits >> 2) | ((bits & 0b11) << 2),
+        ));
+        mirrored.set_side_to_move(self.side_to_move.opposite());
+        mirrored.set_clocks(self.halfmove_clock, self.fullmove_number);
+        // Set last: the en-passant key contribution depends on the board and the side to move.
+        mirrored.set_en_passant(self.en_passant.map(Square::flip_rank));
+        mirrored
+    }
+
     /// Sets the side to move, updating the key.
     ///
     /// See [`Position::set_en_passant`] for why this may not be called while an en-passant
@@ -692,6 +721,44 @@ mod tests {
             Position::startpos(),
             fen::parse(fen::STARTING_POSITION).expect("the starting FEN is valid")
         );
+    }
+
+    #[test]
+    fn mirror_matches_an_independent_reference() {
+        // Expected records from python-chess's `Board.mirror()`, an implementation that shares
+        // nothing with this one. The cases cover a capturable en passant target for each side
+        // and asymmetric castling rights.
+        let cases = [
+            (
+                fen::STARTING_POSITION,
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR b KQkq - 0 1",
+            ),
+            (
+                "r3k2r/pp1n1ppp/8/2pPp3/8/8/PPP2PPP/R3K1R1 w Qkq c6 0 12",
+                "r3k1r1/ppp2ppp/8/8/2PpP3/8/PP1N1PPP/R3K2R b KQq c3 0 12",
+            ),
+            (
+                "4k3/8/8/8/3pP3/8/8/4K2R b K e3 0 40",
+                "4k2r/8/8/3Pp3/8/8/8/4K3 w k e6 0 40",
+            ),
+        ];
+        for (record, expected) in cases {
+            let position = fen::parse(record).expect("valid record");
+            let mirrored = position.mirror();
+            #[cfg(debug_assertions)]
+            mirrored.assert_consistent();
+            assert_eq!(fen::serialize(&mirrored), expected, "mirror of {record}");
+            assert_eq!(
+                mirrored,
+                fen::parse(expected).expect("valid record"),
+                "keys and counts of the mirror of {record}"
+            );
+            assert_eq!(
+                mirrored.mirror(),
+                position,
+                "mirror is an involution: {record}"
+            );
+        }
     }
 
     #[test]

@@ -103,7 +103,7 @@ decision is). Changing a rule means amending its record, with a stated reason â€
 25. The NNUE accumulator stack is per-thread, in `ThreadData`, one entry per ply. `Undo` and
     `Position` never carry evaluation state. Every incremental accumulator update is checked against
     a full refresh under `debug_assert!`. (D-9, D-24, D-25)
-26. `eval(pos) == -eval(mirror(pos))` exactly, enforced over `derived.db`'s corpus. `Position::mirror()`
+26. `eval(pos) == eval(mirror(pos))` exactly (scores are side-to-move relative and `mirror()` swaps the side to move), enforced over `derived.db`'s corpus. `Position::mirror()`
     must also swap castling rights between sides and flip the en passant square consistently with the
     side to move â€” a mirror that only moves pieces makes the test weaker than it looks. (D-28, D-43)
 27. Contempt never enters the evaluation; it is applied only at `draw_score(ply)`. (D-28, D-30)
