@@ -363,17 +363,17 @@ mod tests {
     /// Every table entry, in the order [`build_tables`] draws them.
     fn all_entries() -> Vec<u64> {
         let mut entries = Vec::new();
-        for color in 0..2 {
-            for kind in 0..6 {
-                entries.extend(TABLES.piece_square[color][kind]);
+        for by_kind in &TABLES.piece_square {
+            for keys in by_kind {
+                entries.extend(keys);
             }
         }
         entries.push(TABLES.side_to_move);
         entries.extend(TABLES.castling);
         entries.extend(TABLES.en_passant_file);
-        for color in 0..2 {
-            for kind in 0..6 {
-                entries.extend(TABLES.material[color][kind]);
+        for by_kind in &TABLES.material {
+            for keys in by_kind {
+                entries.extend(keys);
             }
         }
         entries
