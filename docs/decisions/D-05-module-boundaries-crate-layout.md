@@ -74,7 +74,7 @@ Judged against the four things a Rust package boundary actually decides:
   redundancy and D-10's incrementally maintained fields want private fields and a narrow
   public surface. Across a crate boundary, make/unmake forces every `Position` mutator to be
   `pub`, so any consumer can desynchronize them silently. Under this layout `empty`, `put`,
-  the setters and `check_legality` are `pub(crate)`, and `Position`'s public API is the read
+  the setters and the legality checks are `pub(crate)`, and `Position`'s public API is the read
   accessors alone.
 - **Build and shareability.** Nothing consumes `voyager-bitboard`. D-45 ships binaries. The
   split bought semver obligations on internals with no consumer.

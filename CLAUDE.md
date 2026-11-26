@@ -15,7 +15,7 @@ target. See README.md for the module map.
 - `src/main.rs` is the **only** place that owns I/O. `std::io` appears nowhere else under
   `src/`; CI greps for it.
 - `Position`'s bitboards and mailbox are private to `board::position`. Construction and
-  mutation (`empty`, `put`, the setters, `check_legality`) are `pub(crate)` — the public API
+  mutation (`empty`, `put`, the setters, the legality checks) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
 - A new **package** is warranted only by dependencies the engine must not link — that means
   D-40's SQLite perft harness and D-29's tuner, and nothing else. A developer tool that links

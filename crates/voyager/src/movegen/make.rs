@@ -198,7 +198,7 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
     // bounds it at 150, so only a game of 65k moves could reach the cap) and unmake restores it
     // from the token. The fullmove number has no bound, and a legal FEN can carry 65535, so it
     // wraps, and unmake's `wrapping_sub` cancels the wrap exactly.
-    position.set_clocks(
+    position.set_move_counters(
         if reset {
             0
         } else {
@@ -287,7 +287,7 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
         position.put(victim_square, captured);
     }
 
-    position.set_clocks(
+    position.set_move_counters(
         undo.halfmove_clock,
         position
             .fullmove_number()
@@ -430,7 +430,7 @@ mod tests {
         // The case a branch-per-rule implementation forgets: Black's bishop takes on h1, and
         // it is White that loses a right.
         let record = "r3k2r/8/8/8/8/8/8/R3K2b b KQkq - 0 1";
-        let mut position = fen::parse_unchecked(record, fen::Options::default())
+        let mut position = fen::parse_well_formed(record, fen::ParseOptions::default())
             .expect("a syntactically valid record")
             .assume_legal();
         let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
@@ -453,7 +453,7 @@ mod tests {
         let push = Move::new(Square::D2, Square::D4, MoveFlag::DoublePawnPush);
 
         for (record, hashed) in [(takeable, true), (quiet, false)] {
-            let mut position = fen::parse_unchecked(record, fen::Options::default())
+            let mut position = fen::parse_well_formed(record, fen::ParseOptions::default())
                 .expect("a syntactically valid record")
                 .assume_legal();
             let undo = make_move(&mut position, push);
@@ -484,7 +484,7 @@ mod tests {
         // The parser bounds the halfmove clock at 150, so the `u16` cap is reachable only
         // through the setter. A quiet move saturates there instead of overflowing.
         let mut position = parse("4k3/8/8/8/8/8/8/4K3 w - - 0 1");
-        position.set_clocks(u16::MAX, 1);
+        position.set_move_counters(u16::MAX, 1);
         let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
         let m = Move::new(Square::E1, Square::D1, MoveFlag::Quiet);
         let undo = make_move(&mut position, m);

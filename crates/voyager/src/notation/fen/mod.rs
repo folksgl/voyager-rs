@@ -1,14 +1,20 @@
-//! Forsyth-Edwards Notation (FEN) parsing and serialization.
+//! Forsyth-Edwards Notation (FEN) parsing and serialization, and EPD parsing.
 //!
 //! The notation is specified in `docs/fen.md` at the repository root, which this module
-//! follows rule by rule. Parsing is a single allocation-free forward pass over the
-//! record's bytes; the result is a [`Position`].
+//! follows rule by rule. That specification has two sets of rules:
 //!
-//! **Every `Position` this module returns is legal** under all of Stage A and Stage B
-//! (`docs/fen.md` §9). Move generation, make/unmake and evaluation assume S1–S8 hold (one
-//! king a side, no pawn on a back rank, castling rights backed by a king and rook), so there is
-//! no option to skip Stage B. A caller that wants syntax alone gets an [`Unchecked`], which
-//! becomes a `Position` only through [`Unchecked::validate`].
+//! - **syntax rules** (its A1–A8): the record is spelled correctly. A record that passes them
+//!   is *well-formed*.
+//! - **legality rules** (its S1–S8): the position is one a game can reach. One king a side, no
+//!   pawn on a back rank, castling rights backed by a king and rook, the side not to move not
+//!   in check, and so on. They are listed by [`LegalityRule`](crate::board::LegalityRule).
+//!
+//! **Every `Position` this module returns has passed both.** Move generation, make/unmake and
+//! evaluation assume the legality rules hold, so there is no option to skip them. A caller
+//! that wants the syntax rules alone gets a [`WellFormed`], which becomes a `Position` only
+//! through [`WellFormed::check_legality`].
+//!
+//! Parsing is a single allocation-free forward pass over the record's bytes.
 //!
 //! ```
 //! let position = voyager::notation::fen::parse(voyager::notation::fen::STARTING_POSITION)?;
@@ -16,104 +22,113 @@
 //! # Ok::<(), voyager::notation::fen::FenError>(())
 //! ```
 
-mod class;
-mod dfa;
+mod byte_class;
 mod epd;
 mod error;
 mod parse;
+mod placement;
 mod write;
 
 use crate::board::Position;
 
 pub use error::{FenError, Field};
 
-/// The starting position, in FEN.
+/// The FEN record of the standard starting position.
 pub const STARTING_POSITION: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
-/// The longest FEN record this module can produce.
+/// The size of the buffer [`write_into`] fills: at least the longest record this module can
+/// produce.
 ///
-/// 71 bytes of placement (64 squares plus 7 separators), 5 separating spaces, 1 for the
-/// active color, up to 4 for castling, 2 for an en passant square, 3 digits for the halfmove
-/// clock and 5 for the fullmove number, is 91; the constant is rounded up.
+/// 71 bytes of placement (64 squares plus 7 `/`), 5 separating spaces, 1 for the active
+/// color, up to 4 for castling, 2 for an en passant square, 3 digits for the halfmove clock
+/// and 5 for the fullmove number, is 91; the constant is rounded up.
 pub const MAX_FEN_LEN: usize = 96;
 
 /// The largest halfmove clock a record may carry (`docs/fen.md` §6.4).
 ///
 /// A larger value is impossible under the 75-move rule, which ends the game automatically at
-/// 150 halfmoves. Bounding it here also keeps every clock make/unmake will see far from `u16`
-/// overflow.
+/// 150 halfmoves. Bounding it here also keeps every halfmove clock make/unmake will see far
+/// from `u16` overflow.
 pub const MAX_HALFMOVE_CLOCK: u16 = 150;
 
-/// Which en passant convention a record is read under (`docs/fen.md` §5.3).
+/// When a record writes an en passant target square (`docs/fen.md` §5.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub enum EpConvention {
-    /// The target square is recorded after every double pawn push.
+pub enum EnPassantConvention {
+    /// The target square is written after every double pawn push, whether or not a pawn can
+    /// capture onto it.
     ///
     /// This is the original FEN convention and what engines and GUIs emit in practice.
     #[default]
-    Classic,
-    /// The target square is recorded only when the capture is actually available.
+    AfterEveryDoublePush,
+    /// The target square is written only when a pawn of the side to move stands beside the
+    /// pushed pawn, ready to capture it. Pins are not considered.
     ///
-    /// This is the X-FEN reading, and additionally requires a friendly pawn positioned
-    /// to make the capture.
-    Strict,
+    /// This is the X-FEN reading. A record with a target no pawn can reach fails legality
+    /// rule S6 as [`LegalityRule::EnPassantNotCapturable`](crate::board::LegalityRule::EnPassantNotCapturable).
+    OnlyWhenCapturable,
 }
 
-/// How strictly a record is read. Stage B (S1–S8) always applies.
+/// The choices a caller can make about how a record is read. The legality rules always apply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
-pub struct Options {
-    /// Whether to accept non-canonical leading zeros in the clock fields.
+pub struct ParseOptions {
+    /// Whether to accept non-canonical leading zeros in the halfmove clock and fullmove
+    /// number, such as `007`.
     pub allow_leading_zeros: bool,
-    /// Which en passant convention applies.
-    pub en_passant: EpConvention,
+    /// When the record is expected to write an en passant target.
+    pub en_passant_convention: EnPassantConvention,
 }
 
-/// A record that passed Stage A (syntax) but has not been checked against Stage B.
+/// A record that passed the syntax rules but whose position has not been checked against the
+/// legality rules.
 ///
-/// It may describe an illegal position: no king, three kings, a pawn on rank 8, castling
-/// rights with no rook. That is why it does not expose the board. Any `&Position` could be
-/// handed straight to move generation, which assumes S1–S8 hold. [`Unchecked::validate`] is
-/// the only way out.
+/// The position may be illegal: no king, three kings, a pawn on rank 8, castling rights with
+/// no rook. That is why this type does not expose it. Any `&Position` could be handed straight
+/// to move generation, which assumes the legality rules hold. [`WellFormed::check_legality`]
+/// is the only way to a `Position`.
 ///
 /// ```
 /// use voyager::notation::fen::{self, FenError};
 /// use voyager::board::LegalityRule;
 ///
 /// // Well-formed, but White has no king.
-/// let unchecked = fen::parse_unchecked("4k3/8/8/8/8/8/8/8 w - - 0 1", fen::Options::default())?;
+/// let record = fen::parse_well_formed("4k3/8/8/8/8/8/8/8 w - - 0 1", fen::ParseOptions::default())?;
 /// assert_eq!(
-///     unchecked.validate(),
-///     Err(FenError::Illegal { rule: LegalityRule::KingCount })
+///     record.check_legality(),
+///     Err(FenError::IllegalPosition { rule: LegalityRule::WrongKingCount })
 /// );
 /// # Ok::<(), FenError>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Unchecked {
-    /// The board as parsed, possibly illegal.
+pub struct WellFormed {
+    /// The position as parsed, possibly illegal.
     position: Position,
-    /// The options it was parsed under, which also govern Stage B's S6.
-    options: Options,
+    /// The options the record was parsed under. The en passant convention also governs
+    /// legality rule S6.
+    options: ParseOptions,
 }
 
-impl Unchecked {
-    /// Applies Stage B (S1–S8) under the options the record was parsed with.
+impl WellFormed {
+    /// Applies the legality rules (S1–S8) under the options the record was parsed with.
     ///
     /// # Errors
     ///
-    /// Returns the first Stage B rule the position violates, as [`FenError::Illegal`].
-    pub fn validate(self) -> Result<Position, FenError> {
-        parse::check_stage_b(&self.position, self.options)?;
+    /// Returns the first legality rule the position violates, as
+    /// [`FenError::IllegalPosition`].
+    pub fn check_legality(self) -> Result<Position, FenError> {
+        parse::check_legality(&self.position, self.options)?;
         Ok(self.position)
     }
 
-    /// The position without Stage B, for tests that need a deliberately illegal board.
+    /// The position without the legality rules, for tests that need a deliberately illegal
+    /// board.
     #[cfg(test)]
     pub(crate) fn assume_legal(self) -> Position {
         self.position
     }
 }
 
-/// Parses a FEN record under the strict default options.
+/// Parses a FEN record under the default options: canonical counters and the
+/// [`AfterEveryDoublePush`](EnPassantConvention::AfterEveryDoublePush) convention.
 ///
 /// # Errors
 ///
@@ -125,7 +140,7 @@ impl Unchecked {
 /// # Ok::<(), voyager::notation::fen::FenError>(())
 /// ```
 pub fn parse(record: &str) -> Result<Position, FenError> {
-    parse_with(record, Options::default())
+    parse_with(record, ParseOptions::default())
 }
 
 /// Parses a FEN record under the given options.
@@ -133,19 +148,19 @@ pub fn parse(record: &str) -> Result<Position, FenError> {
 /// # Errors
 ///
 /// Returns the first rule of `docs/fen.md` the record violates.
-pub fn parse_with(record: &str, options: Options) -> Result<Position, FenError> {
-    parse_unchecked(record, options)?.validate()
+pub fn parse_with(record: &str, options: ParseOptions) -> Result<Position, FenError> {
+    parse_well_formed(record, options)?.check_legality()
 }
 
-/// Applies Stage A (syntax) only. The result becomes a [`Position`] through
-/// [`Unchecked::validate`].
+/// Applies the syntax rules only. The result becomes a [`Position`] through
+/// [`WellFormed::check_legality`].
 ///
 /// # Errors
 ///
-/// Returns the first Stage A rule of `docs/fen.md` the record violates.
-pub fn parse_unchecked(record: &str, options: Options) -> Result<Unchecked, FenError> {
-    let position = parse::parse_syntax(record.as_bytes(), options)?;
-    Ok(Unchecked { position, options })
+/// Returns the first syntax rule of `docs/fen.md` the record violates.
+pub fn parse_well_formed(record: &str, options: ParseOptions) -> Result<WellFormed, FenError> {
+    let position = parse::parse_well_formed(record.as_bytes(), options)?;
+    Ok(WellFormed { position, options })
 }
 
 /// Parses an EPD record: four FEN fields followed by zero or more operations.
@@ -163,19 +178,19 @@ pub fn parse_unchecked(record: &str, options: Options) -> Result<Unchecked, FenE
 /// # Ok::<(), voyager::notation::fen::FenError>(())
 /// ```
 pub fn parse_epd(record: &str) -> Result<Position, FenError> {
-    parse_epd_with(record, Options::default())
+    parse_epd_with(record, ParseOptions::default())
 }
 
-/// Parses an EPD record under the given options. Stage B always applies.
+/// Parses an EPD record under the given options. The legality rules always apply.
 ///
 /// # Errors
 ///
 /// Returns the first rule the record violates.
-pub fn parse_epd_with(record: &str, options: Options) -> Result<Position, FenError> {
+pub fn parse_epd_with(record: &str, options: ParseOptions) -> Result<Position, FenError> {
     epd::parse_epd_record(record.as_bytes(), options)
 }
 
-/// Writes `position` as a FEN record into `buf`, returning the record as a string.
+/// Writes `position` as a FEN record into `buf` without allocating, returning the record.
 #[must_use]
 pub fn write_into<'a>(position: &Position, buf: &'a mut [u8; MAX_FEN_LEN]) -> &'a str {
     let len = write::write_record(position, buf);
@@ -186,7 +201,7 @@ pub fn write_into<'a>(position: &Position, buf: &'a mut [u8; MAX_FEN_LEN]) -> &'
     core::str::from_utf8(&buf[..len]).unwrap_or("")
 }
 
-/// Serializes `position` as a FEN record.
+/// Writes `position` as a FEN record into a new `String`.
 #[must_use]
 pub fn serialize(position: &Position) -> String {
     let mut buf = [0u8; MAX_FEN_LEN];
@@ -227,11 +242,11 @@ mod tests {
     fn rejects_every_invalid_record_from_section_11() {
         // (record, the rule docs/fen.md §11 says it violates)
         let cases: [(&str, FenError); 16] = [
-            // A2 — only four fields.
+            // A2 — only four fields: the record stops where the halfmove clock belongs.
             (
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -",
                 FenError::UnexpectedEnd {
-                    field: Field::EnPassant,
+                    field: Field::HalfmoveClock,
                 },
             ),
             // A3 / §2.3 — last rank sums to 7.
@@ -239,13 +254,13 @@ mod tests {
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBN w KQkq - 0 1",
                 FenError::RankTooShort {
                     offset: 42,
-                    found: 7,
+                    squares: 7,
                 },
             ),
             // A3 / §2.3 — last rank sums to 9.
             (
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNRR w KQkq - 0 1",
-                FenError::RankOverflow { offset: 43 },
+                FenError::RankTooLong { offset: 43 },
             ),
             // A3 / §2.4 — adjacent digits.
             (
@@ -257,13 +272,13 @@ mod tests {
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP w KQkq - 0 1",
                 FenError::TooFewRanks {
                     offset: 34,
-                    found: 7,
+                    ranks: 7,
                 },
             ),
             // A4 — active color is neither `w` nor `b`.
             (
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR x KQkq - 0 1",
-                FenError::BadActiveColor { offset: 44 },
+                FenError::InvalidActiveColor { offset: 44 },
             ),
             // A5 / §4.2 — repeated right.
             (
@@ -287,13 +302,13 @@ mod tests {
             // A6 / §5.1 — file out of range.
             (
                 "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq j3 0 1",
-                FenError::BadEnPassantFile { offset: 53 },
+                FenError::InvalidEnPassantFile { offset: 53 },
             ),
             // A7 / §6.2 — negative halfmove clock.
             (
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - -1 1",
                 FenError::MissingDigits {
-                    field: Field::Halfmove,
+                    field: Field::HalfmoveClock,
                     offset: 53,
                 },
             ),
@@ -305,14 +320,14 @@ mod tests {
             // S1 — no white king.
             (
                 "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1",
-                FenError::Illegal {
-                    rule: LegalityRule::KingCount,
+                FenError::IllegalPosition {
+                    rule: LegalityRule::WrongKingCount,
                 },
             ),
             // S2 — white pawn on rank 8.
             (
                 "Pnbqkbnr/pppppppp/8/8/8/8/1PPPPPPP/RNBQKBNR w KQkq - 0 1",
-                FenError::Illegal {
+                FenError::IllegalPosition {
                     rule: LegalityRule::PawnOnBackRank,
                 },
             ),
@@ -330,8 +345,8 @@ mod tests {
             // S5 — castling rights without king and rook on their home squares.
             (
                 "8/8/8/4k3/8/8/4K3/8 w KQkq - 0 1",
-                FenError::Illegal {
-                    rule: LegalityRule::CastlingRights,
+                FenError::IllegalPosition {
+                    rule: LegalityRule::CastlingPiecesNotHome,
                 },
             ),
         ];
@@ -350,8 +365,8 @@ mod tests {
         let record = "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq e3 5 3";
         assert_eq!(
             parse(record),
-            Err(FenError::Illegal {
-                rule: LegalityRule::HalfmoveClock
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::EnPassantWithNonzeroHalfmove
             })
         );
     }
@@ -376,7 +391,8 @@ mod tests {
         let record = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w AHah - 0 1";
         assert_eq!(
             parse(record),
-            Err(FenError::InvalidByte {
+            Err(FenError::UnexpectedByte {
+                field: Field::CastlingAvailability,
                 offset: 46,
                 byte: b'A'
             })
@@ -390,61 +406,62 @@ mod tests {
         assert_eq!(
             parse(record),
             Err(FenError::LeadingZero {
-                field: Field::Halfmove,
+                field: Field::HalfmoveClock,
                 offset: 26,
             })
         );
 
-        let lenient = Options {
+        let lenient = ParseOptions {
             allow_leading_zeros: true,
-            ..Options::default()
+            ..ParseOptions::default()
         };
         assert_eq!(parse_with(record, lenient).unwrap().halfmove_clock(), 7);
     }
 
-    /// docs/fen.md §5.3: the strict convention also requires the capture be available.
+    /// docs/fen.md §5.3: under `OnlyWhenCapturable`, a pawn must be ready to make the capture.
     #[test]
-    fn strict_en_passant_requires_an_adjacent_friendly_pawn() {
-        // Black just played c5; White has no pawn beside it, so only Classic accepts.
+    fn only_when_capturable_requires_a_pawn_ready_to_capture() {
+        // Black just played c5; White has no pawn beside it, so only `AfterEveryDoublePush`
+        // accepts.
         let record = "rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq c6 0 2";
         assert!(parse(record).is_ok());
 
-        let strict = Options {
-            en_passant: EpConvention::Strict,
-            ..Options::default()
+        let only_when_capturable = ParseOptions {
+            en_passant_convention: EnPassantConvention::OnlyWhenCapturable,
+            ..ParseOptions::default()
         };
         assert_eq!(
-            parse_with(record, strict),
-            Err(FenError::Illegal {
-                rule: LegalityRule::EnPassant
+            parse_with(record, only_when_capturable),
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::EnPassantNotCapturable
             })
         );
 
         // With a White pawn on d5 the capture is available and both conventions accept.
         let available = "rnbqkbnr/pp1ppppp/8/2pP4/8/8/PPP1PPPP/RNBQKBNR w KQkq c6 0 2";
-        assert!(parse_with(available, strict).is_ok());
+        assert!(parse_with(available, only_when_capturable).is_ok());
     }
 
     #[test]
-    fn parse_unchecked_accepts_what_validate_rejects() {
+    fn parse_well_formed_accepts_what_check_legality_rejects() {
         // No white king, and three kings: well-formed FEN, and neither may become a `Position`.
         for record in [
             "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQ1BNR w KQkq - 0 1",
             "4k3/8/8/8/8/8/8/K3K3 w - - 0 1",
         ] {
             assert!(parse(record).is_err(), "{record}");
-            let unchecked = parse_unchecked(record, Options::default()).unwrap();
+            let well_formed = parse_well_formed(record, ParseOptions::default()).unwrap();
             assert_eq!(
-                unchecked.validate(),
-                Err(FenError::Illegal {
-                    rule: LegalityRule::KingCount
+                well_formed.check_legality(),
+                Err(FenError::IllegalPosition {
+                    rule: LegalityRule::WrongKingCount
                 }),
                 "{record}"
             );
         }
-        // A legal record validates to exactly what `parse` returns.
-        let unchecked = parse_unchecked(STARTING_POSITION, Options::default()).unwrap();
-        assert_eq!(unchecked.validate(), parse(STARTING_POSITION));
+        // A legal record passes `check_legality` as exactly what `parse` returns.
+        let well_formed = parse_well_formed(STARTING_POSITION, ParseOptions::default()).unwrap();
+        assert_eq!(well_formed.check_legality(), parse(STARTING_POSITION));
     }
 
     /// One case per syntax error the §11 table doesn't reach, each asserting the exact variant
@@ -462,7 +479,7 @@ mod tests {
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w KK - 0 1",
-                FenError::CastlingDuplicate { offset: 23 },
+                FenError::CastlingRepeated { offset: 23 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w  - - 0 1",
@@ -470,10 +487,7 @@ mod tests {
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - 0 65536",
-                FenError::ClockOverflow {
-                    field: Field::Fullmove,
-                    offset: 28,
-                },
+                FenError::FullmoveTooLarge { offset: 28 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - 151 1",
@@ -506,10 +520,7 @@ mod tests {
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - fmvn 65536;",
-                FenError::ClockOverflow {
-                    field: Field::Fullmove,
-                    offset: 31,
-                },
+                FenError::FullmoveTooLarge { offset: 31 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - id \"x\"; fmvn 0;",
@@ -518,19 +529,19 @@ mod tests {
             // A clock operand must be bare digits; a quoted one is malformed, not "too large".
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - hmvc \"3\";",
-                FenError::BadEpdOperation { offset: 26 },
+                FenError::MalformedEpdOperation { offset: 26 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - id \"open;",
-                FenError::BadEpdOperation { offset: 29 },
+                FenError::MalformedEpdOperation { offset: 29 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - ;",
-                FenError::BadEpdOperation { offset: 26 },
+                FenError::MalformedEpdOperation { offset: 26 },
             ),
             (
                 "4k3/8/8/8/8/8/8/4K3 w - - hmvc;",
-                FenError::BadEpdOperation { offset: 26 },
+                FenError::MalformedEpdOperation { offset: 26 },
             ),
         ];
         for (record, expected) in cases {
@@ -542,37 +553,38 @@ mod tests {
     fn parse_epd_with_honours_the_en_passant_convention() {
         let record = "rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq c6 hmvc 0;";
         assert!(parse_epd(record).is_ok());
-        let strict = Options {
-            en_passant: EpConvention::Strict,
-            ..Options::default()
+        let only_when_capturable = ParseOptions {
+            en_passant_convention: EnPassantConvention::OnlyWhenCapturable,
+            ..ParseOptions::default()
         };
         assert_eq!(
-            parse_epd_with(record, strict),
-            Err(FenError::Illegal {
-                rule: LegalityRule::EnPassant
+            parse_epd_with(record, only_when_capturable),
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::EnPassantNotCapturable
             })
         );
     }
 
-    /// docs/fen.md §12: the strict convention is part of S6, so it is reported before S7.
+    /// docs/fen.md §12: the capturable requirement is part of S6, so it is reported before S7.
     #[test]
-    fn strict_en_passant_is_reported_before_the_halfmove_clock_rule() {
-        // No white pawn beside c5 (strict S6 fails) *and* a non-zero clock (S7 fails).
+    fn the_capturable_requirement_is_reported_before_the_halfmove_clock_rule() {
+        // No white pawn beside c5 (S6 fails under `OnlyWhenCapturable`) *and* a non-zero
+        // halfmove clock (S7 fails).
         let record = "rnbqkbnr/pp1ppppp/8/2p5/8/8/PPPPPPPP/RNBQKBNR w KQkq c6 3 2";
         assert_eq!(
             parse(record),
-            Err(FenError::Illegal {
-                rule: LegalityRule::HalfmoveClock
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::EnPassantWithNonzeroHalfmove
             })
         );
-        let strict = Options {
-            en_passant: EpConvention::Strict,
-            ..Options::default()
+        let only_when_capturable = ParseOptions {
+            en_passant_convention: EnPassantConvention::OnlyWhenCapturable,
+            ..ParseOptions::default()
         };
         assert_eq!(
-            parse_with(record, strict),
-            Err(FenError::Illegal {
-                rule: LegalityRule::EnPassant
+            parse_with(record, only_when_capturable),
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::EnPassantNotCapturable
             })
         );
     }
@@ -583,7 +595,7 @@ mod tests {
         let error = parse("4k3/8/8/8/8/8/4R3/K7 w - - 0 1").unwrap_err();
         assert_eq!(
             error.to_string(),
-            "position is not legal: S4: the side not to move is in check"
+            "position is not legal: the side not to move is in check"
         );
     }
 
@@ -631,7 +643,7 @@ mod tests {
     /// which also exercises the parser's rejection paths for absence of panics.
     #[test]
     fn every_accepted_record_round_trips() {
-        let options = Options::default();
+        let options = ParseOptions::default();
         let mut accepted = 0usize;
         let mut rejected = 0usize;
 
@@ -670,9 +682,9 @@ mod tests {
 
     #[test]
     fn write_into_bounds_the_longest_record() {
-        // A board full of pieces with both clocks at their widest.
+        // A board full of pieces with both move counters at their widest.
         let record = "rnbqkbnr/pppppppp/pppppppp/pppppppp/PPPPPPPP/PPPPPPPP/PPPPPPPP/RNBQKBNR w KQkq - 150 65535";
-        let position = parse_unchecked(record, Options::default())
+        let position = parse_well_formed(record, ParseOptions::default())
             .unwrap()
             .assume_legal();
         assert_eq!(serialize(&position), record);
@@ -684,7 +696,7 @@ mod tests {
     /// `docs/fen.md` §11 has no S4 row, so these are hand-built and hand-verified. Every one
     /// places a lone black king on e8 with White to move, so White's previous move must have
     /// been the illegal one; the white king sits on a1, far from everything, so no other
-    /// Stage B rule fires and a failure here cannot be a mis-attributed S5 or S8.
+    /// legality rule fires and a failure here cannot be a mis-attributed S5 or S8.
     const SIDE_NOT_TO_MOVE_IN_CHECK: [(&str, &str); 4] = [
         ("4k3/8/8/8/8/8/4R3/K7 w - - 0 1", "rook down the e-file"),
         ("4k3/8/3N4/8/8/8/8/K7 w - - 0 1", "knight on d6"),
@@ -697,7 +709,7 @@ mod tests {
         for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
             assert_eq!(
                 parse(record),
-                Err(FenError::Illegal {
+                Err(FenError::IllegalPosition {
                     rule: LegalityRule::SideNotToMoveInCheck,
                 }),
                 "{why}: {record}"
@@ -736,12 +748,12 @@ mod tests {
     fn s4_is_reported_before_the_rules_that_follow_it() {
         // `docs/fen.md` §12: "validate in the order A1 → A8 → S1 → S8 and report the first
         // failing rule". This record violates S4 *and* S5 — castling rights with no king on
-        // e1 — and S4 comes first. This is the whole reason `Position`'s Stage B checks are
+        // e1 — and S4 comes first. This is the whole reason `Position`'s legality checks are
         // split into two groups with S4 sequenced between them.
         let both = "4k3/8/8/8/8/8/4R3/K7 w KQ - 0 1";
         assert_eq!(
             parse(both),
-            Err(FenError::Illegal {
+            Err(FenError::IllegalPosition {
                 rule: LegalityRule::SideNotToMoveInCheck,
             })
         );
@@ -751,23 +763,23 @@ mod tests {
         let no_black_king = "8/8/8/8/8/8/4R3/K7 w - - 0 1";
         assert_eq!(
             parse(no_black_king),
-            Err(FenError::Illegal {
-                rule: LegalityRule::KingCount,
+            Err(FenError::IllegalPosition {
+                rule: LegalityRule::WrongKingCount,
             })
         );
     }
 
     #[test]
-    fn s4_is_a_stage_b_rule_not_a_syntax_rule() {
+    fn s4_is_a_legality_rule_not_a_syntax_rule() {
         for (record, why) in SIDE_NOT_TO_MOVE_IN_CHECK {
-            let unchecked = parse_unchecked(record, Options::default());
+            let well_formed = parse_well_formed(record, ParseOptions::default());
             assert!(
-                unchecked.is_ok(),
+                well_formed.is_ok(),
                 "{why}: {record} is well-formed FEN whatever its legality"
             );
             assert_eq!(
-                unchecked.unwrap().validate(),
-                Err(FenError::Illegal {
+                well_formed.unwrap().check_legality(),
+                Err(FenError::IllegalPosition {
                     rule: LegalityRule::SideNotToMoveInCheck,
                 }),
                 "{why}: {record}"
@@ -777,11 +789,11 @@ mod tests {
 
     #[test]
     fn epd_applies_s4_too() {
-        // EPD routes through the same `check_stage_b`, so S4 must reach it without a second
-        // call site. The record is an EPD one: four fields plus operations, no clocks.
+        // EPD routes through the same `check_legality`, so S4 must reach it without a second
+        // call site. The record is an EPD one: four fields plus operations, no move counters.
         assert_eq!(
             parse_epd("4k3/8/8/8/8/8/4R3/K7 w - - id \"s4\";"),
-            Err(FenError::Illegal {
+            Err(FenError::IllegalPosition {
                 rule: LegalityRule::SideNotToMoveInCheck,
             })
         );

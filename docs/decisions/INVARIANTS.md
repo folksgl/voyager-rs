@@ -49,7 +49,7 @@ decision is). Changing a rule means amending its record, with a stated reason �
 8. Every incrementally maintained field carries a `debug_assert!` that recomputes it from scratch,
    enabled in perft and test builds. `Position`'s bitboards and mailbox stay private to
    `board::position`, and construction and mutation (`empty`, `put`, the setters,
-   `check_legality`) stay `pub(crate)` — the public surface is the read accessors, so nothing
+   the legality checks) stay `pub(crate)` — the public surface is the read accessors, so nothing
    outside the crate can desynchronize the redundant representation. (D-6, D-10, D-5)
 9. The en-passant file is hashed into the Zobrist key **only when a pseudo-legal en-passant capture
    actually exists**. Hashing it unconditionally silently loses every transposition between

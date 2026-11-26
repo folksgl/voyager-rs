@@ -9,7 +9,7 @@
 #![allow(missing_docs)]
 
 use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
-use voyager::notation::fen::{Options, parse_with, serialize};
+use voyager::notation::fen::{ParseOptions, parse_with, serialize};
 
 /// A spread of real positions: opening, middlegame, endgame, and both clock widths.
 const CORPUS: [&str; 8] = [
@@ -25,10 +25,10 @@ const CORPUS: [&str; 8] = [
 
 fn parsing(c: &mut Criterion) {
     let total: usize = CORPUS.iter().map(|record| record.len()).sum();
-    let options = Options::default();
+    let options = ParseOptions::default();
 
     // Every record must actually parse. Since S1.5 the default options apply FEN rule S4,
-    // which is an attack test — and a record that fails Stage B returns early, so a corpus
+    // which is an attack test — and a record that fails a legality rule returns early, so a corpus
     // that had gone stale would quietly turn this into a benchmark of rejection.
     assert!(
         CORPUS
@@ -52,7 +52,7 @@ fn parsing(c: &mut Criterion) {
 fn serializing(c: &mut Criterion) {
     let positions: Vec<_> = CORPUS
         .iter()
-        .filter_map(|record| parse_with(record, Options::default()).ok())
+        .filter_map(|record| parse_with(record, ParseOptions::default()).ok())
         .collect();
     let total: usize = CORPUS.iter().map(|record| record.len()).sum();
 

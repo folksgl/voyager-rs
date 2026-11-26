@@ -7,7 +7,7 @@ use crate::board::{CastlingRights, Position};
 use crate::board::{Color, Square};
 
 use super::MAX_FEN_LEN;
-use super::class::PIECE_BYTE;
+use super::byte_class::PIECE_LETTERS;
 
 /// Appends `byte` to `buf` at `len`, advancing it.
 fn push(buf: &mut [u8; MAX_FEN_LEN], len: &mut usize, byte: u8) {
@@ -41,25 +41,25 @@ pub(crate) fn write_record(position: &Position, buf: &mut [u8; MAX_FEN_LEN]) -> 
 
     // Field 1: ranks 8 down to 1, files a through h.
     for rank_index in (0..8usize).rev() {
-        let mut run = 0u8;
+        let mut empty_run = 0u8;
         for file_index in 0..8usize {
             let square = Square::ALL[rank_index * 8 + file_index];
             if let Some(piece) = position.piece_at(square) {
-                if run > 0 {
-                    push(buf, &mut len, b'0' + run);
-                    run = 0;
+                if empty_run > 0 {
+                    push(buf, &mut len, b'0' + empty_run);
+                    empty_run = 0;
                 }
                 push(
                     buf,
                     &mut len,
-                    PIECE_BYTE[piece.kind.index() * 2 + piece.color.index()],
+                    PIECE_LETTERS[piece.kind.index() * 2 + piece.color.index()],
                 );
             } else {
-                run += 1;
+                empty_run += 1;
             }
         }
-        if run > 0 {
-            push(buf, &mut len, b'0' + run);
+        if empty_run > 0 {
+            push(buf, &mut len, b'0' + empty_run);
         }
         if rank_index > 0 {
             push(buf, &mut len, b'/');
