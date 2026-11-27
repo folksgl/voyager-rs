@@ -102,6 +102,7 @@ recommendation it was made against; the record says what the departure costs.
 
 ---
 
-_Chess Programming Wiki references cited by these records live in
-`chessprogramming-org-reference-data/markdown/` under CC BY-SA 3.0; see
-[ATTRIBUTION.md](../../../chessprogramming-org-reference-data/ATTRIBUTION.md)._
+_A record's `refs:` name Chess Programming Wiki pages, CC BY-SA 3.0. A curated subset
+is in the workspace at `chess/reference/` (see
+[ATTRIBUTION.md](../../../reference/ATTRIBUTION.md)); `Page_Name.md` is otherwise
+`https://www.chessprogramming.org/Page_Name`._

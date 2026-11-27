@@ -27,6 +27,41 @@ argv before criterion's does, and swallowed `--save-baseline` until C0 turned it
 Baseline names are checkpoint IDs (`C0`, `S1.4`, `S1.6`, …), so `--baseline S1.4` reads as
 "against the ray-walk oracle" rather than against a date.
 
+## Criterion gotchas
+
+Verified against the criterion 0.8.2 source and cargo 1.100; the
+`CRITERION_HOME` lookup and the baseline flags are unchanged since 0.5.1.
+
+- **Compare two revisions with a worktree.** Never stash, and never check out over the working tree:
+  ```sh
+  git worktree add --detach .worktrees/bench-old <rev>    # copy the bench in if it differs at <rev>
+  (export CRITERION_HOME="$PWD/target/criterion"; cd .worktrees/bench-old &&
+     cargo bench -p voyager --bench <name> -- --save-baseline old)
+  git worktree remove --force .worktrees/bench-old
+  cargo bench -p voyager --bench <name> -- --baseline old
+  ```
+  `CRITERION_HOME` puts the old run's results where the comparing run looks: `target/criterion`,
+  or `$CARGO_TARGET_DIR/criterion` if that is set. The build dirs stay separate. **Never share
+  `CARGO_TARGET_DIR` between the two checkouts.** Cargo names artifacts relative to the
+  workspace root and checks freshness by mtime, so the main tree reuses the worktree's old
+  binary and the "after" run silently re-measures the old code. (Observed: a 56× regression
+  reported as no change.) `git stash` is no safer. If cargo regenerates an untracked file,
+  `stash pop` fails half-applied and leaves the stash entry behind.
+- **"Performance has improved/regressed" means the two samples differ, not that the change
+  caused it.** The verdict needs p < 0.05 and the whole change CI beyond the noise threshold.
+  That threshold defaults to ±1%, not the 2% the book claims. On this WSL machine, identical
+  code moves 5–35%, and 40–80% under load.
+- **Run an A/A comparison before believing a delta.** That is `--baseline old` against unchanged
+  code. Look for a pattern that matches the change, such as unrelated benchmarks staying put.
+  Criterion deltas are evidence, not speedup claims; those still go through `timing.rs`.
+- **`--quick` is for smoke checks only.** Its p-values are meaningless: a 5,600% change came
+  back p = 0.10. `--test` runs each benchmark once without measuring. Use full runs for anything
+  you report.
+- **Where the numbers come from.** Each benchmark's numbers are in
+  `target/criterion/<id>/{new,<baseline>,change}/estimates.json`, in nanoseconds. The printed
+  `time:` is `slope`, or `mean` when there is no slope; `change:` uses `mean`. `change/` holds
+  only the most recent comparison, and `cargo clean` deletes every baseline.
+
 ## Measurement setup
 
 Every number below was taken on this machine unless a row says otherwise. Changing any of

@@ -11,9 +11,9 @@ repository = "https://github.com/folksgl/voyager-rs"
 authors = ["Garrett Folks <gfolks14@gmail.com>"]
 
 [workspace.dependencies]
-# The engine. Tool packages (perft harness, tuner) depend on this; it depends on
-# no workspace package. See docs/decisions/D-05.
-voyager = { path = "crates/voyager", version = "0.1.0" }
+# The engine depends on no workspace package (D-5). D-29's tuner, the one package D-5
+# allows, adds `voyager = { path = "crates/voyager", version = "0.1.0" }` here when it lands;
+# until then nothing uses it, and cargo warns about an unused workspace dependency.
 
 # The net project's inference crate (D-25), pinned exactly: a new version is a functional
 # change (D-39, D-41). Path-only until it is published, which blocks publishing voyager.

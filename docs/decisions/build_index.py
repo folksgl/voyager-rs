@@ -12,13 +12,20 @@ edited by hand.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
 import yaml
 
 HERE = Path(__file__).resolve().parent
-WIKI = HERE.parents[2] / "chessprogramming-org-reference-data" / "markdown"
+# The workspace's curated Chess Programming Wiki subset, `chess/reference/`. It is a subset by
+# design, so most `refs:` aren't in it; those are pages on chessprogramming.org. It doesn't
+# exist in CI, which checks out only voyager-rs and nnue.
+WIKI = HERE.parents[2] / "reference"
+WIKI_SITE = "https://www.chessprogramming.org/"
+# A wiki page as a file name: the page title with `_` for spaces, plus `.md`. No directories.
+WIKI_PAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_\-().,'+%]*\.md")
 
 REQUIRED = ("id", "title", "group", "group_name", "hard_to_reverse", "status", "one_line")
 GROUPS = {
@@ -68,9 +75,11 @@ def check(records: dict[str, tuple[Path, dict]], fix: bool = False) -> list[str]
                     problems.append(f"{path.name}: {edge} names unknown {other}")
                 if other == rid:
                     problems.append(f"{path.name}: {edge} points at itself")
+        # A ref missing from the local subset is normal, so only the name's form is checked:
+        # it must be a wiki page's file name, which the INDEX footer can turn into a URL.
         for ref in front.get("refs") or []:
-            if WIKI.is_dir() and not (WIKI / ref).exists():
-                problems.append(f"{path.name}: ref {ref} not found under {WIKI}")
+            if not isinstance(ref, str) or not WIKI_PAGE.fullmatch(ref):
+                problems.append(f"{path.name}: ref {ref!r} is not a wiki page name (Title_Words.md)")
 
     # Every `constrains` edge must be mirrored by a `depends_on` on the other side.
     for rid, (_, front) in records.items():
@@ -138,9 +147,10 @@ def index(records: dict[str, tuple[Path, dict]]) -> str:
     lines += [
         "---",
         "",
-        "_Chess Programming Wiki references cited by these records live in",
-        "`chessprogramming-org-reference-data/markdown/` under CC BY-SA 3.0; see",
-        "[ATTRIBUTION.md](../../../chessprogramming-org-reference-data/ATTRIBUTION.md)._",
+        "_A record's `refs:` name Chess Programming Wiki pages, CC BY-SA 3.0. A curated subset",
+        "is in the workspace at `chess/reference/` (see",
+        "[ATTRIBUTION.md](../../../reference/ATTRIBUTION.md)); `Page_Name.md` is otherwise",
+        f"`{WIKI_SITE}Page_Name`._",
         "",
     ]
     return "\n".join(lines)
@@ -157,6 +167,10 @@ def main() -> int:
         print(problem, file=sys.stderr)
     if "--check" in args:
         print(f"{len(records)} records checked, {len(problems)} problem(s)")
+        refs = {ref for _, front in records.values() for ref in front.get("refs") or []}
+        if WIKI.is_dir():
+            local = sum((WIKI / ref).exists() for ref in refs if isinstance(ref, str))
+            print(f"{len(refs)} distinct wiki refs, {local} of them in {WIKI}")
         return 1 if problems else 0
     (HERE / "INDEX.md").write_text(index(records), encoding="utf-8")
     print(f"INDEX.md regenerated from {len(records)} records")
