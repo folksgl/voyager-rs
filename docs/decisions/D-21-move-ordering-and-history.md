@@ -42,6 +42,33 @@ the previous move's `[piece][to]`; a single shared gravity-bounded `history_bonu
 every update; ordering reads the moving piece from D-6's mailbox, because D-13's `Move(u16)` does not
 carry it.
 
+## Amendment
+
+**Amended 2026-11-27: the implementation (S4.7) fixes what the record left open.** The decision
+itself is unchanged; the numbers are in CONSTANTS.
+- **SEE partitions every tactical move**, a capture or a queen promotion: SEE ≥ 0 is "winning"
+  and ranks right after the table move, SEE < 0 ranks after every quiet. Both parts are ordered by
+  `movegen::tactical_key`, quiescence's key (MVV-LVA plus a queen's victim weight for a queen
+  promotion), so a quiet queen promotion onto a safe square ranks with the winning captures.
+- **Under-promotions, capturing or not, rank last**, after the losing captures. They are still
+  searched.
+- **The update rewards and penalizes.** A quiet that causes a beta cutoff gains
+  `history_bonus(depth)` = min(16·depth², 1536). Each quiet searched before it at the same node
+  loses the same amount. Both go through one gravity update,
+  `entry += bonus − entry·|bonus| / 16384`, which keeps every entry within ±16384. A tactical
+  move that cuts trains nothing. "Quiet" means neither a capture nor a promotion: castling is
+  quiet, en passant is not.
+- **Killers are two per ply, newest first**, and a quiet already in the first slot isn't
+  inserted twice. They are cleared at every new search, because a killer from the last search
+  sits two plies off. History carries over from one search to the next until `ucinewgame`
+  (INVARIANT 30).
+- **The table move is scored inside the generated list**, not played ahead of it. This is
+  equivalent: a legal table move is always generated, evasions included (INVARIANT 12).
+- **Ties go to generation order** through the stable selection pick, so the order is total
+  (INVARIANT 11).
+- **The root keeps its own list** and promotes the last iteration's best move (D-18). Quiescence
+  keeps `tactical_key` alone (D-20). Neither reads history.
+
 ## Why
 
 - The v1 set is the smallest ordering that makes PVS worth having; without a TT move and MVV-LVA

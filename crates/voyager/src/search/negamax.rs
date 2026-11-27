@@ -9,13 +9,29 @@
 //! promotions in MVV-LVA order, filtered by SEE ≥ 0 and delta pruning, with every evasion
 //! searched when the side to move is in check. It probes and stores the table at depth 0.
 //!
-//! Not here yet, each with its own item: ordering beyond the table move (S4.7), repetition
-//! (S4.8) and every kind of pruning in the main search (stage 6).
+//! Interior nodes order their moves by D-21's scheme ([`super::ordering`]), and a quiet move
+//! that cuts off trains the killers and butterfly history.
+//!
+//! Every node below the root, quiescence included, first asks whether it is already drawn: by
+//! the fifty-move rule, by repetition (D-23, [`super::repetition`]) or by insufficient material.
+//! Every one of them returns [`draw_score`].
+//!
+//! Graph-history interaction (D-23) is accepted, not solved. A repetition depends on the path
+//! to a node, and the table only knows the position. Two things keep the damage small. The draw
+//! checks come before the table probe, so a repeated position never takes a table cutoff. And
+//! a draw returns before the store, so a path-dependent draw is never stored as the position's
+//! value. PV nodes never cut on the table at all. A stored score whose subtree held a
+//! repetition can still be wrong on another path, which D-23 accepts along with nearly every
+//! engine.
+//!
+//! Not here yet: every kind of pruning in the main search (stage 6).
 
 use std::time::Instant;
 
+use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
+use super::ordering::{self, pick};
 use super::{Limits, MAX_PLY, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
-use crate::board::{PieceKind, Position};
+use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
     self,
     score::{INFINITE, MATE, MATE_IN_MAX_PLY},
@@ -26,9 +42,6 @@ use crate::search::tt::{Bound, TtHit};
 /// The initial aspiration half-width at the root, in centipawns (CONSTANTS, D-17). It doubles
 /// on each failure.
 const ASPIRATION_WINDOW: i32 = 25;
-
-/// The halfmove clock at which the fifty-move rule draws (D-3).
-const FIFTY_MOVE_PLIES: u16 = 100;
 
 /// Quiescence's per-move delta-pruning margin, in centipawns (CONSTANTS, D-20). A capture is
 /// skipped when the stand-pat plus the victim's [`SEE_VALUES`] value plus this margin still
@@ -70,9 +83,12 @@ pub(super) struct Searcher<'a> {
 }
 
 impl<'a> Searcher<'a> {
-    /// A searcher over `root`, with its clock starting now. Refreshes the root's accumulators.
+    /// A searcher over `root`, reached after the positions keyed by `history` (oldest first),
+    /// with its clock starting now. Refreshes the root's accumulators and resets the repetition
+    /// key stack.
     pub(super) fn new(
         root: &Position,
+        history: &[Key],
         limits: &'a Limits,
         shared: Shared<'a>,
         td: &'a mut ThreadData,
@@ -82,6 +98,7 @@ impl<'a> Searcher<'a> {
         let pondering = shared.signals.is_pondering();
         let clock = TimeManager::new(limits, Instant::now());
         td.accumulators[0].refresh(shared.net, root);
+        td.keys.reset(history, root);
         Self {
             pos: root.clone(),
             shared,
@@ -142,6 +159,7 @@ impl<'a> Searcher<'a> {
         };
         loop {
             let score = self.root(depth, root_moves, alpha, beta);
+            debug_assert_eq!(self.td.keys.depth(), 0, "the key stack is back at the root");
             if self.aborted {
                 return Iteration::Aborted;
             }
@@ -214,11 +232,12 @@ impl<'a> Searcher<'a> {
         score
     }
 
-    /// Plays the legal move `m` from `ply`, fills the child's accumulators from the parent's
-    /// and counts the node.
+    /// Plays the legal move `m` from `ply`, records the new position's key, fills the child's
+    /// accumulators from the parent's and counts the node.
     fn play(&mut self, m: Move, ply: usize) -> Undo {
         let delta = eval::delta(&self.pos, m);
         let undo = movegen::make_move(&mut self.pos, m);
+        self.td.keys.push(self.pos.key());
         let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
         child[0].update_from(&parent[ply], self.shared.net, &self.pos, &delta);
         // INVARIANT 10: only moves that passed `is_legal` are counted.
@@ -226,9 +245,10 @@ impl<'a> Searcher<'a> {
         undo
     }
 
-    /// Takes back `m`, played by [`Self::play`]. The child's accumulators need no undoing:
-    /// the next move played from this ply overwrites them.
+    /// Takes back `m`, played by [`Self::play`], and forgets its key. The child's accumulators
+    /// need no undoing: the next move played from this ply overwrites them.
     fn unplay(&mut self, m: Move, undo: Undo) {
+        self.td.keys.pop();
         movegen::unmake_move(&mut self.pos, m, undo);
     }
 
@@ -246,6 +266,10 @@ impl<'a> Searcher<'a> {
         if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
             return fifty_move_score(&self.pos, ply);
         }
+        // Before the probe: a repeated position never takes a table cutoff (D-23).
+        if self.is_drawn() {
+            return draw_score(ply);
+        }
 
         let pv_node = beta - alpha > 1;
         let key = self.pos.key();
@@ -258,26 +282,36 @@ impl<'a> Searcher<'a> {
         }
 
         let check_info = CheckInfo::new(&self.pos);
-        let mut moves = MoveList::new();
+        let mut generated = MoveList::new();
         if check_info.in_check() {
-            movegen::evasions(&self.pos, &check_info, &mut moves);
+            movegen::evasions(&self.pos, &check_info, &mut generated);
         } else {
-            movegen::generate(&self.pos, &mut moves);
+            movegen::generate(&self.pos, &mut generated);
         }
+        // D-21's order. The table move, already shown pseudo-legal (INVARIANT 15), is scored
+        // inside the generated list: a legal table move is always in it, evasions included
+        // (INVARIANT 12), so one that isn't would have failed `is_legal` anyway.
+        let mut moves = [Move::NONE; MoveList::CAPACITY];
+        let mut keys = [0_i32; MoveList::CAPACITY];
+        let count = ordering::score_moves(
+            &self.pos,
+            &generated,
+            tt_move,
+            self.td.killers.get(ply),
+            &self.td.history,
+            &mut moves,
+            &mut keys,
+        );
 
         let alpha_orig = alpha;
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
         let mut legal = 0;
-        // The table move first, already shown pseudo-legal (INVARIANT 15), then generation
-        // order. Ordering proper is S4.7's.
-        let rest = moves
-            .as_slice()
-            .iter()
-            .copied()
-            .filter(|&m| Some(m) != tt_move);
-        for m in tt_move.into_iter().chain(rest) {
+        for i in 0..count {
+            // `moves[..i]` is the order searched so far, with illegal moves blanked out.
+            let m = pick(&mut moves[..count], &mut keys[..count], i);
             if !movegen::is_legal(&self.pos, &check_info, m) {
+                moves[i] = Move::NONE;
                 continue;
             }
             let score = self.search_move(m, ply, depth, alpha, beta, legal == 0);
@@ -291,6 +325,12 @@ impl<'a> Searcher<'a> {
                     best_move = m;
                     self.td.pv.update(ply, m);
                     if score >= beta {
+                        if ordering::is_quiet(m) {
+                            // The quiets searched before it failed to cut: they pay for it.
+                            self.td.killers.insert(ply, m);
+                            let side = self.pos.side_to_move();
+                            self.td.history.update(side, m, &moves[..i], depth);
+                        }
                         break;
                     }
                     alpha = score;
@@ -338,6 +378,10 @@ impl<'a> Searcher<'a> {
         }
         if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
             return fifty_move_score(&self.pos, ply);
+        }
+        // Before the probe, as in `negamax`. Quiescence repeats only through quiet evasions.
+        if self.is_drawn() {
+            return draw_score(ply);
         }
         if ply >= MAX_PLY - 1 {
             return eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
@@ -436,6 +480,13 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
+    /// Whether the position below the root is drawn by repetition or insufficient material.
+    /// Asked after the fifty-move check, which the key stack's history cap relies on: a node
+    /// whose clock has reached a hundred never gets here.
+    fn is_drawn(&self) -> bool {
+        self.td.keys.is_repetition(self.pos.halfmove_clock()) || insufficient_material(&self.pos)
+    }
+
     /// Whether the current iteration must be abandoned. Called at every node, after the node
     /// count went up. The node limit is checked every node; the stop flag and the hard time
     /// limit every [`super::POLL_INTERVAL`] nodes (D-37). None of it changes what a
@@ -513,22 +564,6 @@ fn delta_pruned(position: &Position, m: Move, stand_pat: i32, alpha: i32) -> Opt
     (futility <= alpha).then_some(futility)
 }
 
-/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. Of
-/// equal keys the earliest wins, and the moves it passes over shift up one place rather than
-/// being swapped, so they keep their relative order. The sequence is that of a stable sort by
-/// key: a total order (INVARIANT 11's rule).
-fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
-    let mut best = i;
-    for j in i + 1..moves.len() {
-        if keys[j] > keys[best] {
-            best = j;
-        }
-    }
-    moves[i..=best].rotate_right(1);
-    keys[i..=best].rotate_right(1);
-    moves[i]
-}
-
 /// The score of being checkmated `ply` plies from the root.
 fn mated(ply: usize) -> i32 {
     -MATE + i32::try_from(ply).unwrap_or(eval::score::MAX_PLY)
@@ -579,7 +614,7 @@ mod tests {
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
-        let mut searcher = Searcher::new(&position, &limits, shared, &mut td);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
         searcher.negamax(1, depth, -INFINITE, INFINITE)
     }
 
@@ -602,7 +637,7 @@ mod tests {
         td.accumulators[1].refresh(&NET, &position);
         let static_eval = eval::evaluate(&NET, &position, &td.accumulators[1]);
         let (alpha, beta) = window.map_or((-INFINITE, INFINITE), |w| w(static_eval));
-        let mut searcher = Searcher::new(&position, &limits, shared, &mut td);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
         let score = searcher.qsearch(1, alpha, beta);
         (score, static_eval, searcher.td().nodes)
     }
@@ -677,19 +712,7 @@ mod tests {
     }
 
     #[test]
-    fn pick_is_a_stable_sort_by_key() {
-        let mut list = MoveList::new();
-        movegen::generate(&Position::startpos(), &mut list);
-        let generated = &list.as_slice()[..5];
-        let mut moves = generated.to_vec();
-        let mut keys = vec![0, 2, 1, 2, 0];
-        let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
-        let expected: Vec<Move> = [1, 3, 2, 0, 4].iter().map(|&i| generated[i]).collect();
-        assert_eq!(order, expected);
-    }
-
-    #[test]
-    fn terminal_nodes_score_mate_and_stalemate() {
+    fn terminal_nodes_score_mate_stalemate_and_dead_positions() {
         let cases = [
             // Checkmated at ply 1: mated one ply from the root.
             ("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1", -(MATE - 1)),
@@ -701,6 +724,9 @@ mod tests {
             ("R5k1/5ppp/8/8/8/8/8/6K1 b - - 100 80", -(MATE - 1)),
             // In check on the hundredth halfmove, with an escape: a draw.
             ("R6k/5pp1/8/8/8/8/8/6K1 b - - 100 80", draw_score(1)),
+            // Dead positions: a lone knight, bishops on one colour.
+            ("4k3/8/8/8/8/8/3n4/4K3 w - - 0 1", draw_score(1)),
+            ("4kb2/8/8/8/8/8/8/2B1K3 w - - 0 1", draw_score(1)),
         ];
         for (fen, expected) in cases {
             assert_eq!(value(fen, 2), expected, "{fen}");

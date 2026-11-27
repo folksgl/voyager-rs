@@ -62,6 +62,9 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol check
 ```
 
+- To check a `go` by hand, build first and pipe into `target/release/voyager`, with a `sleep` before `quit`. Through `cargo run`, the build uses up the sleep, and the buffered `quit` stops the search after depth 1.
+- A fresh build floods test output with `magic.rs` "constant evaluation is taking a long time" warnings. Read the results with `| grep -E "^test |panicked|test result"`.
+
 Hooks in `.claude/settings.json` run most of this automatically: `cargo fmt --all` then
 `cargo clippy -p voyager --all-targets -- -D warnings` (filtered to one line per diagnostic)
 after each batch of edits that touches a `.rs` file under

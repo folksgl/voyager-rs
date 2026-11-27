@@ -79,8 +79,8 @@ rather than argued.
 | S4.4  | done   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
 | S4.5  | done   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows; mate, stalemate and the fifty-move draw | D-16, D-17, D-18 | S4.3, S4.4       | L      |
 | S4.6  | done   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
-| S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
-| S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
+| S4.7  | done   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
+| S4.8  | done   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
 | S4.9  | todo   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
 | S4.10 | done   | `bench` command - committed FENs, fixed depth, single-threaded, cleared TT                                         | D-39             | S3.1, S4.5       | S      |
 
@@ -138,8 +138,12 @@ S4.5. `grep -rn 'STUB(S' crates/voyager/src` comes back empty. Should a new seam
 its item, it takes the same mark and gets a row here.
 
 `go` now searches: iterative deepening over fail-soft PVS with quiescence at the horizon (S4.6),
-the table move first and generation order after it until S4.7, and no repetition detection until
-S4.8.
+D-21's move ordering with killers and butterfly history (S4.7), and every draw D-3 adjudicates
+in-engine (S4.8): the fifty-move rule, repetition (twofold inside the search, threefold with the
+game, from D-23's one key stack), stalemate and insufficient material, each through
+`draw_score(ply)`. Insufficient material had no item of its own; it landed with S4.8 to complete
+INVARIANT 18's list. Graph-history interaction is handled as D-23 accepts it: draws are detected
+before the table probe and never stored.
 
 ## The position corpus
 

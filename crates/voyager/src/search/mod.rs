@@ -11,15 +11,19 @@
 //! - the search core in `negamax`: fail-soft PVS under an aspiration window at the root,
 //!   quiescence at the horizon (D-20), with the hard time limit, the node limit and the stop
 //!   flag polled inside it
-//! - [`TimeManager`], [`Signals`], [`ThreadData`] (the PV table and the NNUE accumulator
-//!   stack) and [`draw_score`]
+//! - move ordering in `ordering` (D-21): the table move, winning captures, killers, quiets by
+//!   butterfly history, losing captures, then under-promotions
+//! - [`TimeManager`], [`Signals`], [`ThreadData`] (the PV table, the NNUE accumulator
+//!   stack, history and killers) and [`draw_score`]
 //! - the [`TranspositionTable`] (D-19)
-//!
-//! Still to come, each with its own item: move ordering (S4.7) and repetition (S4.8).
+//! - repetition detection in `repetition` (D-23): one key stack over the game's history and the
+//!   search path, twofold inside the search and threefold with the game
 
 mod draw;
 mod limits;
 mod negamax;
+mod ordering;
+mod repetition;
 mod signals;
 mod thread_data;
 mod time;
@@ -93,7 +97,9 @@ pub struct SearchResult {
 /// least once), and returns the best move.
 ///
 /// `history` is the game's position keys before `root`, oldest first, for repetition
-/// detection (S4.8).
+/// detection (D-23). Below the root, a position seen once before inside the search is a draw,
+/// and so is one seen twice at or before the root. Only the keys the root's halfmove clock can
+/// reach are read, so a FEN root's clock may exceed `history.len()`.
 ///
 /// Under `infinite`, and while pondering, this doesn't return before
 /// [`Signals::stop`] even if the search finishes early. UCI forbids a `bestmove` before `stop`
@@ -106,8 +112,6 @@ pub fn search(
     td: &mut ThreadData,
     mut report: impl FnMut(&Report<'_>),
 ) -> SearchResult {
-    // Repetition detection reads the game's keys once S4.8 lands.
-    let _ = history;
     td.new_search();
     shared.tt.new_search();
 
@@ -117,7 +121,7 @@ pub fn search(
         ponder: None,
     };
 
-    let mut searcher = Searcher::new(root, limits, shared, td);
+    let mut searcher = Searcher::new(root, history, limits, shared, td);
     let max_depth = limits.depth.map_or(MAX_DEPTH, |d| d.clamp(1, MAX_DEPTH));
     let mut previous = None;
     let mut reported = false;
@@ -172,7 +176,7 @@ pub fn search(
         report(&Report {
             depth: 0,
             seldepth: 0,
-            score: static_eval(root, shared.net),
+            score: unsearched_score(root, shared.net),
             nodes: searcher.td().nodes,
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
@@ -219,6 +223,19 @@ fn root_moves(root: &Position, searchmoves: &[Move]) -> MoveList {
     legal
 }
 
+/// The score reported when no root move was searched. With no legal move at all, the root is
+/// checkmated or stalemated, and a stalemate goes through [`draw_score`] like every other draw
+/// (INVARIANT 18). When `searchmoves` excluded every legal move, it is the static evaluation.
+fn unsearched_score(root: &Position, net: &Network) -> i32 {
+    if !root_moves(root, &[]).is_empty() {
+        static_eval(root, net)
+    } else if movegen::CheckInfo::new(root).in_check() {
+        -score::MATE
+    } else {
+        draw_score(0)
+    }
+}
+
 /// The root's static evaluation, from a fresh accumulator refresh.
 fn static_eval(root: &Position, net: &Network) -> i32 {
     let mut accumulators = Accumulators::default();
@@ -250,8 +267,14 @@ mod tests {
     }
 
     /// [`run_from`] over the given thread state.
-    fn run_with(
+    fn run_with(root: &Position, limits: &Limits, signals: &Signals, td: Box<ThreadData>) -> Run {
+        run_after(root, &[], limits, signals, td)
+    }
+
+    /// [`run_with`] after the game whose keys are `history`.
+    fn run_after(
         root: &Position,
+        history: &[Key],
         limits: &Limits,
         signals: &Signals,
         mut td: Box<ThreadData>,
@@ -263,7 +286,7 @@ mod tests {
             net: &NET,
         };
         let (mut depths, mut scores, mut pvs) = (Vec::new(), Vec::new(), Vec::new());
-        let result = search(root, &[], limits, shared, &mut td, |r| {
+        let result = search(root, history, limits, shared, &mut td, |r| {
             depths.push(r.depth);
             scores.push(r.score);
             pvs.push(r.pv.to_vec());
@@ -300,25 +323,31 @@ mod tests {
             .collect()
     }
 
-    /// Below the root, the fifty-move draw unless the side to move is checkmated.
-    fn fifty_move_rule(
-        position: &Position,
-        ply: usize,
-        legal: &[Move],
-        in_check: bool,
-    ) -> Option<i32> {
-        (ply > 0 && position.halfmove_clock() >= 100).then(|| {
-            if in_check && legal.is_empty() {
+    /// The draws a node below the root is scored by before it searches: the fifty-move draw
+    /// unless the side to move is checkmated, then insufficient material.
+    ///
+    /// Repetition is left out. The reference memoizes quiescence by position, which a
+    /// path-dependent draw would break, and at the depth it runs a repetition can't arise. A
+    /// twofold strictly after the root needs four reversible plies from ply 2 on, which out of
+    /// check quiescence never plays (it plays only captures and promotions), so only a chain
+    /// of four quiet evasions, each giving check, could produce one.
+    fn draw_rules(position: &Position, ply: usize, legal: &[Move], in_check: bool) -> Option<i32> {
+        if ply == 0 {
+            return None;
+        }
+        if position.halfmove_clock() >= 100 {
+            return Some(if in_check && legal.is_empty() {
                 -MATE + i32::try_from(ply).unwrap()
             } else {
                 draw_score(ply)
-            }
-        })
+            });
+        }
+        draw::insufficient_material(position).then(|| draw_score(ply))
     }
 
     /// Plain full-width negamax: no window, no table, a fresh refresh at every leaf, and the
     /// full generator everywhere. It follows the engine's node semantics exactly: below the
-    /// root, the fifty-move draw unless the side to move is checkmated; [`reference_qsearch`]
+    /// root, [`draw_rules`]; [`reference_qsearch`]
     /// at depth 0; mate and stalemate at interior nodes.
     fn minimax(position: &mut Position, depth: i32, ply: usize, memo: &mut QsearchMemo) -> i32 {
         if depth == 0 {
@@ -327,7 +356,7 @@ mod tests {
         let check_info = movegen::CheckInfo::new(position);
         let legal = legal_moves(position, &check_info);
         let mated = -MATE + i32::try_from(ply).unwrap();
-        if let Some(score) = fifty_move_rule(position, ply, &legal, check_info.in_check()) {
+        if let Some(score) = draw_rules(position, ply, &legal, check_info.in_check()) {
             return score;
         }
         let mut best = None;
@@ -372,7 +401,7 @@ mod tests {
     ) -> i32 {
         let check_info = movegen::CheckInfo::new(position);
         let legal = legal_moves(position, &check_info);
-        if let Some(score) = fifty_move_rule(position, ply, &legal, check_info.in_check()) {
+        if let Some(score) = draw_rules(position, ply, &legal, check_info.in_check()) {
             return score;
         }
         if ply >= MAX_PLY - 1 {
@@ -467,6 +496,83 @@ mod tests {
         }
     }
 
+    /// The position after playing `tokens` from `fen`, and the keys of every position before
+    /// it: what `control::Game` hands the search.
+    fn played(fen: &str, tokens: &[&str]) -> (Position, Vec<Key>) {
+        let mut position = fen::parse(fen).unwrap();
+        let mut keys = Vec::new();
+        for token in tokens {
+            let m = crate::uci::resolve(&position, token.parse().unwrap()).unwrap();
+            keys.push(position.key());
+            let _undo = movegen::make_move(&mut position, m);
+        }
+        (position, keys)
+    }
+
+    #[test]
+    fn a_move_that_completes_a_threefold_with_the_game_is_a_draw() {
+        // White, a queen down, shuffles a knight while Black shuffles the king.
+        const FEN: &str = "3qk3/8/8/8/8/8/8/1N4K1 w - - 0 1";
+        let shuffle = ["b1c3", "e8e7", "c3b1", "e7e8"];
+        let tokens = |plies| {
+            shuffle
+                .iter()
+                .copied()
+                .cycle()
+                .take(plies)
+                .collect::<Vec<_>>()
+        };
+        let draw = draw_score(0);
+
+        // After ten plies, Nb1 reaches a position the game has seen twice: threefold.
+        let (root, history) = played(FEN, &tokens(10));
+        let run = run_after(
+            &root,
+            &history,
+            &to_depth(4),
+            &Signals::new(),
+            ThreadData::new(),
+        );
+        assert_eq!(run.scores.last(), Some(&draw));
+        assert_eq!(run.result.best, "c3b1".parse().unwrap());
+
+        // After six it has been seen once: not yet a draw, and Black won't repeat either.
+        let (root, history) = played(FEN, &tokens(6));
+        let run = run_after(
+            &root,
+            &history,
+            &to_depth(4),
+            &Signals::new(),
+            ThreadData::new(),
+        );
+        assert!(
+            run.scores.last().unwrap() < &(draw - 300),
+            "{:?}",
+            run.scores
+        );
+
+        // Without the game, the same root is just lost.
+        let run = run_from(&root, &to_depth(4), &Signals::new());
+        assert!(
+            run.scores.last().unwrap() < &(draw - 300),
+            "{:?}",
+            run.scores
+        );
+    }
+
+    #[test]
+    fn a_perpetual_check_inside_the_search_is_a_draw() {
+        // A queen and a rook down, White checks forever: Qe8+ Kh7 Qh5+ Kg8 Qe8+. The second
+        // Qe8+ is a twofold strictly after the root. With the halfmove clock at 90 and no
+        // history behind it, the scan clamps to the keys on the stack and still finds it.
+        for clock in [0, 90] {
+            let fen = format!("6k1/6p1/8/8/8/5K2/r7/q3Q3 w - - {clock} 60");
+            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(6), &Signals::new());
+            assert_eq!(run.scores.last(), Some(&draw_score(0)), "{fen}");
+            assert_eq!(run.result.best, "e1e8".parse().unwrap(), "{fen}");
+        }
+    }
+
     #[test]
     fn a_fixed_depth_search_reports_every_iteration_and_a_legal_principal_variation() {
         let run = run(&to_depth(4), &Signals::new());
@@ -511,11 +617,28 @@ mod tests {
     }
 
     #[test]
-    fn a_root_without_moves_answers_none_and_reports_the_static_eval() {
-        let stalemate = fen::parse("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
-        let run = run_from(&stalemate, &to_depth(3), &Signals::new());
+    fn a_root_without_moves_answers_none_and_reports_mate_or_a_draw() {
+        let cases = [
+            ("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1", draw_score(0)),
+            ("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1", -MATE),
+        ];
+        for (fen, score) in cases {
+            let run = run_from(&fen::parse(fen).unwrap(), &to_depth(3), &Signals::new());
+            assert_eq!(run.result.best, Move::NONE, "{fen}");
+            assert_eq!((run.depths, run.scores), (vec![0], vec![score]), "{fen}");
+        }
+    }
+
+    #[test]
+    fn searchmoves_that_exclude_every_move_report_the_static_eval() {
+        let start = Position::startpos();
+        let limits = Limits {
+            searchmoves: vec!["a1a2".parse().unwrap()],
+            ..to_depth(3)
+        };
+        let run = run_from(&start, &limits, &Signals::new());
         assert_eq!(run.result.best, Move::NONE);
-        assert_eq!(run.depths, vec![0]);
+        assert_eq!(run.scores, vec![static_eval(&start, &NET)]);
     }
 
     #[test]

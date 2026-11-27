@@ -4,11 +4,13 @@
 //! accumulator stack never sit on a search stack that D-15's per-ply move lists have already
 //! filled (INVARIANT 14, INVARIANT 25).
 //!
-//! Each of these lands here with its own item:
-//! - butterfly history (S4.7)
-//! - the repetition key stack (S4.8)
+//! It also holds D-21's ordering state: butterfly history, which carries over from one search
+//! to the next, and the killers, which don't. And D-23's repetition key stack, rebuilt from the
+//! game's history at the start of every search.
 
 use super::MAX_PLY;
+use super::ordering::{ButterflyHistory, Killers};
+use super::repetition::KeyStack;
 use crate::eval::Accumulators;
 use crate::movegen::Move;
 
@@ -79,6 +81,13 @@ pub struct ThreadData {
     /// longer depends on its window, which is what lets a test compare the search against a
     /// full-width reference. S6.9's `tune` registry takes over the margin itself.
     pub(crate) delta_pruning: bool,
+    /// Butterfly history (D-21), learned across searches until `ucinewgame`.
+    pub(crate) history: ButterflyHistory,
+    /// Two killer moves per ply (D-21), forgotten at every new search.
+    pub(crate) killers: Killers,
+    /// The game's keys before the root and the search path's below it (D-23). Each search
+    /// resets it from the game, so neither a new search nor `ucinewgame` needs to clear it.
+    pub(crate) keys: KeyStack,
 }
 
 impl ThreadData {
@@ -91,13 +100,18 @@ impl ThreadData {
             nodes: 0,
             seldepth: 0,
             delta_pruning: true,
+            history: ButterflyHistory::new(),
+            killers: Killers::new(),
+            keys: KeyStack::new(),
         })
     }
 
-    /// Resets the per-search counters and the PV. Learned state, such as history tables,
-    /// carries over from one search to the next.
+    /// Resets the per-search counters, the PV and the killers: a killer from the last search
+    /// would sit at the wrong ply. Butterfly history is learned state and carries over from
+    /// one search to the next.
     pub(crate) fn new_search(&mut self) {
         self.pv.clear();
+        self.killers.clear();
         self.nodes = 0;
         self.seldepth = 0;
     }
@@ -105,7 +119,7 @@ impl ThreadData {
     /// Forgets everything, including learned state. `ucinewgame` does this (INVARIANT 30).
     pub fn clear(&mut self) {
         self.new_search();
-        // History tables are cleared here when they land (S4.7).
+        self.history.clear();
     }
 
     /// Nodes searched in the current search.
@@ -124,6 +138,7 @@ impl ThreadData {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::board::Color;
 
     fn mv(token: &str) -> Move {
         token.parse().unwrap()
@@ -155,13 +170,28 @@ mod tests {
     }
 
     #[test]
-    fn clearing_resets_counters_and_pv() {
+    fn clearing_resets_counters_pv_and_ordering_state() {
         let mut td = ThreadData::new();
+        let quiet = mv("g1f3");
         td.nodes = 7;
         td.seldepth = 3;
         td.pv.update(0, mv("e2e4"));
-        td.clear();
+        td.killers.insert(4, quiet);
+        td.history.update(Color::White, quiet, &[], 5);
+        let learned = td.history.get(Color::White, quiet);
+        assert!(learned > 0);
+
+        // A new search forgets the killers but keeps the history.
+        td.new_search();
         assert_eq!((td.nodes(), td.seldepth()), (0, 0));
         assert_eq!(td.pv.line(0), &[] as &[Move]);
+        assert_eq!(td.killers.get(4), [Move::NONE; 2]);
+        assert_eq!(td.history.get(Color::White, quiet), learned);
+
+        // `ucinewgame` forgets both (INVARIANT 30).
+        td.killers.insert(4, quiet);
+        td.clear();
+        assert_eq!(td.killers.get(4), [Move::NONE; 2]);
+        assert_eq!(td.history.get(Color::White, quiet), 0);
     }
 }

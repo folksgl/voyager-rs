@@ -1,8 +1,8 @@
 //! The game as the GUI described it: a root position, the moves played from it, and the
 //! position keys along the way.
 //!
-//! The keys are what repetition detection needs (D-23). The search gets them as its history
-//! (S4.8). Moves arrive as pure-spelling tokens and are resolved by generation (D-38). A token
+//! The keys are what repetition detection needs (D-23). The search gets them as its history.
+//! Moves arrive as pure-spelling tokens and are resolved by generation (D-38). A token
 //! that doesn't resolve is reported and never played.
 
 use thiserror::Error;
@@ -92,8 +92,8 @@ impl Game {
     /// The key of every position before the current one, oldest first.
     ///
     /// It starts at the root, but a root parsed from FEN can carry a halfmove clock of up to
-    /// 150 with no keys behind it. A repetition scan must look back
-    /// `min(halfmove_clock, history.len())` plies, never `halfmove_clock` alone (S4.8).
+    /// 150 with no keys behind it. The search's repetition scan looks back
+    /// `min(halfmove_clock, history.len())` plies, never `halfmove_clock` alone.
     #[must_use]
     pub fn history(&self) -> &[Key] {
         &self.keys

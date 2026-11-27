@@ -5,9 +5,9 @@
 //! piece is `position.piece_at(m.from())`. The captured piece needs [`captured_kind`],
 //! because an en passant victim isn't on the destination square.
 //!
-//! How these keys combine with the table move, killers, history and SEE is S4.7's ordering
-//! (D-21). Quiescence (D-20) orders by [`tactical_key`]: MVV-LVA with a queen promotion counted
-//! as winning a queen.
+//! Quiescence (D-20) orders by [`tactical_key`]: MVV-LVA with a queen promotion counted as
+//! winning a queen. The main search's ordering (D-21) uses the same key on both sides of a SEE
+//! partition, around the table move, the killers and butterfly history, which are search's.
 
 use crate::board::{PieceKind, Position};
 
@@ -40,8 +40,8 @@ pub fn captured_kind(position: &Position, m: Move) -> Option<PieceKind> {
 /// 3 (king takes pawn), and a move that captures nothing scores minus its attacker's index,
 /// from 0 for a pawn to −5 for a king. The key alone is not a total order: two pawns taking
 /// the same queen tie, and a capture-promotion scores the same whatever it promotes to.
-/// Ties are left to the caller. S4.7 breaks them by generation order, which makes the order
-/// total, as D-14's picker needs. Where promotions rank is the caller's policy, not this
+/// Ties are left to the caller. The search breaks them by generation order, which makes the
+/// order total, as D-14's picker needs. Where promotions rank is the caller's policy, not this
 /// key's: quiescence uses [`tactical_key`].
 #[must_use]
 pub fn mvv_lva(position: &Position, m: Move) -> i32 {
