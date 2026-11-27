@@ -5,20 +5,23 @@
 //! made and unmade in place, the shared table and flags, and the clock. The iterative-deepening
 //! loop in [`super::search`] drives it one [`Searcher::iterate`] at a time.
 //!
-//! Not here yet, each with its own item: quiescence (S4.6, so a leaf returns the static
-//! evaluation), ordering beyond the table move (S4.2, S4.7), repetition (S4.8) and every kind
-//! of pruning (stage 6).
+//! At the horizon, [`Searcher::qsearch`] takes over (D-20): stand-pat, then captures and queen
+//! promotions in MVV-LVA order, filtered by SEE ≥ 0 and delta pruning, with every evasion
+//! searched when the side to move is in check. It probes and stores the table at depth 0.
+//!
+//! Not here yet, each with its own item: ordering beyond the table move (S4.7), repetition
+//! (S4.8) and every kind of pruning in the main search (stage 6).
 
 use std::time::Instant;
 
 use super::{Limits, MAX_PLY, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
-use crate::board::Position;
+use crate::board::{PieceKind, Position};
 use crate::eval::{
     self,
     score::{INFINITE, MATE, MATE_IN_MAX_PLY},
 };
-use crate::movegen::{self, CheckInfo, Move, MoveList};
-use crate::search::tt::Bound;
+use crate::movegen::{self, CheckInfo, Move, MoveList, SEE_VALUES, Undo};
+use crate::search::tt::{Bound, TtHit};
 
 /// The initial aspiration half-width at the root, in centipawns (CONSTANTS, D-17). It doubles
 /// on each failure.
@@ -26,6 +29,15 @@ const ASPIRATION_WINDOW: i32 = 25;
 
 /// The halfmove clock at which the fifty-move rule draws (D-3).
 const FIFTY_MOVE_PLIES: u16 = 100;
+
+/// Quiescence's per-move delta-pruning margin, in centipawns (CONSTANTS, D-20). A capture is
+/// skipped when the stand-pat plus the victim's [`SEE_VALUES`] value plus this margin still
+/// can't reach alpha. A `tune` parameter from stage 6.
+const DELTA_MARGIN: i32 = 200;
+
+/// The depth quiescence stores in the table (D-19's offset storage keeps 0 and −1 for it). A
+/// main-search probe needs depth ≥ 1, so a quiescence entry never cuts a main-search node.
+const QSEARCH_DEPTH: i32 = 0;
 
 /// How one iteration ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,13 +198,7 @@ impl<'a> Searcher<'a> {
         beta: i32,
         first: bool,
     ) -> i32 {
-        let delta = eval::delta(&self.pos, m);
-        let undo = movegen::make_move(&mut self.pos, m);
-        let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
-        child[0].update_from(&parent[ply], self.shared.net, &self.pos, &delta);
-        // INVARIANT 10: only moves that passed `is_legal` are counted.
-        self.td.nodes += 1;
-
+        let undo = self.play(m, ply);
         let score = if first {
             -self.negamax(ply + 1, depth - 1, -beta, -alpha)
         } else {
@@ -204,13 +210,34 @@ impl<'a> Searcher<'a> {
             }
         };
 
-        movegen::unmake_move(&mut self.pos, m, undo);
+        self.unplay(m, undo);
         score
     }
 
+    /// Plays the legal move `m` from `ply`, fills the child's accumulators from the parent's
+    /// and counts the node.
+    fn play(&mut self, m: Move, ply: usize) -> Undo {
+        let delta = eval::delta(&self.pos, m);
+        let undo = movegen::make_move(&mut self.pos, m);
+        let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
+        child[0].update_from(&parent[ply], self.shared.net, &self.pos, &delta);
+        // INVARIANT 10: only moves that passed `is_legal` are counted.
+        self.td.nodes += 1;
+        undo
+    }
+
+    /// Takes back `m`, played by [`Self::play`]. The child's accumulators need no undoing:
+    /// the next move played from this ply overwrites them.
+    fn unplay(&mut self, m: Move, undo: Undo) {
+        movegen::unmake_move(&mut self.pos, m, undo);
+    }
+
     /// The fail-soft value of the position at `ply`, searched to `depth` under the window
-    /// `(alpha, beta)`.
+    /// `(alpha, beta)`. At the horizon, and at the ply cap, it is quiescence's value.
     fn negamax(&mut self, ply: usize, depth: i32, mut alpha: i32, beta: i32) -> i32 {
+        if depth <= 0 || ply >= MAX_PLY - 1 {
+            return self.qsearch(ply, alpha, beta);
+        }
         self.td.pv.clear_ply(ply);
         self.td.seldepth = self.td.seldepth.max(u32::try_from(ply).unwrap_or(u32::MAX));
         if self.should_abort() {
@@ -219,21 +246,12 @@ impl<'a> Searcher<'a> {
         if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
             return fifty_move_score(&self.pos, ply);
         }
-        if depth <= 0 || ply >= MAX_PLY - 1 {
-            // S4.6 replaces this return with quiescence.
-            return eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
-        }
 
         let pv_node = beta - alpha > 1;
         let key = self.pos.key();
         let mut tt_move = None;
         if let Some(hit) = self.shared.tt.probe(key, ply) {
-            let cuts = match hit.bound {
-                Bound::Exact => true,
-                Bound::Lower => hit.score >= beta,
-                Bound::Upper => hit.score <= alpha,
-            };
-            if !pv_node && hit.depth >= depth && cuts {
+            if !pv_node && hit.depth >= depth && cuts(&hit, alpha, beta) {
                 return hit.score;
             }
             tt_move = hit.best_move(&self.pos);
@@ -300,6 +318,124 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
+    /// Quiescence (D-20): the fail-soft value of the position at `ply` under the window
+    /// `(alpha, beta)`, resolving captures past the horizon.
+    ///
+    /// Out of check, the static evaluation stands pat as a lower bound, and only captures and
+    /// queen promotions are tried, by [`movegen::tactical_key`], ties in generation order.
+    /// Under-promotions are never tried. A capture is skipped when even winning its victim
+    /// with [`DELTA_MARGIN`] to spare can't reach alpha (delta pruning), and any move with
+    /// SEE < 0 is skipped. In check there is no stand-pat: every evasion is searched, and with
+    /// none the side to move is mated. No checks are generated (D-20's v1).
+    ///
+    /// The ply cap is the depth cap: at `MAX_PLY - 1` the static evaluation is returned, even
+    /// in check. Quiescence never extends the principal variation.
+    fn qsearch(&mut self, ply: usize, mut alpha: i32, beta: i32) -> i32 {
+        self.td.pv.clear_ply(ply);
+        self.td.seldepth = self.td.seldepth.max(u32::try_from(ply).unwrap_or(u32::MAX));
+        if self.should_abort() {
+            return 0;
+        }
+        if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
+            return fifty_move_score(&self.pos, ply);
+        }
+        if ply >= MAX_PLY - 1 {
+            return eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+        }
+
+        let pv_node = beta - alpha > 1;
+        let key = self.pos.key();
+        if let Some(hit) = self.shared.tt.probe(key, ply)
+            && !pv_node
+            && hit.depth >= QSEARCH_DEPTH
+            && cuts(&hit, alpha, beta)
+        {
+            return hit.score;
+        }
+
+        let check_info = CheckInfo::new(&self.pos);
+        let in_check = check_info.in_check();
+        let alpha_orig = alpha;
+        let mut best_move = Move::NONE;
+        let (mut best_score, stand_pat) = if in_check {
+            (-INFINITE, None)
+        } else {
+            let static_eval =
+                eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+            alpha = alpha.max(static_eval);
+            (static_eval, Some(static_eval))
+        };
+
+        // A stand-pat at or above beta is already the cutoff: straight to the store.
+        if best_score < beta {
+            let mut moves = [Move::NONE; MoveList::CAPACITY];
+            let mut keys = [0_i32; MoveList::CAPACITY];
+            let count = qsearch_moves(&self.pos, &check_info, &mut moves, &mut keys);
+
+            let mut legal = 0;
+            for i in 0..count {
+                let m = pick(&mut moves[..count], &mut keys[..count], i);
+                if let Some(stand_pat) = stand_pat {
+                    if let Some(futility) = self
+                        .td
+                        .delta_pruning
+                        .then(|| delta_pruned(&self.pos, m, stand_pat, alpha))
+                        .flatten()
+                    {
+                        // Fail-soft: the move could have reached at most this.
+                        best_score = best_score.max(futility);
+                        continue;
+                    }
+                    if movegen::see(&self.pos, m) < 0 {
+                        continue;
+                    }
+                }
+                if !movegen::is_legal(&self.pos, &check_info, m) {
+                    continue;
+                }
+
+                let undo = self.play(m, ply);
+                let score = -self.qsearch(ply + 1, -beta, -alpha);
+                self.unplay(m, undo);
+                legal += 1;
+                if self.aborted {
+                    return 0;
+                }
+                if score > best_score {
+                    best_score = score;
+                    if score > alpha {
+                        best_move = m;
+                        if score >= beta {
+                            break;
+                        }
+                        alpha = score;
+                    }
+                }
+            }
+
+            if in_check && legal == 0 {
+                return mated(ply);
+            }
+        }
+
+        // INVARIANT 29, as in `negamax`.
+        if self.aborted {
+            return 0;
+        }
+        // INVARIANT 13: the table derives the bound from the original window.
+        self.shared.tt.store(
+            key,
+            ply,
+            best_move,
+            best_score,
+            stand_pat,
+            QSEARCH_DEPTH,
+            alpha_orig,
+            beta,
+        );
+        best_score
+    }
+
     /// Whether the current iteration must be abandoned. Called at every node, after the node
     /// count went up. The node limit is checked every node; the stop flag and the hard time
     /// limit every [`super::POLL_INTERVAL`] nodes (D-37). None of it changes what a
@@ -317,6 +453,80 @@ impl<'a> Searcher<'a> {
         self.aborted = abort && self.abort_allowed;
         self.aborted
     }
+}
+
+/// Whether a table hit's bound settles the window `(alpha, beta)`: an exact score always, a
+/// lower bound at or above beta, an upper bound at or below alpha.
+fn cuts(hit: &TtHit, alpha: i32, beta: i32) -> bool {
+    match hit.bound {
+        Bound::Exact => true,
+        Bound::Lower => hit.score >= beta,
+        Bound::Upper => hit.score <= alpha,
+    }
+}
+
+/// Writes quiescence's moves into `moves`, with their ordering keys in `keys`, and returns how
+/// many there are. In check, every evasion, keyed equally so they keep generation order. Out
+/// of check, the captures and queen promotions, keyed by [`movegen::tactical_key`];
+/// under-promotions, capturing or not, are left out.
+fn qsearch_moves(
+    position: &Position,
+    check_info: &CheckInfo,
+    moves: &mut [Move; MoveList::CAPACITY],
+    keys: &mut [i32; MoveList::CAPACITY],
+) -> usize {
+    let mut generated = MoveList::new();
+    if check_info.in_check() {
+        movegen::evasions(position, check_info, &mut generated);
+    } else {
+        movegen::generate(position, &mut generated);
+    }
+    let mut count = 0;
+    for &m in generated.as_slice() {
+        let wanted = check_info.in_check()
+            || match m.promotion() {
+                Some(kind) => kind == PieceKind::Queen,
+                None => m.is_capture(),
+            };
+        if wanted {
+            moves[count] = m;
+            keys[count] = if check_info.in_check() {
+                0
+            } else {
+                movegen::tactical_key(position, m)
+            };
+            count += 1;
+        }
+    }
+    count
+}
+
+/// Delta pruning (D-20): the futility value of the capture `m` if even winning its victim with
+/// [`DELTA_MARGIN`] to spare leaves it at or below `alpha`, so it needn't be searched.
+/// Promotions are never pruned this way.
+fn delta_pruned(position: &Position, m: Move, stand_pat: i32, alpha: i32) -> Option<i32> {
+    if m.is_promotion() {
+        return None;
+    }
+    let victim = movegen::captured_kind(position, m).map_or(0, |kind| SEE_VALUES[kind.index()]);
+    let futility = stand_pat + victim + DELTA_MARGIN;
+    (futility <= alpha).then_some(futility)
+}
+
+/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. Of
+/// equal keys the earliest wins, and the moves it passes over shift up one place rather than
+/// being swapped, so they keep their relative order. The sequence is that of a stable sort by
+/// key: a total order (INVARIANT 11's rule).
+fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
+    let mut best = i;
+    for j in i + 1..moves.len() {
+        if keys[j] > keys[best] {
+            best = j;
+        }
+    }
+    moves[i..=best].rotate_right(1);
+    keys[i..=best].rotate_right(1);
+    moves[i]
 }
 
 /// The score of being checkmated `ply` plies from the root.
@@ -371,6 +581,111 @@ mod tests {
         td.accumulators[1].refresh(&NET, &position);
         let mut searcher = Searcher::new(&position, &limits, shared, &mut td);
         searcher.negamax(1, depth, -INFINITE, INFINITE)
+    }
+
+    /// Quiescence at ply 1 over `fen` under `(alpha, beta)`, given the static evaluation:
+    /// `(score, static evaluation, nodes searched)`. With `window` `None` the window is full;
+    /// otherwise it is `window(static evaluation)`.
+    fn quiesce(fen: &str, window: Option<fn(i32) -> (i32, i32)>) -> (i32, i32, u64) {
+        let position = fen::parse(fen).unwrap();
+        let (signals, tt, limits) = (
+            Signals::new(),
+            TranspositionTable::new(1),
+            Limits::default(),
+        );
+        let shared = Shared {
+            signals: &signals,
+            tt: &tt,
+            net: &NET,
+        };
+        let mut td = ThreadData::new();
+        td.accumulators[1].refresh(&NET, &position);
+        let static_eval = eval::evaluate(&NET, &position, &td.accumulators[1]);
+        let (alpha, beta) = window.map_or((-INFINITE, INFINITE), |w| w(static_eval));
+        let mut searcher = Searcher::new(&position, &limits, shared, &mut td);
+        let score = searcher.qsearch(1, alpha, beta);
+        (score, static_eval, searcher.td().nodes)
+    }
+
+    #[test]
+    fn quiescence_stands_pat_without_captures() {
+        let (score, static_eval, nodes) = quiesce("4k3/8/8/8/8/8/8/4K2R w - - 0 1", None);
+        assert_eq!((score, nodes), (static_eval, 0));
+    }
+
+    #[test]
+    fn quiescence_takes_a_hanging_queen() {
+        let (score, static_eval, nodes) = quiesce("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", None);
+        assert_eq!(nodes, 1);
+        assert!(score >= static_eval + 300, "{score} vs {static_eval}");
+    }
+
+    #[test]
+    fn quiescence_skips_a_capture_that_loses_material() {
+        // Qxd5 cxd5: SEE = 100 - 900.
+        let (score, static_eval, nodes) = quiesce("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1", None);
+        assert_eq!((score, nodes), (static_eval, 0));
+    }
+
+    #[test]
+    fn delta_pruning_skips_a_capture_that_cannot_reach_alpha() {
+        // Kxd2 wins a pawn, SEE +100.
+        let fen = "4k3/8/8/8/8/8/3pK3/8 w - - 0 1";
+        // Alpha 500 above the stand-pat: even +100 with the 200 margin falls short. The score
+        // is the fail-soft futility bound, not the stand-pat.
+        let (score, static_eval, nodes) = quiesce(fen, Some(|e| (e + 500, e + 501)));
+        assert_eq!(nodes, 0);
+        assert_eq!(score, static_eval + 100 + DELTA_MARGIN);
+        // Under the full window the capture is searched.
+        assert_eq!(quiesce(fen, None).2, 1);
+    }
+
+    #[test]
+    fn quiescence_tries_queen_promotions_but_not_under_promotions() {
+        // a8=Q, with the black king off every line the queen gives check on.
+        let (_, _, nodes) = quiesce("8/P7/6k1/8/8/8/8/4K3 w - - 0 1", None);
+        assert_eq!(nodes, 1);
+    }
+
+    #[test]
+    fn quiescence_in_check_searches_evasions_and_finds_mate() {
+        let (score, _, nodes) = quiesce("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1", None);
+        assert_eq!((score, nodes), (-(MATE - 1), 0));
+        // The only evasion is the quiet Kh7, and it is searched.
+        let (score, _, nodes) = quiesce("R6k/5pp1/8/8/8/8/8/6K1 b - - 0 1", None);
+        assert_eq!(nodes, 1);
+        assert!(score.abs() < MATE_IN_MAX_PLY);
+    }
+
+    #[test]
+    fn a_depth_one_search_sees_past_a_poisoned_capture() {
+        // Qxd5 wins a pawn at the horizon, then cxd5 wins the queen.
+        let position = fen::parse("4k3/8/2p5/3p4/8/8/8/3QK3 w - - 0 1").unwrap();
+        let (signals, tt) = (Signals::new(), TranspositionTable::new(1));
+        let limits = Limits {
+            depth: Some(1),
+            ..Limits::default()
+        };
+        let shared = Shared {
+            signals: &signals,
+            tt: &tt,
+            net: &NET,
+        };
+        let mut td = ThreadData::new();
+        let result = crate::search::search(&position, &[], &limits, shared, &mut td, |_| {});
+        assert_ne!(result.best.to_string(), "d1d5");
+    }
+
+    #[test]
+    fn pick_is_a_stable_sort_by_key() {
+        let mut list = MoveList::new();
+        movegen::generate(&Position::startpos(), &mut list);
+        let generated = &list.as_slice()[..5];
+        let mut moves = generated.to_vec();
+        let mut keys = vec![0, 2, 1, 2, 0];
+        let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
+        let expected: Vec<Move> = [1, 3, 2, 0, 4].iter().map(|&i| generated[i]).collect();
+        assert_eq!(order, expected);
     }
 
     #[test]

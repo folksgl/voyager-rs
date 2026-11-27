@@ -6,7 +6,8 @@
 //! because an en passant victim isn't on the destination square.
 //!
 //! How these keys combine with the table move, killers, history and SEE is S4.7's ordering
-//! (D-21) and S4.6's quiescence (D-20). This module only supplies the pieces.
+//! (D-21). Quiescence (D-20) orders by [`tactical_key`]: MVV-LVA with a queen promotion counted
+//! as winning a queen.
 
 use crate::board::{PieceKind, Position};
 
@@ -40,8 +41,8 @@ pub fn captured_kind(position: &Position, m: Move) -> Option<PieceKind> {
 /// from 0 for a pawn to −5 for a king. The key alone is not a total order: two pawns taking
 /// the same queen tie, and a capture-promotion scores the same whatever it promotes to.
 /// Ties are left to the caller. S4.7 breaks them by generation order, which makes the order
-/// total, as D-14's picker needs. Where promotions rank is S4.6's and S4.7's policy, not this
-/// key's.
+/// total, as D-14's picker needs. Where promotions rank is the caller's policy, not this
+/// key's: quiescence uses [`tactical_key`].
 #[must_use]
 pub fn mvv_lva(position: &Position, m: Move) -> i32 {
     let victim = captured_kind(position, m).map_or(0, |kind| VICTIM[kind.index()]);
@@ -49,6 +50,20 @@ pub fn mvv_lva(position: &Position, m: Move) -> i32 {
         .piece_at(m.from())
         .map_or(0, |piece| ATTACKER[piece.kind.index()]);
     victim - attacker
+}
+
+/// Quiescence's ordering key (D-20): [`mvv_lva`], plus a queen's victim weight when `m`
+/// promotes to a queen. A quiet queen promotion ranks with pawn takes queen, and a capture
+/// that promotes to a queen ranks above every plain capture of the same victim.
+/// Under-promotions get no bonus: quiescence doesn't search them.
+#[must_use]
+pub fn tactical_key(position: &Position, m: Move) -> i32 {
+    let promotion = if m.promotion() == Some(PieceKind::Queen) {
+        VICTIM[PieceKind::Queen.index()]
+    } else {
+        0
+    };
+    mvv_lva(position, m) + promotion
 }
 
 #[cfg(test)]
@@ -123,6 +138,23 @@ mod tests {
                 expected,
                 "{record} {uci}"
             );
+        }
+    }
+
+    #[test]
+    fn tactical_key_counts_a_queen_promotion_as_winning_a_queen() {
+        let position = fen::parse("1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let key = |uci| tactical_key(&position, find(&position, uci));
+        assert_eq!(key("a7a8q"), 40);
+        assert_eq!(key("a7b8q"), 72);
+        // Under-promotions get no bonus.
+        assert_eq!(key("a7a8n"), 0);
+        assert_eq!(key("a7b8n"), 32);
+
+        // A plain capture keeps its MVV-LVA key.
+        let position = fen::parse("4k3/8/8/2r1q3/2NP1P2/8/8/4QK2 w - - 0 1").unwrap();
+        for m in legal_moves(&position) {
+            assert_eq!(tactical_key(&position, m), mvv_lva(&position, m), "{m}");
         }
     }
 }

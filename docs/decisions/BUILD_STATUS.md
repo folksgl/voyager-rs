@@ -78,7 +78,7 @@ rather than argued.
 | S4.3  | done   | `search::thread_data` - heap-allocated `ThreadData` holding the triangular PV table                                | D-18, D-24       | S1.3             | S      |
 | S4.4  | done   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
 | S4.5  | done   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows; mate, stalemate and the fifty-move draw | D-16, D-17, D-18 | S4.3, S4.4       | L      |
-| S4.6  | todo   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
+| S4.6  | done   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
 | S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
 | S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
 | S4.9  | todo   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
@@ -137,9 +137,9 @@ source. Every one has been filled: `movegen::generate` and `movegen::is_legal` b
 S4.5. `grep -rn 'STUB(S' crates/voyager/src` comes back empty. Should a new seam be built ahead of
 its item, it takes the same mark and gets a row here.
 
-`go` now searches: iterative deepening over fail-soft PVS, leaves at the static evaluation until
-quiescence lands (S4.6), the table move first and generation order after it until S4.7, and no
-repetition detection until S4.8.
+`go` now searches: iterative deepening over fail-soft PVS with quiescence at the horizon (S4.6),
+the table move first and generation order after it until S4.7, and no repetition detection until
+S4.8.
 
 ## The position corpus
 

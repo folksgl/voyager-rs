@@ -9,13 +9,13 @@
 //! - the iterative-deepening shell here: limits, the soft time check between iterations, the
 //!   ponder and infinite wait, and the at-least-one-`info` rule
 //! - the search core in `negamax`: fail-soft PVS under an aspiration window at the root,
-//!   with the hard time limit, the node limit and the stop flag polled inside it
+//!   quiescence at the horizon (D-20), with the hard time limit, the node limit and the stop
+//!   flag polled inside it
 //! - [`TimeManager`], [`Signals`], [`ThreadData`] (the PV table and the NNUE accumulator
 //!   stack) and [`draw_score`]
 //! - the [`TranspositionTable`] (D-19)
 //!
-//! Still to come, each with its own item: quiescence (S4.6), move ordering (S4.7) and
-//! repetition (S4.8).
+//! Still to come, each with its own item: move ordering (S4.7) and repetition (S4.8).
 
 mod draw;
 mod limits;
@@ -246,13 +246,22 @@ mod tests {
     }
 
     fn run_from(root: &Position, limits: &Limits, signals: &Signals) -> Run {
+        run_with(root, limits, signals, ThreadData::new())
+    }
+
+    /// [`run_from`] over the given thread state.
+    fn run_with(
+        root: &Position,
+        limits: &Limits,
+        signals: &Signals,
+        mut td: Box<ThreadData>,
+    ) -> Run {
         let tt = TranspositionTable::new(1);
         let shared = Shared {
             signals,
             tt: &tt,
             net: &NET,
         };
-        let mut td = ThreadData::new();
         let (mut depths, mut scores, mut pvs) = (Vec::new(), Vec::new(), Vec::new());
         let result = search(root, &[], limits, shared, &mut td, |r| {
             depths.push(r.depth);
@@ -279,32 +288,52 @@ mod tests {
         }
     }
 
-    /// Plain full-width negamax: no window, no table, a fresh refresh at every leaf, and the
-    /// full generator everywhere. It follows the engine's node semantics exactly: below the
-    /// root, the fifty-move draw unless the side to move is checkmated; the static evaluation
-    /// at depth 0; mate and stalemate at interior nodes.
-    fn minimax(position: &mut Position, depth: i32, ply: usize) -> i32 {
-        let check_info = movegen::CheckInfo::new(position);
+    /// The legal moves of `position`, by the full generator and the legality filter.
+    fn legal_moves(position: &Position, check_info: &movegen::CheckInfo) -> Vec<Move> {
         let mut generated = MoveList::new();
         movegen::generate(position, &mut generated);
-        let legal: Vec<Move> = generated
+        generated
             .as_slice()
             .iter()
             .copied()
-            .filter(|&m| movegen::is_legal(position, &check_info, m))
-            .collect();
-        let mated = -MATE + i32::try_from(ply).unwrap();
-        if ply > 0 && position.halfmove_clock() >= 100 {
-            let checkmated = check_info.in_check() && legal.is_empty();
-            return if checkmated { mated } else { draw_score(ply) };
-        }
+            .filter(|&m| movegen::is_legal(position, check_info, m))
+            .collect()
+    }
+
+    /// Below the root, the fifty-move draw unless the side to move is checkmated.
+    fn fifty_move_rule(
+        position: &Position,
+        ply: usize,
+        legal: &[Move],
+        in_check: bool,
+    ) -> Option<i32> {
+        (ply > 0 && position.halfmove_clock() >= 100).then(|| {
+            if in_check && legal.is_empty() {
+                -MATE + i32::try_from(ply).unwrap()
+            } else {
+                draw_score(ply)
+            }
+        })
+    }
+
+    /// Plain full-width negamax: no window, no table, a fresh refresh at every leaf, and the
+    /// full generator everywhere. It follows the engine's node semantics exactly: below the
+    /// root, the fifty-move draw unless the side to move is checkmated; [`reference_qsearch`]
+    /// at depth 0; mate and stalemate at interior nodes.
+    fn minimax(position: &mut Position, depth: i32, ply: usize, memo: &mut QsearchMemo) -> i32 {
         if depth == 0 {
-            return static_eval(position, &NET);
+            return reference_qsearch(position, ply, memo);
+        }
+        let check_info = movegen::CheckInfo::new(position);
+        let legal = legal_moves(position, &check_info);
+        let mated = -MATE + i32::try_from(ply).unwrap();
+        if let Some(score) = fifty_move_rule(position, ply, &legal, check_info.in_check()) {
+            return score;
         }
         let mut best = None;
         for m in legal {
             let undo = movegen::make_move(position, m);
-            let score = -minimax(position, depth - 1, ply + 1);
+            let score = -minimax(position, depth - 1, ply + 1, memo);
             movegen::unmake_move(position, m, undo);
             best = best.max(Some(score));
         }
@@ -317,12 +346,68 @@ mod tests {
         })
     }
 
+    /// [`reference_qsearch`]'s values by position key, ply and halfmove clock: everything its
+    /// value depends on, mate distance and the fifty-move rule included.
+    type QsearchMemo = std::collections::HashMap<(u64, usize, u16), i32>;
+
+    /// Full-width quiescence over D-20's move set: no window, no table, no delta pruning. Out
+    /// of check, the stand-pat or the best capture or queen promotion with SEE ≥ 0; in check,
+    /// the best evasion, or mate. Without delta pruning this is a function of the position
+    /// alone, which the engine's windowed quiescence must reproduce.
+    fn reference_qsearch(position: &mut Position, ply: usize, memo: &mut QsearchMemo) -> i32 {
+        let memo_key = (position.key().bits(), ply, position.halfmove_clock());
+        if let Some(&score) = memo.get(&memo_key) {
+            return score;
+        }
+        let score = reference_qsearch_uncached(position, ply, memo);
+        memo.insert(memo_key, score);
+        score
+    }
+
+    /// [`reference_qsearch`]'s body.
+    fn reference_qsearch_uncached(
+        position: &mut Position,
+        ply: usize,
+        memo: &mut QsearchMemo,
+    ) -> i32 {
+        let check_info = movegen::CheckInfo::new(position);
+        let legal = legal_moves(position, &check_info);
+        if let Some(score) = fifty_move_rule(position, ply, &legal, check_info.in_check()) {
+            return score;
+        }
+        if ply >= MAX_PLY - 1 {
+            return static_eval(position, &NET);
+        }
+        let mut best = if check_info.in_check() {
+            -MATE + i32::try_from(ply).unwrap()
+        } else {
+            static_eval(position, &NET)
+        };
+        for m in legal {
+            let tactical = match m.promotion() {
+                Some(kind) => kind == crate::board::PieceKind::Queen,
+                None => m.is_capture(),
+            };
+            if !check_info.in_check() && (!tactical || movegen::see(position, m) < 0) {
+                continue;
+            }
+            let undo = movegen::make_move(position, m);
+            let score = -reference_qsearch(position, ply + 1, memo);
+            movegen::unmake_move(position, m, undo);
+            best = best.max(score);
+        }
+        best
+    }
+
     #[test]
     fn the_root_score_is_the_minimax_value() {
-        // At depth 3 no position recurs at two different remaining depths (leaves don't probe
-        // the table), so every table bound bounds the same minimax value, and PVS, aspiration
-        // and the table's cutoffs together must give exactly the full-width score.
-        const DEPTH: u32 = 3;
+        // With delta pruning off, quiescence's value depends only on the position, so PVS,
+        // aspiration and the table's cutoffs together must give exactly the full-width score.
+        // Quiescence also cuts on deeper main-search entries, but at depth 2 a main-search node
+        // (ply 1) and a quiescence node share a key only through a line of quiet evasions back
+        // to it, which would show here as a mismatch. Depth 2 keeps the reference, a fresh
+        // refresh at every node, fast in a debug build.
+        const DEPTH: u32 = 2;
         let fens = [
             crate::bench::POSITIONS[0],
             crate::bench::POSITIONS[17],
@@ -332,9 +417,16 @@ mod tests {
         ];
         for fen in fens {
             let mut root = fen::parse(fen).unwrap();
-            let run = run_from(&root, &to_depth(DEPTH), &Signals::new());
-            assert_eq!(run.depths, vec![1, 2, 3], "{fen}");
-            let expected = minimax(&mut root, i32::try_from(DEPTH).unwrap(), 0);
+            let mut td = ThreadData::new();
+            td.delta_pruning = false;
+            let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
+            assert_eq!(run.depths, vec![1, 2], "{fen}");
+            let expected = minimax(
+                &mut root,
+                i32::try_from(DEPTH).unwrap(),
+                0,
+                &mut QsearchMemo::new(),
+            );
             assert_eq!(run.scores.last(), Some(&expected), "{fen}");
         }
     }

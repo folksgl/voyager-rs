@@ -168,6 +168,7 @@ representative.
 | Commit | Version | Depth | Nodes searched | Median (timing.rs) | Notes |
 | --- | --- | --- | --- | --- | --- |
 | S4.10 | 0.1.0 | 6 | 38,629,331 | 9.650 s (3 runs, spread 2.1%, load 1.5) | First signature. Fail-soft PVS, aspiration, TT. Static-eval leaves, no quiescence, TT-move-only ordering. `voyager bench` matches the UCI-driven sum exactly. |
+| S4.6 | 0.1.0 | 6 | 21,701,551 | 12.548 s (5 runs, spread 5.9%, load 0.39) | Quiescence (D-20): stand-pat, captures and queen promotions by MVV-LVA, SEE ≥ 0, per-move delta pruning at 200 cp, evasions in check, TT probe and store at depth 0. Nodes −44%: the tree shrinks, because quiescent leaf scores cut more, while time per node rises. Depth 6 kept; still near the ~10 s the depth was sized for. |
 
 ## Results
 

@@ -47,7 +47,9 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | Value | Meaning | Owner |
 | --- | --- | --- |
 | ±25 cp | Initial aspiration window at the root, widening exponentially on failure | D-17 |
-| P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6 | D-20, D-21 |
+| P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6. Quiescence's SEE filter and delta pruning read them, so changing one moves `bench` | D-20, D-21 |
+| 200 cp | Quiescence's per-move delta-pruning margin: skip a capture when stand-pat + victim's SEE value + 200 ≤ alpha (S4.6); a `tune` parameter from stage 6 | D-20 |
+| 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | `remaining / 20 + increment / 2` | v1 time cap, structured as a soft and a hard limit with the stability multiplier stubbed at 1.0 | D-31 |
 | every 1024 nodes | Stop-flag poll interval | D-31, D-37 |
 | 1 | `MultiPV` in v1 | D-18 |

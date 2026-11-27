@@ -61,6 +61,34 @@ required rather than suggested: for every in-check position, evasions filtered b
 *(Amended 2026-11-26: over the position corpus's in-check rows instead, since `derived.db` is gone.
 See D-43 and D-40.)*
 
+## Amendment
+
+**Amended 2026-11-27: the implementation (S4.6) fixes what the record left open.** The decision
+itself is unchanged; the numbers are in CONSTANTS.
+- **Delta pruning is per move, with a 200 cp margin.** A capture is skipped when the stand-pat plus
+  its victim's `SEE_VALUES` value plus 200 is still at or below alpha. Promotions are never
+  delta-pruned. Fail-soft: the node's best score rises to that futility value, which is a true
+  upper bound on the skipped move. Delta pruning and the SEE filter apply only out of check.
+  Delta pruning makes a quiescence value depend on its window, so `ThreadData::delta_pruning`
+  (always on in play) lets the root-score test switch it off and compare the search against a
+  full-width reference exactly.
+- **The absolute depth cap is the ply cap.** At `MAX_PLY - 1` quiescence returns the static
+  evaluation, in check or not. No smaller cap is needed: without checks, only a capture that
+  happens to give check produces an in-check node, and every other node consumes material.
+- **Quiescence uses the transposition table.** It probes, and a non-PV node cuts on any bound
+  that settles the window, and it stores at depth 0 — the depth D-19's offset storage reserved
+  for it — through the same window-derived store (INVARIANT 13), with the abort check first
+  (INVARIANT 29) and the stand-pat as the entry's static evaluation. A main-search probe needs
+  depth ≥ 1, so a quiescence entry never cuts a main-search node.
+- **Moves:** out of check, every capture and every queen promotion; under-promotions, capturing
+  or not, are never tried. They come from the bulk generator, filtered (D-14's bulk-first path);
+  a capture-only generator would be a speedup, held to an identical `bench`. They are ordered by
+  `movegen::tactical_key` — MVV-LVA plus a queen's victim weight for a queen promotion — with
+  ties in generation order. There is no table move first; ordering proper is D-21's. In check,
+  every evasion, in generation order, with no stand-pat and no SEE or delta filter.
+- **The principal variation stops at the horizon.** Quiescence clears its PV row and never
+  extends it.
+
 ## Why
 
 - A capture-only horizon search is the minimum that fixes the horizon effect for material, and queen

@@ -35,8 +35,8 @@ use super::ordering::captured_kind;
 /// A king recaptures only onto a square the other side no longer attacks, so in a legal move's
 /// exchange the king is never captured. Its value decides only a pseudo-legal king move onto
 /// a defended square, which it makes hugely negative. These values
-/// become D-36 `tune` parameters in stage 6. Once quiescence (S4.6) reads them, changing one
-/// moves `bench`.
+/// become D-36 `tune` parameters in stage 6. Quiescence's SEE filter and delta pruning read
+/// them, so changing one moves `bench`.
 pub const SEE_VALUES: [i32; 6] = [100, 300, 300, 500, 900, 20_000];
 
 /// The squares a pawn promotes on: the first and eighth ranks. A pawn of each colour can only

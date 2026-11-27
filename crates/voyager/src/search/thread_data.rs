@@ -75,6 +75,10 @@ pub struct ThreadData {
     pub(crate) nodes: u64,
     /// The deepest ply reached in the current search.
     pub(crate) seldepth: u32,
+    /// Whether quiescence delta-prunes (D-20). Always on in play. Off, quiescence's value no
+    /// longer depends on its window, which is what lets a test compare the search against a
+    /// full-width reference. S6.9's `tune` registry takes over the margin itself.
+    pub(crate) delta_pruning: bool,
 }
 
 impl ThreadData {
@@ -86,6 +90,7 @@ impl ThreadData {
             accumulators: vec![Accumulators::default(); MAX_PLY + 1].into_boxed_slice(),
             nodes: 0,
             seldepth: 0,
+            delta_pruning: true,
         })
     }
 
