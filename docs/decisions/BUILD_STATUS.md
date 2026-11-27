@@ -82,7 +82,7 @@ rather than argued.
 | S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
 | S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
 | S4.9  | todo   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
-| S4.10 | todo   | `bench` command - committed FENs, fixed depth, single-threaded, cleared TT                                         | D-39             | S3.1, S4.5       | S      |
+| S4.10 | done   | `bench` command - committed FENs, fixed depth, single-threaded, cleared TT                                         | D-39             | S3.1, S4.5       | S      |
 
 ## Stage 5 - the evaluation core
 

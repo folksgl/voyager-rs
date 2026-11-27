@@ -1,12 +1,21 @@
-//! D-39's `bench` position set: the engine's functional signature.
+//! D-39's `bench`: the engine's functional signature.
 //!
-//! `bench` searches every position in [`POSITIONS`] to a fixed depth, single-threaded, with a
-//! cleared transposition table, and prints the total node count. That count is the signature:
-//! a speedup must leave it byte-identical (INVARIANT 37), and changing the list or the depth
-//! needs a version bump (INVARIANT 35). The command itself, and its depth, land with the search
-//! in S4.10. This module holds the list it will run. The command must print exactly one
-//! `Nodes searched: <N>` line: D-44's timing harness, `examples/timing.rs`, reads that line to
-//! check the count before it compares wall-clock times.
+//! `voyager bench` searches every position in [`POSITIONS`] to [`DEPTH`], single-threaded, in a
+//! [`HASH_MB`] transposition table, and prints the total node count. That count is the
+//! signature: a speedup must leave it byte-identical (INVARIANT 37), and changing the list, the
+//! depth or the table size needs a version bump (INVARIANT 35). The binary prints exactly one
+//! `Nodes searched: <N>` line, which D-44's timing harness, `examples/timing.rs`, reads to check
+//! the count before it compares wall-clock times. Each functional commit records its count as
+//! a `Bench: <N>` line in the commit message, and `docs/benchmarks.md` keeps the history.
+//!
+//! [`run`] clears the table and the thread's learned state before **every** position, the same
+//! pair `ucinewgame` clears (INVARIANT 30). So each position's count depends on nothing searched
+//! before it. One position's count can be reproduced alone, with `ucinewgame`, `position fen`
+//! and `go depth`, which is how a moved signature gets bisected.
+//!
+//! [`DEPTH`] was sized on 2026-11-27 for the unpruned engine: the deepest depth whose 50
+//! positions take about 10 s in one release run (depth 6: 38.6M nodes in 10.0 s; depth 7 is
+//! about five times that). Once selectivity makes it too shallow, raise it with a version bump.
 //!
 //! # How the list was chosen
 //!
@@ -35,8 +44,108 @@
 //!
 //! # Layering
 //!
-//! `bench` sits at the top: S4.10's command drives [`crate::control`] and [`crate::search`],
-//! and nothing in the library depends on this module.
+//! `bench` sits at the top. [`run`] drives [`crate::search`] directly, on a worker with
+//! [`crate::control`]'s explicit stack size (INVARIANT 21), and nothing in the library depends on
+//! this module. It does no I/O: the binary prints what [`run`] reports.
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::control::SEARCH_STACK;
+use crate::eval::Network;
+use crate::notation::fen;
+use crate::search::{self, Limits, Shared, Signals, ThreadData, TranspositionTable};
+
+/// The depth `bench` searches every position to. Part of the signature (INVARIANT 35).
+pub const DEPTH: u32 = 6;
+const _: () = assert!(DEPTH >= 1);
+
+/// The transposition table size `bench` searches with, in mebibytes. Part of the signature
+/// (INVARIANT 35), and deliberately not tied to the `Hash` option's default.
+pub const HASH_MB: usize = 16;
+
+/// What one `bench` run measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Summary {
+    /// Nodes searched over every position: the signature, at [`DEPTH`].
+    pub nodes: u64,
+    /// Wall-clock time for the whole run.
+    pub elapsed: Duration,
+}
+
+/// Why `bench` could not run.
+#[derive(Debug, thiserror::Error)]
+pub enum BenchError {
+    /// The worker thread could not be started.
+    #[error("could not start the bench thread: {0}")]
+    Spawn(String),
+    /// A committed position didn't parse. The list's tests rule this out; skipping it instead
+    /// would move the signature silently.
+    #[error("bench position {index} does not parse: {reason}")]
+    Position {
+        /// Its index in [`POSITIONS`].
+        index: usize,
+        /// The FEN parser's error.
+        reason: String,
+    },
+}
+
+/// Searches every position in [`POSITIONS`] to `depth`, calling `each(index, nodes)` after each
+/// one, in order, and returns the totals.
+///
+/// Only `depth == DEPTH` is the signature. The parameter exists so tests can run shallow.
+///
+/// # Errors
+///
+/// [`BenchError::Spawn`] if the worker thread can't be started, and [`BenchError::Position`] if
+/// a committed position doesn't parse.
+pub fn run(
+    net: &Network,
+    depth: u32,
+    mut each: impl FnMut(usize, u64) + Send,
+) -> Result<Summary, BenchError> {
+    thread::scope(|scope| {
+        let worker = thread::Builder::new()
+            .name("bench".to_owned())
+            .stack_size(SEARCH_STACK)
+            .spawn_scoped(scope, || {
+                let tt = TranspositionTable::new(HASH_MB);
+                let signals = Signals::new();
+                let shared = Shared {
+                    signals: &signals,
+                    tt: &tt,
+                    net,
+                };
+                let mut td = ThreadData::new();
+                let limits = Limits {
+                    depth: Some(depth),
+                    ..Limits::default()
+                };
+                let start = Instant::now();
+                let mut nodes = 0;
+                for (index, record) in POSITIONS.iter().enumerate() {
+                    let position = fen::parse(record).map_err(|error| BenchError::Position {
+                        index,
+                        reason: error.to_string(),
+                    })?;
+                    tt.clear();
+                    td.clear();
+                    search::search(&position, &[], &limits, shared, &mut td, |_| {});
+                    nodes += td.nodes();
+                    each(index, td.nodes());
+                }
+                Ok(Summary {
+                    nodes,
+                    elapsed: start.elapsed(),
+                })
+            })
+            .map_err(|error| BenchError::Spawn(error.to_string()))?;
+        // The worker never panics short of a bug; if it does, the panic carries on here.
+        worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
 
 /// The 50 `bench` positions as FEN records, in selection order.
 ///
@@ -100,10 +209,61 @@ pub const POSITIONS: [&str; 50] = [
 
 #[cfg(test)]
 mod tests {
-    use super::POSITIONS;
+    use super::*;
+    use crate::eval;
     use crate::movegen::test_support::legal_moves;
-    use crate::notation::fen;
     use std::collections::HashSet;
+    use std::sync::LazyLock;
+
+    static NET: LazyLock<Network> = LazyLock::new(|| eval::net::load().unwrap());
+
+    /// Debug builds are slow, so the tests run shallow. Determinism and independence don't
+    /// depend on the depth.
+    const TEST_DEPTH: u32 = 2;
+
+    fn per_position(depth: u32) -> (Summary, Vec<(usize, u64)>) {
+        let mut seen = Vec::new();
+        let summary = run(&NET, depth, |index, nodes| seen.push((index, nodes))).unwrap();
+        (summary, seen)
+    }
+
+    #[test]
+    fn bench_is_deterministic_and_reports_every_position_in_order() {
+        let (first, seen) = per_position(TEST_DEPTH);
+        let (second, again) = per_position(TEST_DEPTH);
+        assert_eq!(first.nodes, second.nodes);
+        assert_eq!(seen, again);
+        let indices: Vec<usize> = seen.iter().map(|&(index, _)| index).collect();
+        assert_eq!(indices, (0..POSITIONS.len()).collect::<Vec<_>>());
+        assert!(seen.iter().all(|&(_, nodes)| nodes > 0));
+        assert_eq!(
+            seen.iter().map(|&(_, nodes)| nodes).sum::<u64>(),
+            first.nodes
+        );
+    }
+
+    #[test]
+    fn each_count_matches_a_lone_search_from_a_fresh_table() {
+        let (_, seen) = per_position(TEST_DEPTH);
+        // The last positions come after the table has seen every earlier one.
+        for index in [0, 1, 24, 48, 49] {
+            let position = fen::parse(POSITIONS[index]).unwrap();
+            let tt = TranspositionTable::new(HASH_MB);
+            let signals = Signals::new();
+            let shared = Shared {
+                signals: &signals,
+                tt: &tt,
+                net: &NET,
+            };
+            let mut td = ThreadData::new();
+            let limits = Limits {
+                depth: Some(TEST_DEPTH),
+                ..Limits::default()
+            };
+            search::search(&position, &[], &limits, shared, &mut td, |_| {});
+            assert_eq!(seen[index], (index, td.nodes()), "position {index}");
+        }
+    }
 
     // No test re-runs the selection rule against the corpus: a corpus rebuild must never
     // fail the build or move the list (D-39).

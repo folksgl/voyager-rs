@@ -6,11 +6,10 @@ a `cargo clean`; this file is what survives, and it is what makes a Stage 4 regr
 traceable to a Stage 1 number.
 
 D-44 owns the discipline this implements. It fixes `bench` node count as the engine's
-functional signature and median wall-clock of the same `bench` as the speed metric — but
-`bench` is a search at fixed depth and does not exist until S4.10. Until then the numbers
-here are **development baselines**, not D-44 signatures: they localize a regression to a
-module, and nothing in the invariants hangs off them yet. When S4.10 lands, D-44's rules
-take over and this file gains the `bench` rows, measured by the timing protocol below (S3.3).
+functional signature and median wall-clock of the same `bench` as the speed metric. `bench`
+landed with S4.10; its signature history is under "The `bench` signature" below. The criterion
+numbers under "Results" are **development baselines**, not D-44 signatures: they localize a
+regression to a module, and nothing in the invariants hangs off them.
 
 ## Running them
 
@@ -142,6 +141,33 @@ speedup inside the self-A/B spread as unproven, and repeat the session.
 The ray-walk vs magic ratio (1.2×) is far below the slider-only benches (about 11×): bulk
 perft spends most of its time making moves and generating, not looking up attacks. That is
 S4.10's backend question to settle on the real `bench`.
+
+## The `bench` signature (D-39, S4.10)
+
+`target/release/voyager bench` searches the 50 committed positions in `src/bench.rs` to
+`bench::DEPTH`, in a 16 MiB table cleared before each position, and prints `Nodes searched`.
+That count is the engine's functional signature (INVARIANT 35, 37). A functional commit
+states its new count as a `Bench: <N>` line in the commit message, OpenBench's convention.
+A speedup must leave it unchanged. Changing the list, the depth or the table size needs a
+version bump. Speed is the median from `examples/timing.rs` over the same command.
+
+The depth was sized on 2026-11-27, at S4.10, for the unpruned engine. Here is one release run of
+every depth, driven over UCI with `ucinewgame` before each position (load average about 0.5):
+
+| Depth | Nodes | Wall | Slowest position |
+| --- | --- | --- | --- |
+| 3 | 196,385 | 0.07 s | < 0.01 s |
+| 4 | 1,033,532 | 0.28 s | 0.03 s |
+| 5 | 8,610,488 | 2.11 s | 0.33 s |
+| **6** | **38,629,331** | **9.99 s** | 0.93 s |
+
+Depth 7 would take about 50 s per run, too slow for an A/B of eight or more runs, so the depth
+is 6. Raise it, with a version bump, once selectivity makes depth 6 too shallow to be
+representative.
+
+| Commit | Version | Depth | Nodes searched | Median (timing.rs) | Notes |
+| --- | --- | --- | --- | --- | --- |
+| S4.10 | 0.1.0 | 6 | 38,629,331 | 9.650 s (3 runs, spread 2.1%, load 1.5) | First signature. Fail-soft PVS, aspiration, TT. Static-eval leaves, no quiescence, TT-move-only ordering. `voyager bench` matches the UCI-driven sum exactly. |
 
 ## Results
 

@@ -2,8 +2,8 @@
 //! count, with the node count checked before any timing claim.
 //!
 //! ```sh
-//! cargo build --release --example perft                 # the stand-in until S4.10's `bench`
-//! cargo run --release --example timing -- "target/release/examples/perft --depth 6"
+//! cargo build --release
+//! cargo run --release --example timing -- "target/release/voyager bench"
 //! cargo run --release --example timing -- --runs 7 "BASE COMMAND" "NEW COMMAND"
 //! ```
 //!
@@ -19,8 +19,8 @@
 //!   commands, the timed runs are interleaved in pairs whose order alternates (ABBA), so a
 //!   steady drift lands on both sides equally.
 //! - It times each run from outside, as process wall-clock, and reads the single
-//!   `Nodes searched: <N>` line the command prints. The perft example prints it, and S4.10's
-//!   `bench` must too.
+//!   `Nodes searched: <N>` line the command prints. `voyager bench` prints it, and so does
+//!   the perft example.
 //! - Every run of a command must report the same count; anything else is non-determinism
 //!   (INVARIANT 33). With two commands the counts must also match each other, or the verdict
 //!   is a functional change.

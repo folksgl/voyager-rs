@@ -62,8 +62,9 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol check
 ```
 
-Hooks in `.claude/settings.json` run most of this automatically: `cargo clippy -p voyager
---all-targets -- -D warnings` after each batch of edits that touches a `.rs` file under
+Hooks in `.claude/settings.json` run most of this automatically: `cargo fmt --all` then
+`cargo clippy -p voyager --all-targets -- -D warnings` (filtered to one line per diagnostic)
+after each batch of edits that touches a `.rs` file under
 `crates/voyager`, the fmt/clippy/test line above as a `Stop` gate, and a re-injection of
 the invariants above after a compaction. The protocol check is not hooked; run it after
 changing `main.rs`, `control` or `uci`. Don't invoke them by hand — you'd pay for
@@ -129,3 +130,7 @@ protocol: median of repeated runs, node count checked first, A/B in ABBA order. 
 claimed as a speedup goes through it. `examples/sprt.rs` drives fastchess with D-41's
 settings fixed, and every functional patch needs a pass; results go in `docs/sprt.md`. Both
 are documented in README.md.
+
+`target/release/voyager bench` is D-39's functional signature: one `Nodes searched` total over
+the committed positions at `bench::DEPTH`. A functional commit puts its new count in the
+message as `Bench: <N>` and adds a row to `docs/benchmarks.md`. A speedup leaves it unchanged.

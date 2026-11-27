@@ -23,6 +23,7 @@ run() {
 
 export CARGO_TARGET_DIR=target/claude
 run "cargo fmt --all --check" cargo fmt --all --check
-run "cargo clippy --workspace" cargo clippy --workspace --all-targets --message-format short -- -D warnings
+out=$(cargo clippy --workspace --all-targets --message-format short -- -D warnings 2>&1) ||
+  fail "cargo clippy --workspace" "$(printf '%s' "$out" | .claude/hooks/clippy-filter.sh)"
 run "cargo test --workspace" cargo test --workspace -q
 exit 0

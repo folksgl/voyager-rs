@@ -71,7 +71,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ~8s + 0.08s | STC self-play time control, adjudication on | D-41 |
 | 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
 | draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |
-| 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs` (S4.10 adds the depth) | D-39 |
+| 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs`, searched to depth 6 (`bench::DEPTH`, sized at S4.10) in a 16 MiB table (`bench::HASH_MB`) cleared before each position | D-39 |
 | 5 timed + 1 warm-up runs per command, ABBA-interleaved; start refused above load 0.5 | Timing protocol defaults (`examples/timing.rs`) | D-44 |
 | depth 5 + sampled differentials | Per-push perft gate | D-40 |
 | depth 6+, full-corpus differentials, slow non-bulk unhashed run | Nightly / on-demand perft gate | D-40 |

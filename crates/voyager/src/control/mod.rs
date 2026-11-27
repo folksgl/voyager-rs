@@ -53,7 +53,7 @@ pub type Sink = Sender<Response>;
 pub type Input = Result<Command, UciParseError>;
 
 /// The worker's stack: 8 MiB rather than Rust's 2 MiB default (D-24, CONSTANTS).
-const SEARCH_STACK: usize = 8 * 1024 * 1024;
+pub(crate) const SEARCH_STACK: usize = 8 * 1024 * 1024;
 
 /// What `id` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -19,8 +19,8 @@ than being forced public by a crate boundary. See
 | `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
 | `uci`      | `src/uci/`      | UCI protocol codec covering all of `docs/uci.md` in both directions: `Command` and `Response` each parse and render, and `resolve` (D-38's move-token resolution by generation). No I/O, no state. |
 | `control`  | `src/control/`  | Game control: the `Game` (root, moves, repetition keys), the D-36 `Options`, and the `Engine`, which owns the search thread's lifecycle (`go`/`stop`/`ponderhit`/`quit`, one `bestmove` per `go`). Commands arrive on a channel and responses leave on one; `Engine::run` is the control loop. |
-| `bench`    | `src/bench.rs`  | D-39's committed `bench` position set: 50 real-game FENs, chosen once by a recorded stride rule over the position corpus and pinned. _Not yet:_ the `bench` command (S4.10). |
-| —          | `src/main.rs`   | The `voyager` binary: a stdin reader thread parses lines into commands for `control::Engine::run`, and a writer thread is stdout's only owner. **The only I/O in the workspace.**                                                                                                         |
+| `bench`    | `src/bench.rs`  | D-39's committed `bench` position set: 50 real-game FENs, chosen once by a recorded stride rule over the position corpus and pinned, and `run`, which searches them to the fixed depth for `voyager bench`. |
+| —          | `src/main.rs`   | The `voyager` binary: `voyager bench` prints the signature and exits; otherwise a stdin reader thread parses lines into commands for `control::Engine::run`, and a writer thread is stdout's only owner. **The only I/O in the workspace.**                                                                                                         |
 
 Modules layer one way, and the binary target sits on top of all of them:
 
@@ -78,29 +78,6 @@ cargo run --release --example perft -- --suite --max-depth 5 --stats   # capture
 cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk
 ```
 
-## Strength testing (SPRT)
-
-D-41: no functional patch merges without a passing SPRT. `examples/sprt.rs` drives `fastchess`
-with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book, logistic
-Elo bounds `[0, 10]` (or `[-10, 0]` with `--bounds nonreg`), adjudication on. How to build the
-base engine, where the book comes from and the results log are in `docs/sprt.md`.
-
-```sh
-cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
-```
-
-## Timing
-
-D-44's protocol: median wall-clock over repeated runs, with the node count checked first. Any
-command that prints `Nodes searched: <N>` works. Perft stands in until the `bench` command
-(S4.10) exists. The rules and the dry-run results are in `docs/benchmarks.md`.
-
-```sh
-cargo build --release --example perft --example timing
-target/release/examples/timing "target/release/examples/perft --depth 6"
-target/release/examples/timing "BASE COMMAND" "NEW COMMAND"   # A/B: same nodes, lower median?
-```
-
 The last is D-40's authoritative run: optimized with debug assertions on (`[profile.perft]`),
 no magic table, and the lazy legality filter compared with making every move. The depth-5
 suite also runs as `cargo test --release -p voyager -- --ignored standard_suite`.
@@ -116,6 +93,41 @@ The committed 10,000-row sample runs in every `cargo test`. The full 200,000 row
 `VOYAGER_POSITION_CORPUS=$(realpath ../training/data/position_corpus/positions.tsv) cargo test --release -p voyager --test position_corpus -- --ignored`.
 The path must be absolute: integration tests run from `crates/voyager`, so a path relative to the
 repo root isn't found.
+
+## Strength testing (SPRT)
+
+D-41: no functional patch merges without a passing SPRT. `examples/sprt.rs` drives `fastchess`
+with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book, logistic
+Elo bounds `[0, 10]` (or `[-10, 0]` with `--bounds nonreg`), adjudication on. How to build the
+base engine, where the book comes from and the results log are in `docs/sprt.md`.
+
+```sh
+cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
+```
+
+## Bench
+
+`voyager bench` is D-39's functional signature: the 50 positions in `src/bench.rs`, searched
+to `bench::DEPTH` (6) single-threaded, in a 16 MiB table cleared before each one. It prints one
+line per position, then `Total time (ms)`, `Nodes searched` and `Nodes/second`, and exits.
+A speedup must leave `Nodes searched` unchanged. A functional commit states the new count as
+`Bench: <N>` in its message.
+
+```sh
+cargo build --release && target/release/voyager bench
+```
+
+## Timing
+
+D-44's protocol: median wall-clock over repeated runs, with the node count checked first. Any
+command that prints `Nodes searched: <N>` works; `voyager bench` is the one D-44 means. The
+rules, the dry-run results and the signature history are in `docs/benchmarks.md`.
+
+```sh
+cargo build --release --example timing
+target/release/examples/timing "target/release/voyager bench"
+target/release/examples/timing "BASE COMMAND" "NEW COMMAND"   # A/B: same nodes, lower median?
+```
 
 ## References
 

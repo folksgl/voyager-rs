@@ -5,6 +5,10 @@
 //! - the codec in `uci`
 //! - game state, options and the search lifecycle in `control`
 //!
+//! **Modes.** `voyager bench` runs D-39's functional signature (`voyager::bench`), prints
+//! one line per position and then the totals, and exits. Any other invocation speaks UCI on
+//! stdin and stdout.
+//!
 //! **Threads.** Three threads, joined by two channels of typed values:
 //! - The **reader** (`uci-reader`) is D-37's dedicated stdin reader. It parses each line into a
 //!   [`Command`] and sends it to the control loop. At EOF it drops its sender, which closes the
@@ -36,6 +40,9 @@ fn main() -> Result<()> {
     // Parsed once, before the first command, so a bad net fails at startup rather than at
     // the first `go`.
     let net = Arc::new(voyager::eval::net::load()?);
+    if std::env::args().nth(1).as_deref() == Some("bench") {
+        return bench(&net);
+    }
 
     let (commands, incoming) = mpsc::channel::<Input>();
     let (out, outgoing) = mpsc::channel::<Response>();
@@ -58,6 +65,26 @@ fn main() -> Result<()> {
     writer
         .join()
         .map_err(|_| anyhow!("the writer thread panicked"))?;
+    Ok(())
+}
+
+/// `voyager bench`: the per-position counts, then the totals in the form `OpenBench` reads.
+/// `examples/timing.rs` needs the single `Nodes searched` line.
+fn bench(net: &voyager::eval::Network) -> Result<()> {
+    let total = voyager::bench::POSITIONS.len();
+    // `run` calls back on its worker thread, which a lock can't be sent to; `Stdout` can.
+    let mut out = std::io::stdout();
+    let summary = voyager::bench::run(net, voyager::bench::DEPTH, |index, nodes| {
+        // A closed stdout is not worth failing the count over: the totals still print.
+        let _ = writeln!(out, "position {}/{total}: {nodes} nodes", index + 1);
+    })?;
+    let mut out = out.lock();
+    let millis = summary.elapsed.as_millis().max(1);
+    let nps = u128::from(summary.nodes) * 1000 / millis;
+    writeln!(out, "Total time (ms): {millis}")?;
+    writeln!(out, "Nodes searched: {}", summary.nodes)?;
+    writeln!(out, "Nodes/second: {nps}")?;
+    out.flush()?;
     Ok(())
 }
 

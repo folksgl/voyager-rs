@@ -2,7 +2,7 @@
 //!
 //! S1.10's perft NPS is the number that matters, and this one exists so that when NPS moves,
 //! it can be said whether make/unmake moved with it. Baseline only — there is no target here,
-//! and D-44 does not govern until `bench` exists at S4.10.
+//! and D-44 governs `voyager bench`, not this.
 //!
 //! Two workloads, because they answer different questions:
 //!
