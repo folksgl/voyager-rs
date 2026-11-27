@@ -91,7 +91,8 @@ A new bench target needs `harness = false` in its `[[bench]]` section, or criter
 reaches criterion and isn't rejected by libtest's argument parser as "Unrecognized option".
 Keep it that way. Record each baseline in `docs/benchmarks.md`.
 
-Criterion gotchas (verified against the criterion 0.5.1 source and cargo 1.100):
+Criterion gotchas (verified against the criterion 0.8.2 source and cargo 1.100; the
+`CRITERION_HOME` lookup and the baseline flags are unchanged since 0.5.1):
 
 - **Compare two revisions with a worktree.** Never stash, and never check out over the working tree:
   ```sh

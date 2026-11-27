@@ -22,8 +22,9 @@
 #![allow(missing_docs)]
 
 use std::cell::RefCell;
+use std::hint::black_box;
 
-use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use voyager::board::{Bitboard, Position, Square};
 use voyager::movegen::{Magic, PerftMode, RayWalk, SlidingAttacks, divide_with};
 use voyager::notation::fen;

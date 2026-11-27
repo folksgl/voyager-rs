@@ -40,7 +40,7 @@ it invalidates cross-row comparison, so it is recorded rather than assumed.
 | Toolchain  | `rustc 1.98.1 (48a229cea 2026-09-01)`, stable, edition 2024 |
 | Target CPU | `x86-64-v3`, pinned in `.cargo/config.toml` (D-2)           |
 | Profile    | `[profile.bench]` — `lto = "thin"`, `codegen-units = 1`     |
-| Harness    | criterion 0.5, 100 samples, median reported                 |
+| Harness    | criterion 0.8 from 2026-11-27 (0.5 before), 100 samples, median reported |
 
 **This is a Zen 3 part, which is the exact hazard D-7 names for PEXT:** `_pext_u64` is a
 single fast instruction here and microcoded on Zen 1–2, so a PEXT measurement taken on this

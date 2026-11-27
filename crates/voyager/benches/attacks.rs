@@ -15,7 +15,9 @@
 // on missing docs.
 #![allow(missing_docs)]
 
-use criterion::{Criterion, Throughput, black_box, criterion_group, criterion_main};
+use std::hint::black_box;
+
+use criterion::{Criterion, Throughput, criterion_group, criterion_main};
 use voyager::board::{Bitboard, Square};
 use voyager::movegen::{Magic, RayWalk, SlidingAttacks};
 

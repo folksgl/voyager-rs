@@ -20,7 +20,7 @@ voyager = { path = "crates/voyager", version = "0.1.0" }
 voyager-nnue = { path = "../nnue/crates/voyager-nnue", version = "=0.1.0" }
 
 thiserror = "2"
-criterion = "0.5"
+criterion = "0.8"
 anyhow = "1"
 sha2 = "0.11"
 
