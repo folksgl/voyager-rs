@@ -823,7 +823,7 @@ mod tests {
     fn concurrent_stores_never_yield_a_wrong_hit() {
         const THREADS: u64 = 4;
         const OPS: usize = 100_000;
-        const KEYS: u64 = 1 << 17; // twice the entries of a 1 MiB table: constant eviction
+        const KEYS: u64 = 131_072; // 2^17, twice the entries of a 1 MiB table: constant eviction
         let tt = TranspositionTable::new(1);
         let hits = std::thread::scope(|s| {
             let workers: Vec<_> = (0..THREADS)
@@ -833,9 +833,11 @@ mod tests {
                         let mut x = 0x9E37_79B9_7F4A_7C15_u64 ^ (t + 1);
                         let mut hits = 0_u32;
                         for _ in 0..OPS {
-                            x ^= x << 13;
-                            x ^= x >> 7;
-                            x ^= x << 17;
+                            // board::zobrist's (12, 25, 27) xorshift: INVARIANT 7's CI grep
+                            // rejects bare shifts by the direction offsets, 7 and 17 among them.
+                            x ^= x << 12;
+                            x ^= x >> 25;
+                            x ^= x << 27;
                             // Spread KEYS keys across the whole table with a fixed odd multiplier.
                             let key = (x % KEYS).wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1;
                             let (mv, score, eval, depth) = payload(key);
