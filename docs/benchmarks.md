@@ -10,7 +10,7 @@ functional signature and median wall-clock of the same `bench` as the speed metr
 `bench` is a search at fixed depth and does not exist until S4.10. Until then the numbers
 here are **development baselines**, not D-44 signatures: they localize a regression to a
 module, and nothing in the invariants hangs off them yet. When S4.10 lands, D-44's rules
-take over and this file gains the `bench` rows.
+take over and this file gains the `bench` rows, measured by the timing protocol below (S3.3).
 
 ## Running them
 
@@ -84,6 +84,65 @@ than the ray walk and moves the *ratio*, not just both numbers. The same code me
 2.73x and 2.95x on the same afternoon, entirely as a function of what else was running.
 `uptime` before a run is now part of the protocol, not a courtesy.
 
+## The timing protocol (D-44, S3.3)
+
+D-44's speed metric is the median wall-clock time of repeated runs of the same `bench`, and
+INVARIANT 37 adds that a speedup must leave the node count byte-identical. The tool that
+measures both is `examples/timing.rs`:
+
+```sh
+cargo build --release --example perft --example timing
+target/release/examples/timing "target/release/examples/perft --depth 6"           # one command
+target/release/examples/timing --runs 7 "BASE COMMAND" "NEW COMMAND"               # A/B
+```
+
+It runs any command that prints one `Nodes searched: <N>` line. The perft example prints it,
+and S4.10's `bench` must print it too. Until S4.10 exists, perft is the stand-in workload.
+
+The rules it enforces:
+
+1. **An idle machine.** It refuses to start while the 1-minute load average is above
+   `--max-load` (default 0.5), and it prints the load at the start and at the end. This is the
+   S1.6 lesson: a co-resident process moves even within-run ratios.
+2. **Warm-up first.** One untimed run per command by default. It also confirms each command
+   works and, for an A/B, that both print the same node count. A mismatch stops the session
+   before any timing.
+3. **Median of at least 3 timed runs, 5 by default.** One run is never evidence, per the noise
+   floor above.
+4. **An A/B is interleaved ABBA.** Pairs alternate which side runs first, so a steady drift
+   lands on both sides equally.
+5. **The node count comes before the clock.** Every run of a command must print the same count
+   (otherwise it's non-determinism, INVARIANT 33). For an A/B, a count that moves is a
+   functional change, exit 1, whatever the times say (INVARIANT 37).
+6. **The environment is recorded:** commands, run counts, load and governor, so a pasted
+   result carries its conditions. Under WSL2 the governor is "unavailable": D-44's "pinned
+   governor" can't be met on this machine, and its numbers are development-grade.
+
+Wall-clock is measured from outside the process, so the engine's own clock can't misreport it.
+To pin a CPU, put `taskset -c N` in the command.
+
+### Dry runs, 2026-11-27 (stand-in: perft startpos depth 6, 119,060,324 nodes)
+
+Each session started at a load average between 0.37 and 0.39.
+
+| Session | Base median | New median | Verdict | Spread (base / new) |
+| --- | --- | --- | --- | --- |
+| One command | 1.008 s | — | — | 3.0% |
+| The same command twice (self A/B) | 1.017 s | 1.007 s | "faster", 1.010×, new won 3 of 5 pairs | 4.4% / 2.7% |
+| Ray walk vs magic | 1.235 s | 1.025 s | faster, 1.205×, new won 5 of 5 pairs | 6.3% / 19.9% |
+| Depth 5 vs depth 6 | — | — | functional change, 4,865,609 → 119,060,324, exit 1 (caught at warm-up) | — |
+| Load above `--max-load` | — | — | refused, exit 1 | — |
+
+**The self A/B is the finding.** D-44's rule read literally, "a lower median is faster",
+called an identical binary 1.0% faster. On this machine a median difference of about 1% is
+noise, and a single session's spread runs 3–20%. The tool prints the pair count and the spreads
+next to the verdict for exactly this reason. Until a noise threshold is decided, treat a
+speedup inside the self-A/B spread as unproven, and repeat the session.
+
+The ray-walk vs magic ratio (1.2×) is far below the slider-only benches (about 11×): bulk
+perft spends most of its time making moves and generating, not looking up attacks. That is
+S4.10's backend question to settle on the real `bench`.
+
 ## Results
 
 Throughput is criterion's own. "Median" is the middle estimate of criterion's confidence
@@ -107,6 +166,27 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 | S1.7       | `make_unmake/game_replay` | time / 33 pairs   | 16.22 µs | 2.035 Mpair/s | **Optimized, `debug_assertions` on** — `assert_consistent` costs 12.8×.  |
 | S1.7       | `make_unmake/move_types` | time / 16 pairs    | 7.308 µs | 2.189 Mpair/s | Optimized, assertions on. 12.9× the release figure.                       |
 | S1.7       | `make_unmake/game_replay` | time / 33 pairs   | 1.057 ms | 31.21 Kpair/s | **Dev profile** (unoptimized, assertions on) — 834× release. See below.  |
+| S1.8       | `movegen/generate`       | time / 130 moves   | 198.1 ns | 656.2 Melem/s | Four positions. Baseline; S4.9's picker must keep generation byte-identical. rustc 1.100.0. |
+| S1.8       | `movegen/legal_filter`   | time / 130 moves   | 428.5 ns | 303.4 Melem/s | `CheckInfo::new` per position, `is_legal` per move. Baseline. rustc 1.100.0. |
+| S1.8       | `parse/fen`              | time / 8 records   | 1.592 µs | —             | **+10% vs the base commit's 1.443 µs** with the S4 path unchanged — layout. See below. |
+| S1.10      | `perft/startpos_d5_bulk_magic`   | time / 4,865,609 nodes | 32.45 ms | 150.0 Mnps | **Floor ≥ 5 Mnps: met, 30×.** Median of three. rustc 1.100.0. |
+| S1.10      | `perft/startpos_d5_bulk_raywalk` | time / 4,865,609 nodes | 37.07 ms | 131.3 Mnps | **1.14× the magic count** (runs 1.141, 1.142, 1.156). The 2.5× gate is missed — see below. |
+| S1.10      | `perft/kiwipete_d4_bulk_magic`   | time / 4,085,603 nodes | 24.91 ms | 164.0 Mnps | Baseline. Median of three. |
+| S1.10      | `perft/slider_lookups_magic`     | time / 1,917,467 lookups | 3.081 ms | 622.3 Melem/s | The startpos-d5 count's own slider queries, replayed: 1.61 ns each. |
+| S1.10      | `perft/slider_lookups_raywalk`   | time / 1,917,467 lookups | 7.307 ms | 262.4 Melem/s | 3.81 ns each: **2.37× the magics on real perft occupancies** (runs 2.368, 2.366, 2.378). |
+| S1.9       | `movegen/evasions`               | time / 8 nodes     | 420.7 ns | 19.02 Melem/s | Whole in-check node: `CheckInfo`, `evasions`, `is_legal` per move. Eight corpus positions. **3.24× generate-and-filter: gate ≥ 2× met** (runs 3.34, 3.22, 3.24). Slow machine — see below. |
+| S1.9       | `movegen/generate_in_check`      | time / 8 nodes     | 1.374 µs | 5.822 Melem/s | The same nodes with `generate` in place of `evasions`. |
+| S1.9       | `movegen/generate`               | time / 130 moves   | 263.5 ns | 493.4 Melem/s | Same output; `pawn_moves` now takes the check mask. 0.62× `legal_filter` in-run, against 0.60× with `#[inline(always)]`. |
+| S1.9       | `movegen/legal_filter`           | time / 130 moves   | 428.2 ns | 303.6 Melem/s | `is_legal` unchanged, yet 24% slower than this session's earlier 345.7 ns: the drift. |
+| S1.9       | `perft/startpos_d5_bulk_magic`   | time / 4,865,609 nodes | 42.86 ms | 113.5 Mnps | In-check nodes now generate evasions. **Floor ≥ 5 Mnps: met, 23×.** 10.97× the slider replay in-run, against 10.53× at S1.10. |
+| S1.9       | `perft/kiwipete_d4_bulk_magic`   | time / 4,085,603 nodes | 32.37 ms | 126.2 Mnps | 8.29× the slider replay in-run, against 8.08× at S1.10. |
+| S1.9       | `perft/slider_lookups_magic`     | time / 1,917,467 lookups | 3.905 ms | 491.0 Melem/s | No code change on this path, yet +27% vs S1.10: the measure of how slow the machine was. |
+| S4.1       | `movegen/is_pseudo_legal`        | time / 260 probes  | 982.7 ns | 264.6 Melem/s | Baseline, no gate: each position's own moves plus the previous position's, about half rejected. 3.8 ns per move. Median of three (980.0, 997.5, 982.7). |
+| S4.1       | `movegen/generate`               | time / 130 moves   | 253.8 ns | 512.1 Melem/s | Castling now goes through the shared `available_castlings` table; output unchanged (perft and the exhaustive scan). No regression against S1.9's 263.5 ns. |
+| S4.1       | `movegen/legal_filter`           | time / 130 moves   | 509.3 ns | 255.3 Melem/s | `is_legal` unchanged. An interleaved A/B against a build with `is_pseudo_legal` stubbed gave medians of 553 and 556 ns: S4.1 doesn't move it, and the gap from 428.2 ns is the machine. |
+| S4.4       | `tt/store`                       | time / 55,031 keys | 1.0117 ms | 54.4 Melem/s | Baseline, no gate: the keys of every position two plies from the 50 `bench` FENs, into a 16 MiB table that fills as it goes. 18 ns per store. Median of three (1.1257, 1.0067, 1.0117 ms); load average 0.62. |
+| S4.4       | `tt/probe_hit`                   | time / 55,031 keys | 781.9 µs  | 70.4 Melem/s | The same keys, all stored. 14 ns per probe, most of it the cache miss. Median of three (802.9, 778.8, 781.9 µs). |
+| S4.4       | `tt/probe_miss`                  | time / 55,031 keys | 670.2 µs  | 82.1 Melem/s | The same keys in an empty table: four empty slots read. 12 ns per probe. Median of three (670.2, 704.0, 663.5 µs). |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
 surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates
@@ -191,6 +271,11 @@ reasoning, recorded so a later reader does not have to reconstruct it:
 This is a deferral, not a waiver. If S1.10 comes in under 2.5×, the magics are back on trial
 and this row is the evidence trail.
 
+**Closed 2026-11-26 by the project owner.** S1.10 came in at 1.14×. The 2.5× gate was
+mis-specified: it measured how large a share of perft the sliders are, not how good the magics are.
+The magics stay. Whether they are the right backend is now a question for the engine as a whole, at
+S4.10. See "S1.8 and S1.10" below.
+
 Criterion baseline saved as `S1.6`. Compare against it with
 `cargo bench -p voyager --bench attacks -- --baseline S1.6`.
 
@@ -229,14 +314,105 @@ here rather than decided now.
 For scale, the same effect is already visible in the S1.7 suite: the 10,000-playout round-trip
 test walks 200,000 make/unmake pairs and takes 7.2 s of `cargo test`'s 7.7 s total.
 
+### S1.8 and S1.10: what the generator costs, and what the 2.5× gate measures
+
+Every row from here down was measured under **rustc 1.100.0**, not the 1.98.1 of the setup table,
+so it compares with the rows above it only through ratios taken inside one run.
+
+**S1.7's open question is settled.** The dev profile stays as it is. `cargo test` runs only T0:
+the edge cases, the differentials over small samples, and the suite at debug-sized depths, adding
+about 2.5 s of CPU. Depth 5 and the authoritative run live in T1 and T2, under `--release` and the
+new `[profile.perft]` (optimized, with debug assertions on).
+
+**The correctness runs**, which are not criterion benches but are the budget S1.12's tiers have to
+fit. All passed with no mismatch.
+
+| Run | Command | Wall-clock |
+| --- | ------- | ---------- |
+| T1: suite, depths 1–5, bulk, magics | `cargo run --release --example perft -- --suite --max-depth 5` | 2.9–3.2 s (153–169 Mnps) |
+| T1: the same as an ignored test | `cargo test --release -p voyager -- --ignored standard_suite` | 3.4 s |
+| T1: breakdowns, depths 1–5 | `… --suite --max-depth 5 --stats` | 23.0 s |
+| T1: D1–D5 fuzz, random legal games | `cargo test --profile perft -p voyager -- --ignored every_differential` | 10.7 s |
+| T2: authoritative, depths 1–5 | `cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk` | 670 s (0.7 Mnps) |
+| T2: `ep-pins` depth 6, authoritative | the same with `--fen … --depth 6` | 13.6 s |
+
+The authoritative rate, 0.7 Mnps against bulk's 150, is the cost of everything it adds at once:
+every leaf played, `assert_consistent` and the key oracles at every make and unmake, the ray walk,
+and every pseudo-legal move made a second time by the eager legality oracle.
+
+**The 2.5× gate is missed, and the reason is arithmetic, not the magics.** S1.6 deferred its verdict
+here: "if S1.10 comes in under 2.5×, the magics are back on trial". It came in at **1.14×** on the
+startpos count, and at 1.06–1.26× across the suite (highest on the `ep-pins` endgame, where rays
+are longest; whole suite 1.10×). The replay benches say why. The startpos depth-5 count makes
+1,917,467 slider lookups, about 0.4 per leaf, and under the magics they take 3.08 ms of a 32.45 ms
+perft: **9.5%**. Swapping in the ray walk adds 7.31 − 3.08 = 4.23 ms, which predicts a ratio of
+(32.45 + 4.23) / 32.45 = **1.13×** against the 1.14× measured. With sliders at a tenth of the work,
+no slider backend could move a whole bulk perft by 2.5×. Reaching it would need the ray walk's lookups
+to cost 1.5× everything else the generator does.
+
+The attack-level number on these real occupancies is **2.37×**, below S1.6's synthetic 2.95× and
+below its 3× gate. S1.6 expected real boards to raise the ratio (longer rays). The opening tree
+lowers it instead: many of its queries come from pieces still boxed in on the back rank, where the
+ray walk stops after a step. That makes it a lower bound for middlegames and endgames rather than a
+representative figure.
+
+**Decided 2026-11-26 (project owner): the gate is closed as mis-specified, and the magics stay.**
+S1.8's plan (§7 T2) recorded in advance that the whole-generator ratio was probably bounded this way,
+and left the reading of a miss to the owner. The evidence above is what that decision rests on: the
+magics are worth 14% of bulk-perft speed at the opening, and they cost 840 KiB of tables. Neither
+number answers whether they belong in the engine. With NNUE evaluation dominating a search node,
+the sliders' share of the time shrinks further. Meanwhile the tables start competing with the net's
+weights and the transposition table for cache, which is the case D-7 names for the smaller-table
+methods ("a D-44 question"). So the real test moves to **S4.10** (pending targets below): `bench`
+wall-clock with the magics against the ray walk, and against a smaller-table backend if one is
+written. D-7 is unchanged.
+
+**`parse/fen` moved +10% with its code unchanged.** Same machine, same compiler, three runs each:
+the base commit (`3a37e15`) parses the corpus in 1.443 µs and this change in 1.592 µs. The FEN
+rule-S4 path calls `is_attacked_by`, which now delegates to `is_attacked_through`. Restoring the
+old standalone body measured the same (1.59 µs), and so did an `#[inline]` hint (1.59 µs), so the
+delegation is not the cost. The likely cause is the one the S1.6 section found for an untouched
+`bishop_raywalk`: code layout, with 64 KiB of new tables and a few thousand lines in the same
+object. It is recorded rather than smoothed over. The base commit itself is already 1.7× S1.5's
+846 ns, which predates this work and spans a compiler upgrade (1.98.1 to 1.100.0) as well as the
+FEN hardening since.
+
+### S1.9: what the evasion generator buys, and what the mask cost
+
+**The gate is met by a wide margin.** On the eight in-check positions the bench pins (the first
+eight in-check real-game rows of the committed corpus sample), a whole node costs 336.9 ns with
+`evasions` against 1.072 µs with `generate`, a ratio of 3.18×. D-20 justified a third generation
+path with ≥ 2×. Most of the saving is in the filter, not in generation: an in-check node from
+a real game has about 30 pseudo-legal moves and only 0–7 legal ones. `evasions` hands
+`is_legal` a few king steps plus the moves that land on the check line.
+
+**Sharing `pawn_moves` with the evasion generator costs `generate` a few percent, and that cost
+stays.** The pawn code takes the check mask as a parameter, and bulk generation passes
+`Bitboard::FULL`. Measured back to back against a scratch copy that ignored the mask, it cost
+2.8% (233.2 ns against 226.8 ns, three interleaved pairs). Forcing `pawn_moves` inline with
+`#[inline(always)]` let the `FULL` mask fold away and bought that back with interest (206 ns).
+But the project rule is to **leave inlining to the compiler and use no inlining attributes while
+the engine is being built** (2026-11-27). So the attribute was removed, along with a
+pre-existing `#[inline]` on `eval::evaluate`. Revisit it only with a profile of the finished
+search, not a microbenchmark.
+
+**The final rows were measured on a machine about 25% slower than the session's earlier runs.**
+`legal_filter` and the slider replay are unchanged code, and they slowed by 24% and 22% between
+the run with the attribute and the run without it. So the rows above are read as in-run ratios
+against unchanged code: `generate` is 0.62× `legal_filter` (0.60× with the attribute), and the startpos perft is 10.97× the slider replay (10.55× with the attribute, 10.53× at
+S1.10). The evasion gate is a ratio within one run too, and it held at 3.18× with the attribute
+and 3.24× without.
+
+**Perft's own work moved about 4%** against the slider replay. It now generates evasions at
+in-check nodes, which are rare in these trees, and `generate` carries the mask. The authoritative run (T2: checked, ray walk, depths 1–5) took 598 s at 0.8 Mnps, with
+**0 mismatches**, and it now also verifies the evasion set equality at each in-check node.
+
 ### Pending targets
 
 Recorded here when the checkpoint that owns them lands.
 
 | Checkpoint | Bench                             | Gate                                                                                                   |
 | ---------- | --------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| S1.8       | `movegen/{generate,legal_filter}` | Baseline. S4.9's picker must later leave this byte-identical (INVARIANT 11).                           |
-| S1.9       | `movegen/evasions`                | **≥ 2× generate-and-filter**, D-20's stated justification for a third generation path.                 |
-| S1.10      | `perft/startpos_d5_bulk_magic`    | Absolute NPS baseline; **floor ≥ 5 Mnps**; **magic ≥ 2.5× ray-walk** — also carries S1.6's deferred verdict. |
-| S1.11      | differentials                     | Sampled tier **≤ 3 min** wall-clock.                                                                   |
+| S1.11      | differentials                     | Sampled tier **≤ 3 min** wall-clock. Both halves are in, plus S4.1's pseudo-legality check. 2026-11-27: the 10,000-row sample takes 0.74 s in a debug build, the full 200,000 rows 1.70 s in release. The gate itself is S1.12's tiering to enforce. |
+| S4.10      | `bench` wall-clock by backend     | D-7's backend question, moved here from S1.10's closed gate: magics against the ray walk (and a smaller-table backend if one exists), median of the same `bench`, D-44's protocol (`examples/timing.rs`). The command must print one `Nodes searched: <N>` line for the harness to read. Whether it's a CLI argument or a UCI command is S4.10's call; D-35 sanctions only `go perft` as a protocol extension. |
 | S1.12      | CI tiers                          | Per-push tier **≤ 10 min** — D-40's whole tiering argument rests on this.                              |

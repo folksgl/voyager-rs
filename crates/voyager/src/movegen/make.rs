@@ -595,9 +595,9 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------------------
-    // The randomized playout. `movegen::generate` does not exist until S1.8, so the driver
-    // below is a `#[cfg(test)]` shim that emits pseudo-legal candidates. That is deliberate and
-    // sufficient: this test proves the **inverse** right, not the rules — S1.8's perft is what
+    // The randomized playout. It was written before S1.8's `movegen::generate` existed, so the
+    // driver below is a `#[cfg(test)]` shim that emits pseudo-legal candidates. That is still
+    // deliberate and sufficient: this test proves the **inverse** right, not the rules — S1.8's perft is what
     // proves the rules — and an inverse does not care whether the move left a king en prise.
     // The shim lives in `movegen::test_support`, shared with the evaluation's feature tests.
     // ---------------------------------------------------------------------------------------

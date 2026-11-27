@@ -17,7 +17,7 @@
 //!
 //! Note what this does *not* solve: D-7 says plainly that the ray walk "validates attack
 //! generation, not legality". D-12's lazy legality filter has its own self-consistency
-//! problem, and D-40's `derived.db` differential is the gate for that one. Two gates,
+//! problem, and D-40's differential against python-chess is the gate for that one. Two gates,
 //! two different failures, neither a substitute for the other.
 //!
 //! # Static dispatch
@@ -179,7 +179,7 @@ pub fn king_attacks(square: Square) -> Bitboard {
 /// accepts, and having one walk rather than two is what lets S1.6's exhaustive test compare
 /// magics against the oracle instead of against a second copy of the oracle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Direction {
+pub(super) enum Direction {
     /// Toward rank 8.
     North,
     /// Toward rank 1.
@@ -199,7 +199,9 @@ enum Direction {
 }
 
 /// Moves every square in `bb` one step in `direction`.
-const fn step(direction: Direction, bb: Bitboard) -> Bitboard {
+///
+/// Shared with `movegen::rays`, whose between and line tables are walked with the same steps.
+pub(super) const fn step(direction: Direction, bb: Bitboard) -> Bitboard {
     match direction {
         Direction::North => north(bb),
         Direction::South => south(bb),
@@ -344,6 +346,23 @@ impl SlidingAttacks for RayWalk {
 /// ```
 #[must_use]
 pub fn is_attacked_by<S: SlidingAttacks>(position: &Position, square: Square, by: Color) -> bool {
+    is_attacked_through::<S>(position, square, by, position.occupied())
+}
+
+/// Whether any piece of colour `by` attacks `square` when the board's occupancy is
+/// `occupancy` rather than the position's own.
+///
+/// The occupancy only steers the sliders' rays; which pieces count as attackers is still read
+/// from the position. That split is what king-move legality needs (S1.8): the king is lifted
+/// out of the occupancy so it cannot shelter behind its own square on a checking ray, while
+/// every enemy piece still counts. [`is_attacked_by`] is this with the position's occupancy.
+#[must_use]
+pub(crate) fn is_attacked_through<S: SlidingAttacks>(
+    position: &Position,
+    square: Square,
+    by: Color,
+    occupancy: Bitboard,
+) -> bool {
     let them = position.by_color(by);
 
     // A pawn of colour `by` attacks `square` from exactly the squares a pawn of the *other*
@@ -359,7 +378,6 @@ pub fn is_attacked_by<S: SlidingAttacks>(position: &Position, square: Square, by
         return true;
     }
 
-    let occupancy = position.by_color(Color::White) | position.by_color(Color::Black);
     let queens = position.by_kind(PieceKind::Queen);
 
     let orthogonal = (position.by_kind(PieceKind::Rook) | queens) & them;
@@ -369,6 +387,35 @@ pub fn is_attacked_by<S: SlidingAttacks>(position: &Position, square: Square, by
 
     let diagonal = (position.by_kind(PieceKind::Bishop) | queens) & them;
     !diagonal.is_empty() && !(S::bishop_attacks(square, occupancy) & diagonal).is_empty()
+}
+
+/// Every piece, of either colour, that attacks `square` when the board's occupancy is
+/// `occupancy`.
+///
+/// As with [`is_attacked_through`], the occupancy steers only the sliders' rays and the
+/// attackers themselves are read from the position, so a caller simulating a move masks the
+/// result: S1.8's en-passant legality test removes the captured pawn from the attackers and
+/// both pawns from the occupancy, and asks whether anything of the enemy's is left aimed at
+/// the king. Pawns are found by the same reversed-colour trick [`is_attacked_by`] uses.
+#[must_use]
+pub(crate) fn attackers_to<S: SlidingAttacks>(
+    position: &Position,
+    square: Square,
+    occupancy: Bitboard,
+) -> Bitboard {
+    let pawns = (pawn_attacks(Color::Black, square)
+        & position.pieces(Color::White, PieceKind::Pawn))
+        | (pawn_attacks(Color::White, square) & position.pieces(Color::Black, PieceKind::Pawn));
+    let knights = knight_attacks(square) & position.by_kind(PieceKind::Knight);
+    let kings = king_attacks(square) & position.by_kind(PieceKind::King);
+
+    let queens = position.by_kind(PieceKind::Queen);
+    let orthogonal =
+        S::rook_attacks(square, occupancy) & (position.by_kind(PieceKind::Rook) | queens);
+    let diagonal =
+        S::bishop_attacks(square, occupancy) & (position.by_kind(PieceKind::Bishop) | queens);
+
+    pawns | knights | kings | orthogonal | diagonal
 }
 
 #[cfg(test)]
@@ -782,6 +829,76 @@ mod tests {
                         is_attacked_by::<RayWalk>(board, square, by),
                         expected.contains(square),
                         "{by:?} attacking {square:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The pieces whose forward attack sets, over `occupancy`, contain `square`.
+    fn attackers_by_walking_forward(
+        position: &Position,
+        square: Square,
+        occupancy: Bitboard,
+    ) -> Bitboard {
+        let mut attackers = Bitboard::EMPTY;
+        for from in position.by_color(Color::White) | position.by_color(Color::Black) {
+            let piece = position.piece_at(from).expect("occupied by construction");
+            let reach = match piece.kind {
+                PieceKind::Pawn => pawn_attacks(piece.color, from),
+                PieceKind::Knight => knight_attacks(from),
+                PieceKind::King => king_attacks(from),
+                PieceKind::Bishop => RayWalk::bishop_attacks(from, occupancy),
+                PieceKind::Rook => RayWalk::rook_attacks(from, occupancy),
+                PieceKind::Queen => RayWalk::queen_attacks(from, occupancy),
+            };
+            if reach.contains(square) {
+                attackers = attackers.set(from);
+            }
+        }
+        attackers
+    }
+
+    #[test]
+    fn attackers_to_agrees_with_walking_forward_from_every_piece() {
+        // D8 (S1.8): `attackers_to` works backward from the target with the reversed-colour
+        // pawn trick and the superpiece rays; this walks forward from each piece. Run over the
+        // position's own occupancy and over occupancies with a square lifted out — the way
+        // king-move and en-passant legality use it — and on both backends.
+        let mut state = 0x2545_f491_4f6c_dd1du64;
+        let records = [
+            "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+            "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+            "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+            "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1",
+        ];
+        let mut boards = vec![Position::startpos()];
+        boards.extend(
+            records
+                .iter()
+                .map(|r| crate::notation::fen::parse(r).unwrap()),
+        );
+        for board in &boards {
+            let occupied = board.occupied();
+            let mut occupancies = vec![occupied];
+            for _ in 0..8 {
+                state ^= state << 12;
+                state ^= state >> 25;
+                state ^= state << 27;
+                occupancies.push(occupied - Bitboard::from_square(square_of(state)));
+            }
+            for &occupancy in &occupancies {
+                for square in Square::ALL {
+                    let expected = attackers_by_walking_forward(board, square, occupancy);
+                    assert_eq!(
+                        attackers_to::<RayWalk>(board, square, occupancy),
+                        expected,
+                        "{square:?}"
+                    );
+                    assert_eq!(
+                        attackers_to::<crate::movegen::Magic>(board, square, occupancy),
+                        expected,
+                        "{square:?}"
                     );
                 }
             }

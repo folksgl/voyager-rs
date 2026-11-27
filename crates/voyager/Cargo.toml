@@ -48,5 +48,28 @@ harness = false
 name = "make_unmake"
 harness = false
 
+[[bench]]
+name = "movegen"
+harness = false
+
+[[bench]]
+name = "perft"
+harness = false
+
+[[bench]]
+name = "tt"
+harness = false
+
+# D-44's timing harness. Its unit tests run under `cargo test`, which skips example tests
+# unless told otherwise.
+[[example]]
+name = "timing"
+test = true
+
+# D-41's SPRT driver over fastchess; same reason.
+[[example]]
+name = "sprt"
+test = true
+
 [lints]
 workspace = true

@@ -105,7 +105,7 @@ decision is). Changing a rule means amending its record, with a stated reason â€
 25. The NNUE accumulator stack is per-thread, in `ThreadData`, one entry per ply. `Undo` and
     `Position` never carry evaluation state. Every incremental accumulator update is checked against
     a full refresh under `debug_assert!`. (D-9, D-24, D-25)
-26. `eval(pos) == eval(mirror(pos))` exactly (scores are side-to-move relative and `mirror()` swaps the side to move), enforced over `derived.db`'s corpus. `Position::mirror()`
+26. `eval(pos) == eval(mirror(pos))` exactly (scores are side-to-move relative and `mirror()` swaps the side to move), enforced over D-43's position corpus. `Position::mirror()`
     must also swap castling rights between sides and flip the en passant square consistently with the
     side to move â€” a mirror that only moves pieces makes the test weaker than it looks. (D-28, D-43)
 27. Contempt never enters the evaluation; it is applied only at `draw_score(ply)`. (D-28, D-30)
@@ -139,7 +139,8 @@ decision is). Changing a rule means amending its record, with a stated reason â€
 37. A speedup patch must leave the `bench` node count **byte-identical** and reduce median wall-clock
     time; if it changes the node count it is a functional change and needs an SPRT. (D-44, D-41)
 38. No test-suite result may override an SPRT verdict. (D-42)
-39. `derived.db` and `chess_analysis.db` stay read-only. Never fit on the upstream `evaluation`
-    column. SQLite returns bitboards as *signed* 64-bit â€” round-trip anything with h8 set â€” and
-    `result` is non-null only for the 47 terminal positions, where a mate score of 0 carries no sign.
-    (D-43)
+39. The position corpus is generated, never edited. Regenerate it with
+    `../training/position_corpus/build.py`, and commit the sample whole when it changes; never patch
+    a row by hand, because a hand-fixed row is a test that agrees with whatever the fixer believed.
+    Only tests read it; the engine never does. (`derived.db` and `chess_analysis.db`, which this
+    rule used to protect, no longer exist.) (D-43)

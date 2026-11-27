@@ -123,18 +123,24 @@ mod tests {
 
     #[test]
     fn an_unresolved_token_stops_the_game_before_it() {
-        // STUB(S1.8): every token is unresolved until generation exists. Once it does, use a
-        // sequence whose third token is illegal, and check that two moves were kept.
-        let e2e4: Move = "e2e4".parse().unwrap();
+        // The third token pushes a pawn into the pawn blocking it. The two moves before it
+        // are kept, with their keys, and nothing after it is played.
+        let tokens: Vec<Move> = ["e2e4", "e7e5", "e4e5", "g1f3"]
+            .iter()
+            .map(|t| t.parse().unwrap())
+            .collect();
         let mut game = Game::new();
         assert_eq!(
-            game.set(Position::startpos(), &[e2e4]),
+            game.set(Position::startpos(), &tokens),
             Err(GameError {
-                index: 0,
-                token: e2e4
+                index: 2,
+                token: tokens[2]
             })
         );
-        assert_eq!(game.position(), &Position::startpos());
-        assert_eq!(game.moves(), &[] as &[Move]);
+        assert_eq!((game.moves().len(), game.history().len()), (2, 2));
+        let expected =
+            fen::parse("rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq e6 0 2").unwrap();
+        assert_eq!(game.position(), &expected);
+        assert_eq!(game.history()[0], Position::startpos().key());
     }
 }

@@ -280,6 +280,25 @@ impl Position {
         self.by_color(color) & self.by_kind(kind)
     }
 
+    /// Every occupied square, of either colour.
+    #[must_use]
+    pub const fn occupied(&self) -> Bitboard {
+        Bitboard::from_bits(self.by_color(Color::White).bits() | self.by_color(Color::Black).bits())
+    }
+
+    /// The square `color`'s king stands on.
+    ///
+    /// Every position the crate builds has exactly one king a side — FEN rule S1 at the parser,
+    /// then legal play — so this is total rather than fallible: on a board with no king of that
+    /// colour, which nothing outside a test constructs, it answers a1 instead of panicking, and
+    /// debug builds assert the count.
+    #[must_use]
+    pub fn king_square(&self, color: Color) -> Square {
+        let mut kings = self.pieces(color, PieceKind::King);
+        debug_assert_eq!(kings.count(), 1, "{color:?} must have exactly one king");
+        kings.pop_lsb().unwrap_or(Square::A1)
+    }
+
     /// The side to move.
     #[must_use]
     pub const fn side_to_move(&self) -> Color {
@@ -697,9 +716,9 @@ impl Position {
     ///
     /// # What it deliberately does not check
     ///
-    /// Reachability and sanity. S1.8's `legal_destinations` builds a colour-flipped clone in
-    /// which the side not to move may be capturable, and generates from it (rec 3.2, D-40). A
-    /// position that could not arise in a game is not an inconsistent one.
+    /// Reachability and sanity. Tests build boards no game reaches — a king the side to move
+    /// could capture, material no promotion explains — and generate from them. A position that
+    /// could not arise in a game is not an inconsistent one.
     #[cfg(debug_assertions)]
     pub(crate) fn assert_consistent(&self) {
         for square in Square::ALL {
@@ -768,6 +787,23 @@ mod tests {
         assert_eq!(
             Position::startpos(),
             fen::parse(fen::STARTING_POSITION).expect("the starting FEN is valid")
+        );
+    }
+
+    #[test]
+    fn the_king_squares_and_occupancy_are_read_from_the_board() {
+        let start = Position::startpos();
+        assert_eq!(start.king_square(Color::White), Square::E1);
+        assert_eq!(start.king_square(Color::Black), Square::E8);
+        // Ranks 1, 2, 7 and 8.
+        assert_eq!(start.occupied(), Bitboard::from_bits(0xffff_0000_0000_ffff));
+
+        let endgame = fen::parse("8/8/3k4/8/8/8/1K6/8 w - - 0 1").expect("valid record");
+        assert_eq!(endgame.king_square(Color::White), Square::B2);
+        assert_eq!(endgame.king_square(Color::Black), Square::D6);
+        assert_eq!(
+            endgame.occupied(),
+            Bitboard::from_square(Square::B2) | Bitboard::from_square(Square::D6)
         );
     }
 
@@ -877,6 +913,9 @@ mod tests {
         assert_eq!(fen::serialize(&position), target);
     }
 
+    // `assert_consistent` exists only with debug assertions on; an optimized test build
+    // (`cargo test --release`, the T1 perft tier) compiles this out rather than failing.
+    #[cfg(debug_assertions)]
     #[test]
     fn every_construction_path_leaves_a_consistent_position() {
         let records = [
@@ -894,6 +933,9 @@ mod tests {
         Position::startpos().assert_consistent();
     }
 
+    // `assert_consistent` exists only with debug assertions on; an optimized test build
+    // (`cargo test --release`, the T1 perft tier) compiles this out rather than failing.
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "bitboards and mailbox disagree")]
     fn assert_consistent_catches_a_desynchronized_mailbox() {
@@ -902,6 +944,9 @@ mod tests {
         position.assert_consistent();
     }
 
+    // `assert_consistent` exists only with debug assertions on; an optimized test build
+    // (`cargo test --release`, the T1 perft tier) compiles this out rather than failing.
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "the main key is stale")]
     fn assert_consistent_catches_a_stale_key() {
@@ -910,6 +955,9 @@ mod tests {
         position.assert_consistent();
     }
 
+    // `assert_consistent` exists only with debug assertions on; an optimized test build
+    // (`cargo test --release`, the T1 perft tier) compiles this out rather than failing.
+    #[cfg(debug_assertions)]
     #[test]
     #[should_panic(expected = "the material counts are stale")]
     fn assert_consistent_catches_a_stale_material_count() {

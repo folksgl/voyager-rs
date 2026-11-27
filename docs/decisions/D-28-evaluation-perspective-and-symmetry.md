@@ -7,7 +7,7 @@ hard_to_reverse: false
 status: settled
 decided: 2026-09-04
 ratifies_existing_code: false
-one_line: Side-to-move-relative scores, strictly colour-symmetric, enforced over the derived.db corpus
+one_line: Side-to-move-relative scores, strictly colour-symmetric, enforced over the position corpus
 depends_on:
 - D-16
 - D-43
@@ -24,8 +24,9 @@ refs:
 ## Decision
 
 Scores are **side-to-move relative**, as negamax requires, and the evaluation is **strictly
-colour-symmetric**: `eval(pos) == eval(mirror(pos))` exactly, enforced by a test over `derived.db`'s
-position corpus (D-43). Contempt is kept out of the evaluation entirely and applied only at D-30's
+colour-symmetric**: `eval(pos) == eval(mirror(pos))` exactly, enforced by a test over D-43's
+position corpus (amended 2026-11-26: that is now the generated corpus that replaced the deleted
+`derived.db`). Contempt is kept out of the evaluation entirely and applied only at D-30's
 draw-scoring points (see INVARIANTS).
 
 This requires a primitive, **`Position::mirror()`** — flip the ranks, swap the colours, and mirror

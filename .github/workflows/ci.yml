@@ -52,7 +52,7 @@ jobs:
           fi
       # D-15 / INVARIANT 20: no allocation in the search path, and a stray `Position` clone
       # is invisible in review and catastrophic in a profile. `Position: Clone` stays — D-28's
-      # mirror, D-40's `legal_destinations` and the test harness all need it — so this greps
+      # mirror, `control::Game` and the test harness all need it — so this greps
       # the hot module rather than banning the impl. A deliberate clone carries a `CLONE-OK:`
       # comment on the same line naming the decision that permits it.
       - name: no incidental clones in movegen

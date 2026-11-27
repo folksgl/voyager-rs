@@ -66,7 +66,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-25†→ | [Evaluation architecture](D-25-evaluation-architecture.md) | NNUE in v1, trained in a separate project and inferred by its crate; Voyager owns the per-thread accumulator stack and a concrete evaluate call |
 | D-26 | [Score units and the sentinel layout](D-26-score-units-and-phase.md) | Centipawns externally and internally as one i16 value; search arithmetic i32; the net's output clamped below the TB band |
 | D-27 | [Evaluation caching](D-27-evaluation-caching.md) | No evaluation cache beyond D-19's stored static eval; no pawn hash, no lazy evaluation |
-| D-28 | [Evaluation perspective and symmetry](D-28-evaluation-perspective-and-symmetry.md) | Side-to-move-relative scores, strictly colour-symmetric, enforced over the derived.db corpus |
+| D-28 | [Evaluation perspective and symmetry](D-28-evaluation-perspective-and-symmetry.md) | Side-to-move-relative scores, strictly colour-symmetric, enforced over the position corpus |
 | D-29 | [Tuning method and the data pipeline behind it](D-29-tuning-method-and-data.md) | SPSA for search parameters (runtime registry); net weights come trained from the separate net project |
 | D-30 | [Draw scoring, contempt, and drawish-material recognition](D-30-draw-scoring-and-contempt.md) | A draw is exactly 0 in v1, returned through a single draw_score(ply) choke point |
 
@@ -96,7 +96,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-40 | [Correctness harness: perft](D-40-perft.md) | Perft first, before any search, with two required differentials and tiered gating |
 | D-41 | [Strength regression method](D-41-strength-regression-method.md) | SPRT self-play with fast-chess locally, then self-hosted OpenBench; no functional patch merges without one |
 | D-42 | [Test suites as secondary signals](D-42-test-suites.md) | WAC and null-move positions as CI smoke tests; no suite overrides an SPRT |
-| D-43 | [Role of the local position corpus](D-43-position-corpus.md) | derived.db is the oracle for anything numeric; chess_analysis.db is only a FEN source |
+| D-43 | [Role of the local position corpus](D-43-position-corpus.md) | A generated corpus of real-game and random-playout positions with python-chess's legal moves is the legality oracle and position source; derived.db is gone |
 | D-44 | [Speed measurement and profiling discipline](D-44-speed-measurement.md) | bench node count is the functional signature; median wall-clock of the same bench is the speed metric |
 | D-45 | [Versioning, releases, and rating lists](D-45-versioning-and-releases.md) | Release when accumulated SPRT gain exceeds ~30 Elo; ship per-arch binaries plus source; submit to CCRL/CEGT |
 

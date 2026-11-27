@@ -58,6 +58,8 @@ follows it can agree with each other while both being wrong. The mitigation is e
 required rather than suggested: for every in-check position, evasions filtered by `is_legal` must be
 **set-equal** — not merely count-equal — to full generation filtered by `is_legal`, run over
 `derived.db`'s in-check positions (D-43). D-40 names it alongside D-12's differential.
+*(Amended 2026-11-26: over the position corpus's in-check rows instead, since `derived.db` is gone.
+See D-43 and D-40.)*
 
 ## Why
 

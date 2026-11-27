@@ -37,11 +37,11 @@ and a bulk generator all exist.
 | S1.5  | done   | Close FEN rule S4 - drop both `TODO(D-40)` stubs and call attack generation directly                                                                                                     | D-5, D-38        | S1.4             | XS     |
 | S1.6  | done   | `movegen::magic` - `examples/magic_search.rs` dev binary (fixed-seed xorshift, no new dependency), checked-in literals, `const fn` tables, test re-verifying every constant against S1.4 | D-5, D-7         | S1.4             | L      |
 | S1.7  | done   | make/unmake plus the linear per-ply `Undo` token; incremental keys and material counts, each with a `debug_assert!` recompute; the en-passant key gated on a pawn-shift test             | D-9, D-10, D-11  | S1.1, S1.2, S1.3 | L      |
-| S1.8  | todo   | `movegen::generate` - bulk pseudo-legal, node-local `CheckInfo` (checker and pin masks), en-passant special case, fixed per-ply arrays; `is_legal(m)` in `movegen::legality`             | D-12, D-14, D-15 | S1.6, S1.7       | L      |
-| S1.9  | todo   | `movegen::evasions` - the dedicated evasion generator, pulled forward from stage 4                                                                                                       | D-20             | S1.8             | M      |
-| S1.10 | wip    | `go perft <depth>` - divide, bulk, and the slow non-bulk unhashed ray-walk-backed authoritative mode; plus an `examples/perft.rs` CLI over the same function                             | D-35, D-40       | S1.8             | M      |
-| S1.11 | todo   | `crates/voyager-perft` - both required differentials over `derived.db`, the legality one through `movegen::legal_destinations`                                                           | D-5, D-40, D-43  | S1.9, S1.10      | M      |
-| S1.12 | todo   | CI perft tiering - depth 5 plus sampled differentials per push; depth 6+, full 200k and the non-bulk ray-walk-backed run nightly                                                         | D-40             | S1.11            | S      |
+| S1.8  | done   | `movegen::generate` - bulk pseudo-legal, node-local `CheckInfo` (checker and pin masks), en-passant special case, fixed per-ply arrays; `is_legal(m)` in `movegen::legality`             | D-12, D-14, D-15 | S1.6, S1.7       | L      |
+| S1.9  | done   | `movegen::evasions` - the dedicated evasion generator, pulled forward from stage 4; every perft mode generates evasions at in-check nodes, and `Checked` verifies them against full generation at each one | D-20             | S1.8             | M      |
+| S1.10 | done   | `go perft <depth>` - divide, bulk, and the slow non-bulk unhashed ray-walk-backed authoritative mode; plus an `examples/perft.rs` CLI over the same function                             | D-35, D-40       | S1.8             | M      |
+| S1.11 | done   | Both required differentials over the position corpus (D-43) in `tests/position_corpus.rs` - legality against python-chess, and evasion set-equality on the in-check rows; sample per push, full corpus nightly | D-40, D-43       | S1.9, S1.10      | M      |
+| S1.12 | todo   | CI perft tiering - depth 5 plus sampled differentials per push; depth 6+, the full corpus and the non-bulk ray-walk-backed run nightly                                                    | D-40             | S1.11            | S      |
 
 ## Stage 2 - the minimum protocol surface
 
@@ -51,7 +51,7 @@ returns a legal move until stage 4 gives it something to search.
 | ID   | Status | Item                                                                                                 | Decisions  | Blockers         | Effort |
 | ---- | ------ | ---------------------------------------------------------------------------------------------------- | ---------- | ---------------- | ------ |
 | S2.1 | done   | `uci::command` - `position`, `go` (with `go perft`), `setoption`, `ponderhit`; `control::Game` and the `Engine` dispatch | D-35, D-38 | S1.3, S1.7       | M      |
-| S2.6 | wip    | `position ... moves` resolved by generation through `uci::resolve` - wired, inert until the generator lands | D-38       | S1.8             | XS     |
+| S2.6 | done   | `position ... moves` resolved by generation through `uci::resolve` - wired, inert until the generator lands | D-38       | S1.8             | XS     |
 | S2.2 | done   | `uci::response` - `bestmove`, the full `info` set, `option`                                          | D-35, D-39 | S1.3             | S      |
 | S2.3 | done   | Dedicated stdin reader thread and the `AtomicBool` stop flag polled every 1024 nodes                 | D-37       | S2.1             | M      |
 | S2.4 | done   | Time manager - soft and hard limits, stability multiplier stubbed at 1.0                             | D-31       | S2.1, S2.5       | M      |
@@ -64,19 +64,19 @@ rather than argued.
 
 | ID   | Status | Item                                                                                                                       | Decisions | Blockers | Effort |
 | ---- | ------ | -------------------------------------------------------------------------------------------------------------------------- | --------- | -------- | ------ |
-| S3.1 | todo   | Bench FEN selection - run the recorded rule over `derived.db`, commit the FENs as a `const` list with the rule beside them | D-39      | -        | S      |
-| S3.2 | todo   | `fast-chess` SPRT loop, 8-move balanced book supplied by the harness, D-41's bound ladder                                  | D-41      | S2.3     | M      |
-| S3.3 | todo   | Timing protocol - median wall-clock over the same bench                                                                    | D-44      | S3.1     | S      |
+| S3.1 | done   | Bench FEN selection - run the recorded rule over the position corpus's real-game rows (D-43), commit the FENs as a `const` list with the rule beside them | D-39, D-43 | -        | S      |
+| S3.2 | done   | `fast-chess` SPRT loop, 8-move balanced book supplied by the harness, D-41's bound ladder                                  | D-41      | S2.3     | M      |
+| S3.3 | done   | Timing protocol - median wall-clock over the same bench                                                                    | D-44      | S3.1     | S      |
 | S3.4 | todo   | Smoke suites - WAC and null-move positions                                                                                 | D-42      | S4.6     | S      |
 
 ## Stage 4 - the search core
 
 | ID    | Status | Item                                                                                                               | Decisions        | Blockers         | Effort |
 | ----- | ------ | ------------------------------------------------------------------------------------------------------------------ | ---------------- | ---------------- | ------ |
-| S4.1  | todo   | `movegen::is_pseudo_legal(&Position, Move)` - every TT move is validated before it is played                       | D-19             | S1.8             | S      |
+| S4.1  | done   | `movegen::is_pseudo_legal(&Position, Move)` - every TT move is validated before it is played                       | D-19             | S1.8             | S      |
 | S4.2  | todo   | Moving-piece mailbox lookup and ordering primitives - SEE swap-list, MVV-LVA                                       | D-21             | S1.7             | M      |
 | S4.3  | done   | `search::thread_data` - heap-allocated `ThreadData` holding the triangular PV table                                | D-18, D-24       | S1.3             | S      |
-| S4.4  | todo   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
+| S4.4  | done   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
 | S4.5  | todo   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows                                 | D-16, D-17, D-18 | S4.3, S4.4       | L      |
 | S4.6  | todo   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
 | S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
@@ -93,7 +93,7 @@ rather than argued.
 | S5.3 | done   | Embedded net - committed file via `include_bytes!`, provenance file, hash check, exact-pinned inference crate          | D-4, D-25, D-39  | -                | S      |
 | S5.4 | wip    | `ThreadData` accumulator stack - move-to-feature changes, refresh policy, `debug_assert!` incremental equals refresh   | D-24, D-25       | S1.7, S4.3, S5.3 | M      |
 | S5.5 | wip    | `evaluate` - concrete call over the position and the current ply's accumulator, wired into search and quiescence       | D-25, D-26       | S4.6, S5.1, S5.4 | M      |
-| S5.6 | todo   | Mirror-symmetry test - `eval(pos) == eval(mirror(pos))` over the `derived.db` corpus                                   | D-28, D-43       | S5.2, S5.5       | S      |
+| S5.6 | todo   | Mirror-symmetry test - `eval(pos) == eval(mirror(pos))` over the position corpus                                       | D-28, D-43       | S5.2, S5.5       | S      |
 
 ## Stage 6 - selectivity, one SPRT at a time
 
@@ -137,23 +137,22 @@ the inert behaviour and is rewritten by the item that replaces the stub.
 
 | Seam | Inert behaviour | Replaced by |
 | ---- | --------------- | ----------- |
-| `movegen::generate` | leaves the list empty | S1.8 |
-| `movegen::is_legal` | `false` | S1.8 |
-| `movegen::is_pseudo_legal` | `false` | S4.1 |
 | `search::root_search` (private) | searches nothing, returns `None` | S4.5 |
-| `search::TranspositionTable` | no storage: records its size and an age counter, `hashfull` is 0 | S4.4 |
 
-With all of these stubbed, every move token is rejected with `info string` (S2.6), `go` answers one
-`info depth 0` line with the root's static eval and then `bestmove 0000`, and `go perft` totals 0.
-The control layer around them is real: the soft/hard time manager, the stop and ponder flags, the
-one-`bestmove`-per-`go` lifecycle, options, and the PV table.
+`movegen::generate` and `movegen::is_legal` were stubs too, until S1.8 replaced them. So were
+`movegen::is_pseudo_legal`, until S4.1, and `search::TranspositionTable`, until S4.4. With the
+remaining stub, move tokens resolve and `go perft` counts for real. `go` answers one `info depth 0`
+line with the root's static eval, then `bestmove` with the first legal root move, or `0000` when
+there is none. The control layer around them is real: the soft/hard time manager, the stop and
+ponder flags, the one-`bestmove`-per-`go` lifecycle, options, and the PV table.
 
-## Open: the position corpus is gone
+## The position corpus
 
-S1.11 (D-40's differentials), S3.1 (bench FEN selection) and S5.6 (the mirror-symmetry test) are
-written against `derived.db`. That file, `chess_analysis.db` and `build_derived.py` no longer exist
-and are not to be recreated without a good reason (D-43, amended 2026-11-26). Choose a replacement
-source for each before starting any of them.
+`derived.db` is gone. D-43 (amended 2026-11-26) names its replacement: a generated corpus of
+real-game and random-playout positions, each carrying python-chess's legal moves. It is built by
+`../training/position_corpus/build.py`. The 10,000-row sample is committed as
+`crates/voyager/tests/data/position-corpus.tsv`, and the 200,000-row full set is rebuilt on demand.
+S1.11, S3.1 and S5.6 all read it. Their rows above say how.
 
 ## Not tracked here, deliberately
 

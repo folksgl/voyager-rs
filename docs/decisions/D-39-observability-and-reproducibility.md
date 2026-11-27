@@ -54,6 +54,10 @@ deterministic rule over `derived.db` — a fixed count at a fixed stride — and
 then committed as a `const` list**, with the rule recorded beside them. Changing the set or the depth
 requires a version bump (see INVARIANTS).
 
+**Amended 2026-11-26:** `derived.db` is gone. The rule runs over the real-game rows of D-43's
+position corpus instead. The FENs are still committed as a `const` list, and that is what makes
+rebuilding the corpus harmless to the signature.
+
 **Amended 2026-10-02 by D-25.** The embedded net and the exact-pinned inference crate version are
 part of what `bench` signs. Changing either moves the node count and is a functional change. The net
 is never loaded at runtime, so `bench` stays reproducible from the repository alone.

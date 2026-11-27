@@ -9,7 +9,8 @@ decided: 2026-09-04
 amended_by:
 - D-25
 ratifies_existing_code: false
-one_line: derived.db is the oracle for anything numeric; chess_analysis.db is only a FEN source
+one_line: A generated corpus of real-game and random-playout positions with python-chess's legal
+  moves is the legality oracle and position source; derived.db is gone
 depends_on:
 - D-4
 - D-39
@@ -45,6 +46,47 @@ not yet decided: D-28's mirror-symmetry corpus (S5.6), both of D-40's differenti
 D-39's bench position selection (S3.1). Stated reason: a fact about the workspace, recorded so the
 dependent build items are not started against a file that is gone. The decision is otherwise
 unchanged.
+
+**Amended 2026-11-26: what replaces it — the position corpus.** Decided the same day, so the
+obligations above have a source again:
+
+- **What it is.** Each row is a position and the exact set of legal moves for its side to move.
+  The moves come from **python-chess**, the independent implementation `derived.db`'s movegen
+  blob came from. The rows come from two sources: positions sampled from real games in the
+  read-only Lichess Elite PGNs that `../training` keeps (about 70%), and positions from random
+  legal games started from the standard position and from roots rich in castling, promotions and
+  en passant (about 30%). FENs record the en passant square after every double push
+  (`docs/fen.md` §5.3), so Voyager meets pseudo-legal captures that turn out to be illegal. At
+  least 10% of rows are in check where the pool has them.
+- **Where it comes from.** `../training/position_corpus/build.py` builds it deterministically:
+  same seed, PGNs and python-chess version, same bytes. Data curation is that project's job, and
+  its Python environment already has python-chess. The build writes the full corpus, 200,000 rows,
+  to `../training/data/position_corpus/positions.tsv`, and a 10,000-row sample drawn from it to
+  `crates/voyager/tests/data/position-corpus.tsv`, which is committed here. The format is plain
+  text, one tab-separated row per position, described in that directory's README.
+- **Who reads it.**
+  - D-40's legality differential checks every row against `generate` plus `is_legal`.
+  - D-40's evasion differential runs on its in-check rows.
+  - D-28's mirror-symmetry test runs over its positions.
+  - D-39's bench rule runs over its real-game rows.
+- **What it does not replace.** Nothing numeric. `derived.db`'s `sf_cp`/`sf_mate` columns have no
+  successor, because nothing in v1 consumes them: D-25 removed the Texel tuner, and the net's labels
+  are the net project's. The rest of this record — the oracle-for-anything-numeric role, the four
+  traps, the rebuild cost — describes the deleted databases and is kept as history.
+
+Rejected while deciding:
+- **Real-game positions only** (`derived.db`'s shape). Realistic, and it almost never reaches
+  under-promotions, en passant pins or bare-king endgames, which random play reaches at once.
+- **Stockfish's `go perft 1` as the oracle.** Faster, but the workspace reserves Stockfish for
+  labelling, and python-chess is the implementation D-40 already trusted.
+- **The colour-merged blob format.** It doubled coverage per row by adding the side not to move.
+  The cost was a colour-flipped clone the search never produces, and a `legal_destinations`
+  primitive to build it. Twice the rows buys more coverage, more simply.
+- **Committing the full corpus.** About 47 MB of text. The sample gates every push; the full set
+  is rebuilt for the nightly tier.
+
+Stated reason: the deletion recorded above left four build items with no source. D-40 and D-5 are
+amended alongside this, for the differential's shape and for the package it no longer needs.
 
 `chess_analysis.db` is used **only** as the FEN source and for its derived features. Never fit on its
 raw `evaluation` column, and branch on `typeof(evaluation)='integer'` if it is read at all. Both

@@ -18,9 +18,11 @@ target. See README.md for the module map.
   mutation (`empty`, `put`, the setters, the legality checks) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
 - A new **package** is warranted only by dependencies the engine must not link — that means
-  D-40's SQLite perft harness and D-29's tuner, and nothing else. A developer tool that links
+  D-29's tuner, and nothing else (D-40's SQLite perft harness was dropped with `derived.db`; D-5,
+  amended 2026-11-26). A developer tool that links
   nothing forbidden is an **example** (`crates/voyager/examples/`, outside the `src/` I/O grep):
-  D-40's perft CLI and D-7's magic searcher. A new **module** is the answer to everything else.
+  D-40's perft CLI, D-7's magic searcher, D-44's timing harness and D-41's SPRT driver. A new
+  **module** is the answer to everything else.
 
 Per-module rules — what each may and may not do, and which vendored spec governs it — live in
 `.claude/rules/` and load when you open a file in that module. The `paths:` glob is what loads
@@ -38,7 +40,10 @@ refs without writing).
 The parent `chess/` is not a git repo — nothing there is recoverable, so move rather than delete.
 Its other git repos are `nnue/` (the net and the `voyager-nnue` crate) and `papers/nnue-pytorch/`.
 The position databases the decision records cite (`derived.db`, `chess_analysis.db`) no longer
-exist; see D-43's amendment before relying on them.
+exist. D-43's amendment names their replacement, the **position corpus**: real-game and
+random-playout positions with python-chess's legal moves, built by `../training/position_corpus`.
+Its 10,000-row sample is `crates/voyager/tests/data/position-corpus.tsv`, checked by
+`tests/position_corpus.rs`. Rebuild it rather than editing it.
 
 ## Conventions
 
@@ -57,9 +62,11 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol check
 ```
 
-Hooks in `.claude/settings.json` run this automatically: `cargo clippy -p voyager`
-after each batch of edits, the full sequence above as a `Stop` gate, and a re-injection
-of the invariants above after a compaction. Don't invoke them by hand — you'd pay for
+Hooks in `.claude/settings.json` run most of this automatically: `cargo clippy -p voyager
+--all-targets -- -D warnings` after each batch of edits that touches a `.rs` file under
+`crates/voyager`, the fmt/clippy/test line above as a `Stop` gate, and a re-injection of
+the invariants above after a compaction. The protocol check is not hooked; run it after
+changing `main.rs`, `control` or `uci`. Don't invoke them by hand — you'd pay for
 the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`, so a manual
 `cargo` command uses a different target dir and will recompile from scratch. That path is
 **relative** — always run `cargo` from the repo root, or it writes a stray `target/` into
@@ -80,4 +87,44 @@ cargo bench -p voyager               # criterion; `--` args go to the criterion 
 ```
 
 A new bench target needs `harness = false` in its `[[bench]]` section, or criterion's
-CLI args collide with libtest's.
+`main` never runs. `[lib]` and `[[bin]]` set `bench = false`, so `-- --save-baseline X`
+reaches criterion and isn't rejected by libtest's argument parser as "Unrecognized option".
+Keep it that way. Record each baseline in `docs/benchmarks.md`.
+
+Criterion gotchas (verified against the criterion 0.5.1 source and cargo 1.100):
+
+- **Compare two revisions with a worktree.** Never stash, and never check out over the working tree:
+  ```sh
+  git worktree add --detach .worktrees/bench-old <rev>    # copy the bench in if it differs at <rev>
+  (export CRITERION_HOME="$PWD/target/criterion"; cd .worktrees/bench-old &&
+     cargo bench -p voyager --bench <name> -- --save-baseline old)
+  git worktree remove --force .worktrees/bench-old
+  cargo bench -p voyager --bench <name> -- --baseline old
+  ```
+  `CRITERION_HOME` puts the old run's results where the comparing run looks: `target/criterion`,
+  or `$CARGO_TARGET_DIR/criterion` if that is set. The build dirs stay separate. **Never share
+  `CARGO_TARGET_DIR` between the two checkouts.** Cargo names artifacts relative to the
+  workspace root and checks freshness by mtime, so the main tree reuses the worktree's old
+  binary and the "after" run silently re-measures the old code. (Observed: a 56× regression
+  reported as no change.) `git stash` is no safer. If cargo regenerates an untracked file,
+  `stash pop` fails half-applied and leaves the stash entry behind.
+- **"Performance has improved/regressed" means the two samples differ, not that the change
+  caused it.** The verdict needs p < 0.05 and the whole change CI beyond the noise threshold.
+  That threshold defaults to ±1%, not the 2% the book claims. On this WSL machine, identical
+  code moves 5–35%, and 40–80% under load.
+- **Run an A/A comparison before believing a delta.** That is `--baseline old` against unchanged
+  code. Look for a pattern that matches the change, such as unrelated benchmarks staying put.
+  Criterion deltas are evidence, not speedup claims; those still go through `timing.rs`.
+- **`--quick` is for smoke checks only.** Its p-values are meaningless: a 5,600% change came
+  back p = 0.10. `--test` runs each benchmark once without measuring. Use full runs for anything
+  you report.
+- **Where the numbers come from.** Each benchmark's numbers are in
+  `target/criterion/<id>/{new,<baseline>,change}/estimates.json`, in nanoseconds. The printed
+  `time:` is `slope`, or `mean` when there is no slope; `change:` uses `mean`. `change/` holds
+  only the most recent comparison, and `cargo clean` deletes every baseline.
+
+Two examples answer the questions criterion can't. `examples/timing.rs` is D-44's wall-clock
+protocol: median of repeated runs, node count checked first, A/B in ABBA order. Any change
+claimed as a speedup goes through it. `examples/sprt.rs` drives fastchess with D-41's
+settings fixed, and every functional patch needs a pass; results go in `docs/sprt.md`. Both
+are documented in README.md.

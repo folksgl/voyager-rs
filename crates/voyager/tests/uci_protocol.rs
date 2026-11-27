@@ -144,7 +144,16 @@ fn a_full_session_gets_one_bestmove_per_go_and_none_for_perft() {
     let bestmoves = lines.iter().filter(|l| l.starts_with("bestmove ")).count();
     assert_eq!(bestmoves, 2, "{lines:#?}");
     assert_eq!(lines.iter().filter(|l| *l == "readyok").count(), 2);
-    assert!(lines.iter().any(|l| l == "Nodes searched: 0"), "{lines:#?}");
+    // `go perft 1` from the start: twenty root moves of one leaf each.
+    assert!(
+        lines.iter().any(|l| l == "Nodes searched: 20"),
+        "{lines:#?}"
+    );
+    assert_eq!(
+        lines.iter().filter(|l| l.ends_with(": 1")).count(),
+        20,
+        "{lines:#?}"
+    );
 }
 
 #[test]

@@ -12,7 +12,7 @@ place is the point: prose describing current state drifts the moment work starts
 
 1. **Perft, before a line of search.** D-40 is the gate: the standard suite with divide, a slow
    non-bulk unhashed ray-walk-backed authoritative mode, D-10's `debug_assert!` recomputes enabled, and **both**
-   required differentials over `derived.db` — D-12's legal-move check, because pseudo-legal
+   required differentials over D-43's position corpus (amended 2026-11-26: `derived.db` is gone) — D-12's legal-move check, because pseudo-legal
    generation makes perft self-consistent rather than independent, and D-20's evasion set-equality
    check. CI runs depth 5 plus a sampled differential per push; depth 6+ and the full corpus run
    nightly.
@@ -37,8 +37,14 @@ place is the point: prose describing current state drifts the moment work starts
    D-40's "perft before a line of search" still holds: the root search searches nothing. Move
    tokens follow D-38 strictly, so they stay rejected until S1.8 lands (S2.6). No decision record
    changes.
+
+   **One stub signature did change when S1.8 filled it:** `is_legal(&Position, Move)` became
+   `is_legal(&Position, &CheckInfo, Move)`. D-9's amendment already required it — the node-local
+   `CheckInfo` is "passed to generation and to D-12's `is_legal`, which additionally makes it
+   impossible to call the legality test without the masks it reads" — and the stub had missed
+   that. The code moved to the record, so no record changes.
 3. **The measurement discipline.** D-41's `fast-chess` SPRT loop, D-39's `bench` (including the
-   one-time position selection from `derived.db` and committing the resulting FENs), D-44's timing
+   one-time position selection from the position corpus's real-game rows and committing the resulting FENs), D-44's timing
    protocol, D-42's smoke suites. The `bench` _command_ is a search at fixed depth and necessarily
    lands with the search in stage 4; what lands here is the harness, the pinned position list, and the
    timing protocol it will run. Stand this up before the search gets interesting — it is what makes
@@ -65,10 +71,10 @@ place is the point: prose describing current state drifts the moment work starts
 
 ## Code obligations carried forward
 
-Six primitives are required by settled decisions. As of 2026-11-26, three exist: the mailbox read
-(`Position::piece_at`), `Position::mirror()` and the heap `ThreadData` with its PV table.
-`is_pseudo_legal` exists as an inert `STUB(S4.1)`. The bench FEN list and `legal_destinations`
-don't exist yet:
+Five primitives are required by settled decisions. As of 2026-11-27, all five exist: the mailbox
+read (`Position::piece_at`), `Position::mirror()`, the heap `ThreadData` with its PV table, the
+bench FEN list (`bench::POSITIONS`, S3.1) and `movegen::is_pseudo_legal` (S4.1). A sixth,
+`legal_destinations`, was dropped on 2026-11-26 with the corpus it served (D-40, amended):
 
 - **`movegen::is_pseudo_legal(&Position, Move)`** (D-19) — every TT move is validated before it is
   played, because two positions sharing a 64-bit Zobrist key are indistinguishable to the table and
@@ -82,12 +88,9 @@ don't exist yet:
   stack that D-15 has already filled to ~393 KB.
 - **`Position::mirror()`** (D-28) — castling rights and en passant included, which is what makes the
   symmetry test as strong as it looks.
-- **The committed bench FEN list** (D-39) — selected once from `derived.db` by a recorded rule, then
-  pinned as `const` so a corpus rebuild cannot move the engine's functional signature.
-- **`movegen::legal_destinations(&Position, Color)`** (D-40) — the entry point D-40's first
-  differential needs, returning the 64 from-square-indexed destination bitboards for one colour by
-  cloning, setting the side to move and clearing en passant. Nothing in the engine's own paths ever
-  generates for the side not to move.
+- **The committed bench FEN list** (D-39) — selected once from the position corpus's real-game rows
+  (D-43) by a recorded rule, then pinned as `const` so a corpus rebuild cannot move the engine's
+  functional signature.
 
 ## Sequencing facts the order does not show
 

@@ -49,6 +49,11 @@ which produces the `eval` table but not this one — `build_derived.py`'s `stati
 that differential rather than suggesting it. D-7's ray-walk oracle does not substitute — it
 validates attack generation, not legality.
 
+**Amended 2026-11-26:** `derived.db` is gone. The differential now runs over D-43's position corpus:
+python-chess's exact legal moves for the side to move, row by row, over real-game and random-playout
+positions. D-40's amendment gives its new shape, and the blob described above no longer exists. The
+mitigation itself, and this departure's cost, are unchanged.
+
 ## Why
 
 - Both options need the same absolute-pin bitboard: the cheap legality test — "is this piece pinned,

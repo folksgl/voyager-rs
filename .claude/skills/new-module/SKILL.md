@@ -13,11 +13,13 @@ generation, evaluation and search are one optimization domain, and a crate bound
 them would force `Position`'s mutators public and make LTO load-bearing for inlining.
 
 A new **package** under `crates/` is warranted by exactly one thing: **it needs dependencies
-the engine must not link.** Today that means two, neither of which exists yet:
+the engine must not link.** Today that means one, which doesn't exist yet:
 
-- `crates/voyager-perft` — D-40's differential harness against `derived.db` (rusqlite, clap).
-  Note the in-engine `perft` command is *not* this; it lives in `crates/voyager`.
 - `crates/voyager-tuner` — D-29's SPSA driver (rayon, serde, clap).
+
+D-40's differential harness was once planned as a second (`crates/voyager-perft`, for `rusqlite`).
+It was dropped with `derived.db`: it now reads a plain-text corpus from an integration test in
+`crates/voyager` (D-5, amended 2026-11-26).
 
 "It feels like its own thing" is not a reason. "It would be nice to test in isolation" is not
 one either — a `#[cfg(test)] mod tests` inside the module can reach private state that an

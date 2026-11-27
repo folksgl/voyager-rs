@@ -524,8 +524,8 @@ impl MoveList {
 
     /// The moves pushed so far.
     ///
-    /// INVARIANT 12's set comparison between evasions and filtered full generation is a
-    /// two-line test with this (rec 1.10).
+    /// INVARIANT 12's set comparison between filtered evasions and filtered full generation
+    /// is a two-line test with this (rec 1.10).
     #[must_use]
     pub fn as_slice(&self) -> &[Move] {
         &self.moves[..self.len]

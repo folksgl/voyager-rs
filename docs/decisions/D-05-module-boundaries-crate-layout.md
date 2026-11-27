@@ -38,7 +38,6 @@ crates/voyager/          lib + bin
   src/uci/               command, response, options
   src/bench.rs           D-39 functional signature
   src/main.rs            the only I/O
-crates/voyager-perft/    later (D-40) — rusqlite differentials against derived.db
 crates/voyager-tuner/    later (D-29) — SPSA, rayon/serde/clap
 ```
 
@@ -143,3 +142,12 @@ D-29's tuner and D-40's perft differential harness are the two packages this lay
 anticipates; both link `voyager` and neither may put its dependencies into the engine. The
 in-engine `perft` command stays in `crates/voyager` — only the SQLite differential harness is
 a separate package.
+
+**Amended 2026-11-26: no perft package.** `crates/voyager-perft` is no longer planned, and its line
+is gone from the layout above. Its only warrant was `rusqlite`, needed to read `derived.db`. That
+database was deleted (D-43). Its replacement is a plain-text position corpus that D-40's legality
+differential reads from an integration test, `crates/voyager/tests/position_corpus.rs`, which links
+nothing the engine must not. This record's own rule therefore gives the harness no package. Keeping
+the package for symmetry with the plan would have been adherence to a reason that no longer exists.
+**D-29's tuner is now the only package this layout anticipates.** The rule itself is unchanged:
+packages only for dependencies the engine must not link.

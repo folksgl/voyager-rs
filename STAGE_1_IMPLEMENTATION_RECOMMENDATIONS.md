@@ -1,7 +1,8 @@
 # Stage 1 implementation recommendations
 
 Design guidance for S1.1–S1.12, written before any of it was implemented. The **[done]** markers
-were rechecked against the code on 2026-11-26, with S1.1–S1.7 complete. Each entry states the
+were rechecked against the code on 2026-11-27, with S1.1–S1.11 complete. S1.12 (CI tiering) is
+deferred. Each entry states the
 recommendation, the Stage 1 item it serves, and the later-stage decision that shapes it — so a
 reader can check the reasoning against source material rather than taking it on trust.
 
@@ -10,12 +11,18 @@ this file and a record disagree, the record wins. What is here is the layer belo
 express a settled decision in Rust so that the failure it exists to prevent becomes a compile error
 rather than a silent bug.
 
+**2026-11-26: superseded on three points by amended records.** `derived.db` was deleted, and D-43
+now names a generated position corpus in its place. D-40 dropped `movegen::legal_destinations`,
+which existed only to fill the old colour-merged blob. D-5 dropped `crates/voyager-perft`, whose only
+warrant was `rusqlite`. Entries below that plan any of the three (1.9, 2.7 and the package note) are
+history on those points. The legality differential is `crates/voyager/tests/position_corpus.rs`.
+
 ## How to read the status markers
 
 | Marker        | Meaning                                                                                                                     |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | **[settled]** | Now recorded in `docs/decisions/`. Not a suggestion — implement it as written, and change the record first if you disagree. |
-| **[done]**    | Already implemented and committed.                                                                                          |
+| **[done]**    | Already implemented.                                                                                                        |
 | **[rec]**     | A recommendation with no record behind it. Judgement call; deviate with a reason.                                           |
 
 Ten contradictions in the source material were resolved before this list was finalized (commit
@@ -59,7 +66,7 @@ Total, no panic, no `unwrap`. Without it, S1.3 and S1.7 fill with `.expect()` or
 `Square::ALL[usize::from(i)]` indexing — which `position.rs` already does four times, and which
 panics on a bug rather than containing it.
 
-### 1.3 make/unmake is a linear `Undo` token — [settled]
+### 1.3 make/unmake is a linear `Undo` token — [done]
 
 **Record:** D-9 (amended), D-10. **Stage 1:** S1.7.
 **Future:** D-24 — "each thread needs its own `Position` **and** its own `StateInfo` stack";
@@ -87,7 +94,7 @@ D-9's amendment explains why: `Undo` is pinned at 32 bytes or less, an accumulat
 kilobyte, and updating it needs the net's weights, which `movegen` cannot reach. The accumulator
 stack lives in `ThreadData` (INVARIANT 25), and `Undo` never carries evaluation state.
 
-### 1.4 Check and pin masks are a node-local `CheckInfo` value — [settled]
+### 1.4 Check and pin masks are a node-local `CheckInfo` value — [done]
 
 **Record:** D-9 (amended), D-10. **Stage 1:** S1.8.
 
@@ -207,7 +214,7 @@ Reserve linear typing for `Undo`, where the value genuinely is consumed exactly 
 
 ## 2. Module and crate boundaries
 
-### 2.1 Dev binaries go in `examples/` — [settled]
+### 2.1 Dev binaries go in `examples/` — [done]
 
 **Record:** D-5, D-7, D-40, CLAUDE.md. **Stage 1:** S1.6 (magic searcher), S1.10 (perft CLI).
 
@@ -220,17 +227,19 @@ The magic searcher's PRNG is a **hand-rolled fixed-seed xorshift**, not a `rand`
 is what makes the search rerunnable, which is the property that lets a reviewer regenerate the
 checked-in literals rather than trust them.
 
-`crates/voyager-perft` (S1.11) remains the one warranted package in Stage 1: `rusqlite` is exactly
-D-5's criterion.
+`crates/voyager-perft` (S1.11) was once the one warranted package in Stage 1, for `rusqlite`. It was
+dropped with `derived.db` (D-5, amended 2026-11-26). Two more examples followed in stage 3: D-44's
+`timing.rs` and D-41's `sprt.rs`.
 
-### 2.2 `Move` in `movegen`; position-aware parsing in `uci` — [settled]
+### 2.2 `Move` in `movegen`; position-aware parsing in `uci` — [done]
 
 **Record:** D-38 (amended), D-19, INVARIANT 15. **Stage 1:** S1.3.
 
 - `movegen::moves` — `Move`, `MoveFlag`, `Move::NONE`, and `Display`/`FromStr` for the **pure
   spelling** (`e2e4`, `e7e8q`), which is unambiguous from the 16 bits alone under D-13.
 - `uci::command` — **position-aware** resolution: `e1g1` → castling flag, `e5d6` → en-passant flag.
-  It sits beside its only caller (S2.1).
+  It sits beside its only caller (S2.1). As built, it is `uci::resolve`, which matches the token
+  against the generated legal moves (D-38).
 - `notation` — FEN and EPD only. This is what keeps it a leaf codec over `board` per INVARIANT 3.
 
 The layering consequence, which is the actual reason for the split: `Move` is a `movegen` type, so
@@ -238,7 +247,7 @@ The layering consequence, which is the actual reason for the split: `Move` is a 
 **`movegen::is_pseudo_legal(&Position, Move)`**, a free function. INVARIANT 15, D-19, BUILD_ORDER's
 obligations list and S4.1 were all corrected to this spelling.
 
-### 2.3 `is_legal` lives in `movegen/legality.rs` — [settled]
+### 2.3 `is_legal` lives in `movegen/legality.rs` — [done]
 
 **Record:** D-5's tree, C2 resolution. **Stage 1:** S1.8. **Future:** S4.1.
 
@@ -258,7 +267,7 @@ Both `#[cfg]` arms live inside that module; no `#[cfg]` appears in `generate`, `
 `legality`. That is what makes INVARIANT 2's "needs a magic-bitboard comparison before it ships" a
 one-module diff rather than a crate-wide audit.
 
-### 2.5 The generator is generic over the attack backend — [settled]
+### 2.5 The generator is generic over the attack backend — [done]
 
 **Record:** D-7 (amended), D-40 (amended). **Stage 1:** S1.4, S1.6, S1.10.
 
@@ -274,7 +283,7 @@ for the other.
 
 Keep the type parameter out of `search`. If it starts leaking upward, the alias is being bypassed.
 
-### 2.6 perft: `go perft <depth>` plus a CLI over one library function — [settled]
+### 2.6 perft: `go perft <depth>` plus a CLI over one library function — [done]
 
 **Record:** D-35 (amended), D-40 (amended), INVARIANT 32. **Stage 1:** S1.10.
 
@@ -284,6 +293,10 @@ INVARIANT 32 carries an explicit carve-out for it, because it otherwise requires
 
 Put the library function at crate level (`src/perft.rs`), not inside `movegen/`: it is a driver over
 movegen and the structural sibling of D-39's `bench` (S4.10), which D-5's tree places the same way.
+
+**As built (S1.10), this placement was not followed:** perft lives in `movegen/perft.rs`, beside
+the generator it checks, and is re-exported from `movegen`. The `bench` list is the crate-level
+`src/bench.rs`.
 
 ### 2.7 The public surface `voyager-perft` needs — [rec, partly settled]
 

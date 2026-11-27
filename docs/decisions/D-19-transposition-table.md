@@ -70,6 +70,25 @@ The unsafe version buys no performance and costs an allowlist entry plus a perma
 `ucinewgame` is a loop of relaxed stores rather than a `memset` — and a large `Hash` allocation
 zero-writes its pages on the way in, which is wanted anyway. This amends D-2's expected allowlist.
 
+## Amendment
+
+**Amended 2026-11-27: the bucket index is multiply-high.** The record says the table is indexed
+by the key's low bits. That works only for a power-of-two bucket count, so a `Hash` value that
+isn't a power of two (48 MiB, say) would quietly round down and waste up to half its memory.
+The bucket for a key is instead the high half of `key × bucket_count`: one 64×64→128-bit
+multiply and a shift, exact for any count. Nothing else changes. The full key is still folded
+into the verification word. The aliasing argument below still holds, because thousands of keys
+still share every bucket; they now share their high bits rather than their low ones.
+
+The implementation (S4.4) also fixes what the record left open; the numbers are in CONSTANTS:
+- the packed byte is a 6-bit generation and a 2-bit bound, where bound code 0 marks an empty
+  slot, so a zeroed table holds nothing;
+- depth is stored with an offset of 1, so quiescence can store depths 0 and −1;
+- a store for a key already in the bucket overwrites that slot and keeps the stored move when
+  the new result has none. A depth-guarded overwrite would be a later, SPRT-tested change
+  (D-22), not a v1 choice;
+- `hashfull` samples the first 1000 entries.
+
 ## Why
 
 - Verification is not optional: D-11 fixes the key at 64 bits and the table is indexed by its low

@@ -9,13 +9,11 @@
 //! - the iterative-deepening shell: limits, the soft and hard time checks, the ponder and
 //!   infinite wait, and the at-least-one-`info` rule
 //! - [`TimeManager`], [`Signals`], [`ThreadData`]'s PV table and [`draw_score`]
+//! - the [`TranspositionTable`] (D-19)
 //!
-//! These are stubs:
-//! - `root_search` is a STUB(S4.5) that searches nothing
-//! - the [`TranspositionTable`] is a STUB(S4.4)
-//!
-//! While the generator is also a stub, the root has no moves and every search returns
-//! [`Move::NONE`].
+//! One stub remains: `root_search` is a STUB(S4.5) that searches nothing. Until it lands,
+//! every search answers with the first legal root move (honouring `searchmoves`), or
+//! [`Move::NONE`] when the root has none.
 
 mod draw;
 mod limits;
@@ -31,7 +29,7 @@ pub use limits::Limits;
 pub use signals::{POLL_INTERVAL, Signals, due_to_poll};
 pub use thread_data::ThreadData;
 pub use time::TimeManager;
-pub use tt::TranspositionTable;
+pub use tt::{Bound, TranspositionTable, TtHit};
 
 use crate::board::{Key, Position};
 use crate::eval::{self, Accumulators, Network, score};
@@ -185,11 +183,14 @@ pub fn search(
 
 /// The legal root moves, restricted to `searchmoves` when it isn't empty.
 fn root_moves(root: &Position, searchmoves: &[Move]) -> MoveList {
+    let check_info = movegen::CheckInfo::new(root);
     let mut generated = MoveList::new();
     movegen::generate(root, &mut generated);
     let mut legal = MoveList::new();
     for &m in generated.as_slice() {
-        if movegen::is_legal(root, m) && (searchmoves.is_empty() || searchmoves.contains(&m)) {
+        if movegen::is_legal(root, &check_info, m)
+            && (searchmoves.is_empty() || searchmoves.contains(&m))
+        {
             legal.push(m);
         }
     }
@@ -264,17 +265,33 @@ mod tests {
     }
 
     #[test]
-    fn the_stub_search_returns_no_move_and_reports_once() {
-        // STUB(S1.8, S4.5): replace with a real best-move assertion once both exist.
+    fn the_stub_search_returns_a_legal_root_move_and_reports_once() {
+        // STUB(S4.5): the root search searches nothing, so the answer is the first legal root
+        // move. Replace with a real best-move assertion once the search exists.
         let (result, depths) = run(&Limits::default(), &Signals::new());
         assert_eq!(
-            result,
-            SearchResult {
-                best: Move::NONE,
-                ponder: None
-            }
+            result.best,
+            root_moves(&Position::startpos(), &[]).as_slice()[0]
         );
+        assert!(crate::uci::resolve(&Position::startpos(), result.best).is_some());
+        assert_eq!(result.ponder, None);
         assert_eq!(depths, vec![0]);
+    }
+
+    #[test]
+    fn the_root_moves_are_the_legal_moves_restricted_to_searchmoves() {
+        let start = Position::startpos();
+        assert_eq!(root_moves(&start, &[]).len(), 20);
+        let restricted = [
+            "g1f3".parse::<Move>().unwrap(),
+            crate::uci::resolve(&start, "e2e4".parse().unwrap()).unwrap(),
+        ];
+        let moves = root_moves(&start, &restricted);
+        assert_eq!(moves.len(), 2);
+        assert!(restricted.iter().all(|m| moves.as_slice().contains(m)));
+        // A checkmated position has no root moves.
+        let mated = crate::notation::fen::parse("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1").unwrap();
+        assert!(root_moves(&mated, &[]).is_empty());
     }
 
     #[test]
@@ -290,7 +307,11 @@ mod tests {
             assert!(!handle.is_finished(), "returned before stop");
             signals.stop();
             let (result, _) = handle.join().unwrap();
-            assert_eq!(result.best, Move::NONE);
+            // STUB(S4.5): the first legal root move until the root search exists.
+            assert_eq!(
+                result.best,
+                root_moves(&Position::startpos(), &[]).as_slice()[0]
+            );
         });
     }
 

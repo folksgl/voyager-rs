@@ -336,17 +336,28 @@ impl Engine {
     /// carve-out). It runs on the worker, like a search, so `isready` is still answered while
     /// it counts. A running search is stopped first, as for `go`.
     ///
-    /// `movegen::divide` has no abort hook, so `stop` or `quit` during a deep perft waits for
-    /// it to finish.
+    /// `stop`, `quit` and a new `go` raise the stop flag, which the count polls, so none of
+    /// them waits on a deep perft (D-37). An abandoned count has no total to report, so it
+    /// says so in an `info string` instead.
     fn perft(&mut self, depth: u8) {
         self.stop_search();
         let mut position = self.game.position().clone();
+        self.signals.reset(false);
+        let signals = Arc::clone(&self.signals);
         let out = self.out.clone();
         let spawned = self.spawn_worker(Work::Perft, move |_| {
-            let total = movegen::divide(&mut position, depth, |mv, nodes| {
-                let _ = out.send(Response::PerftDivide { mv, nodes });
+            let total = movegen::divide(
+                &mut position,
+                depth,
+                || signals.is_stopped(),
+                |mv, nodes| {
+                    let _ = out.send(Response::PerftDivide { mv, nodes });
+                },
+            );
+            let _ = out.send(match total {
+                Some(total) => Response::PerftTotal(total),
+                None => Response::info_string("perft stopped before it finished".to_owned()),
             });
-            let _ = out.send(Response::PerftTotal(total));
         });
         if let Err(error) = spawned {
             self.emit(Response::info_string(format!(
@@ -456,6 +467,7 @@ mod tests {
 
     use super::*;
     use crate::board::Position;
+    use crate::movegen::MoveFlag;
 
     static NET: LazyLock<Arc<Network>> =
         LazyLock::new(|| Arc::new(crate::eval::net::load().unwrap()));
@@ -601,8 +613,16 @@ mod tests {
         send(&mut engine, "go depth 3");
         assert_eq!(send(&mut engine, "quit"), Flow::Quit);
         assert_eq!(lines.count("bestmove "), 2);
-        // STUB(S1.8, S4.5): a real search returns a real move.
-        assert!(lines.drain().contains(&"bestmove 0000".to_owned()));
+        // Every `bestmove` names a legal move of the starting position, never `0000`.
+        // STUB(S4.5): until the root search exists it is the first legal root move; a real
+        // search returns a searched one.
+        for line in lines.drain().iter().filter(|l| l.starts_with("bestmove ")) {
+            let token: Move = line["bestmove ".len()..].parse().unwrap();
+            assert!(
+                uci::resolve(&Position::startpos(), token).is_some(),
+                "{line}"
+            );
+        }
         assert!(lines.count("info depth") >= 2);
     }
 
@@ -653,9 +673,49 @@ mod tests {
     #[test]
     fn an_unresolved_move_is_reported_and_not_played() {
         let (mut engine, mut lines) = engine();
-        send(&mut engine, "position startpos moves e2e4");
-        assert_eq!(lines.count("info string move 0 (`e2e4`)"), 1);
+        send(&mut engine, "position startpos moves e2e5");
+        assert_eq!(lines.count("info string move 0 (`e2e5`)"), 1);
         assert_eq!(engine.game().position(), &Position::startpos());
+    }
+
+    #[test]
+    fn position_moves_are_resolved_and_played() {
+        // D-38: tokens resolve by generation, so the flags come from the generator. This line
+        // has a double push, a capture, en passant and a king-side castle.
+        let (mut engine, mut lines) = engine();
+        send(
+            &mut engine,
+            "position startpos moves e2e4 g8f6 e4e5 d7d5 e5d6 e7d6 g1f3 f8e7 f1c4 e8g8 e1g1",
+        );
+        assert_eq!(lines.count("info string"), 0, "{:#?}", lines.drain());
+        let game = engine.game();
+        assert_eq!(game.moves().len(), 11);
+        let flags: Vec<MoveFlag> = game.moves().iter().map(|m| m.flag()).collect();
+        assert_eq!(flags[0], MoveFlag::DoublePawnPush);
+        assert_eq!(flags[4], MoveFlag::EnPassant);
+        assert_eq!(flags[5], MoveFlag::Capture);
+        assert_eq!(flags[9], MoveFlag::KingCastle);
+        assert_eq!(flags[10], MoveFlag::KingCastle);
+        assert_eq!(
+            crate::notation::fen::serialize(game.position()),
+            "rnbq1rk1/ppp1bppp/3p1n2/8/2B5/5N2/PPPP1PPP/RNBQ1RK1 b - - 5 6"
+        );
+    }
+
+    #[test]
+    fn searchmoves_restricts_the_root_to_the_legal_tokens() {
+        let (mut engine, mut lines) = engine();
+        send(&mut engine, "position startpos");
+        send(&mut engine, "go depth 1 searchmoves g1f3 e2e5");
+        send(&mut engine, "stop");
+        // The illegal token is reported and ignored; the legal one is all the root searches.
+        assert_eq!(lines.count("info string searchmoves: `e2e5`"), 1);
+        lines.wait_for("bestmove ");
+        assert!(
+            lines.drain().contains(&"bestmove g1f3".to_owned()),
+            "{:#?}",
+            lines.drain()
+        );
     }
 
     #[test]
@@ -688,8 +748,31 @@ mod tests {
         send(&mut engine, "go perft 2");
         // Perft runs on the worker. Dropping the engine joins it.
         drop(engine);
-        // STUB(S1.8): startpos at depth 2 is 400 once generation exists.
-        assert_eq!(lines.until_closed(), ["Nodes searched: 0"]);
+        let seen = lines.until_closed();
+        // Twenty root moves with twenty replies each, then the total; no `bestmove`.
+        assert_eq!(seen.len(), 21, "{seen:#?}");
+        assert!(seen[..20].iter().all(|l| l.ends_with(": 20")), "{seen:#?}");
+        assert_eq!(seen[20], "Nodes searched: 400");
+        assert!(seen.iter().all(|l| !l.starts_with("bestmove")));
+    }
+
+    #[test]
+    fn stop_and_quit_end_a_deep_perft_promptly() {
+        // Depth 10 from the start is about 70 trillion nodes: only the stop flag ends it.
+        let (mut engine, mut lines) = engine();
+        send(&mut engine, "go perft 10");
+        thread::sleep(Duration::from_millis(20));
+        assert!(engine.is_searching());
+        send(&mut engine, "stop");
+        assert!(!engine.is_searching());
+        assert_eq!(lines.count("info string perft stopped"), 1);
+        assert_eq!(lines.count("Nodes searched"), 0);
+
+        send(&mut engine, "go perft 10");
+        assert_eq!(send(&mut engine, "quit"), Flow::Quit);
+        assert!(!engine.is_searching());
+        assert_eq!(lines.count("info string perft stopped"), 2);
+        assert_eq!(lines.count("bestmove"), 0);
     }
 
     #[test]

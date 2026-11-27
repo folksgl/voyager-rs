@@ -72,6 +72,17 @@ impl Bitboard {
         self.0 == 0
     }
 
+    /// Whether the set holds two or more squares.
+    ///
+    /// Resetting the lowest set bit leaves something behind exactly when there was more than
+    /// one: the Chess Programming Wiki's "Single Populated Bitboards" idiom
+    /// (`Population_Count.md`), cheaper than a full count. Move generation asks it of the
+    /// checker set, where two checkers means only the king may move.
+    #[must_use]
+    pub const fn more_than_one(self) -> bool {
+        self.0 & self.0.wrapping_sub(1) != 0
+    }
+
     /// Removes and returns the lowest-indexed square in the set.
     ///
     /// Returns `None` when the set is empty. This is the primitive
@@ -233,6 +244,37 @@ mod tests {
         let count = board.into_iter().count();
         assert_eq!(count, 64);
         assert_eq!(board.count(), 64);
+    }
+
+    #[test]
+    fn more_than_one_agrees_with_the_count() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        let mut boards = vec![
+            Bitboard::EMPTY,
+            Bitboard::FULL,
+            Bitboard::from_bits(1 << 63),
+        ];
+        for _ in 0..1_000 {
+            state ^= state << 12;
+            state ^= state >> 25;
+            state ^= state << 27;
+            // Sparse words too, so the one- and two-square cases are well represented.
+            boards.push(Bitboard::from_bits(
+                state & state.rotate_left(17) & state.rotate_left(31),
+            ));
+            boards.push(Bitboard::from_bits(state));
+        }
+        for square in Square::ALL {
+            boards.push(Bitboard::from_square(square));
+        }
+        for board in boards {
+            assert_eq!(
+                board.more_than_one(),
+                board.count() > 1,
+                "{:#018x}",
+                board.bits()
+            );
+        }
     }
 
     #[test]

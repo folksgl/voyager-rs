@@ -11,8 +11,10 @@
 //! on `board`, [`eval`] on both, [`search`] on all three, and [`control`] (game state,
 //! options and the search lifecycle) on everything. [`notation`] and [`uci`] are
 //! codecs. `uci::resolve` reads `movegen`, as D-38 places it. The binary target is the
-//! only place that owns I/O.
+//! only place that owns I/O. [`bench`](mod@bench), D-39's functional signature, sits
+//! above `control`.
 
+pub mod bench;
 pub mod board;
 pub mod control;
 pub mod eval;

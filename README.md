@@ -13,12 +13,13 @@ than being forced public by a crate boundary. See
 | Module     | Path            | Role                                                                                                                                                                                                                                   |
 | ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `board`    | `src/board/`    | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, `CastlingRights`, Zobrist keys, direction shifts, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
-| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token, and the perft/divide recursion. _Stubs:_ `generate` and `is_legal` (S1.8), `is_pseudo_legal` (S4.1). _Not written yet:_ evasions, the picker. |
+| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token, the bulk pseudo-legal generator, the evasion generator for in-check nodes, `CheckInfo` and the lazy `is_legal` filter, and perft (bulk, full and checked modes, divide, breakdowns, the standard suite). `is_pseudo_legal` for untrusted (transposition-table) moves. _Not written yet:_ the picker. |
 | `eval`     | `src/eval/`     | Score sentinels and the clamp, the embedded net `v1a-40` (`net/`, with provenance and test vectors), move-to-feature changes and the two-perspective `Accumulators`, and `evaluate`. Inference is the net project's `voyager-nnue` crate (D-25). _Not yet:_ the per-ply stack in `ThreadData`. |
-| `search`   | `src/search/`   | The iterative-deepening shell, D-31's soft/hard `TimeManager`, the stop/ponder `Signals`, heap `ThreadData` with the triangular PV table, and `draw_score`. _Stubs:_ the root search (S4.5) and the transposition table (S4.4). |
+| `search`   | `src/search/`   | The iterative-deepening shell, D-31's soft/hard `TimeManager`, the stop/ponder `Signals`, heap `ThreadData` with the triangular PV table, `draw_score`, and D-19's transposition table (lockless XOR verification in safe Rust, the bound derived at its one store site, table moves handed out only through `is_pseudo_legal`). _Stub:_ the root search (S4.5). |
 | `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
 | `uci`      | `src/uci/`      | UCI protocol codec covering all of `docs/uci.md` in both directions: `Command` and `Response` each parse and render, and `resolve` (D-38's move-token resolution by generation). No I/O, no state. |
 | `control`  | `src/control/`  | Game control: the `Game` (root, moves, repetition keys), the D-36 `Options`, and the `Engine`, which owns the search thread's lifecycle (`go`/`stop`/`ponderhit`/`quit`, one `bestmove` per `go`). Commands arrive on a channel and responses leave on one; `Engine::run` is the control loop. |
+| `bench`    | `src/bench.rs`  | D-39's committed `bench` position set: 50 real-game FENs, chosen once by a recorded stride rule over the position corpus and pinned. _Not yet:_ the `bench` command (S4.10). |
 | —          | `src/main.rs`   | The `voyager` binary: a stdin reader thread parses lines into commands for `control::Engine::run`, and a writer thread is stdout's only owner. **The only I/O in the workspace.**                                                                                                         |
 
 Modules layer one way, and the binary target sits on top of all of them:
@@ -32,10 +33,10 @@ main.rs -> control
 Every placeholder is marked in the source with the item that replaces it. `grep -rn 'STUB(S'
 crates/voyager/src` lists them, and BUILD_STATUS.md has the same list as a table.
 
-Separate **packages** exist only for tools carrying dependencies the engine must not link:
-`crates/voyager-perft` (D-40's SQLite differential harness) and `crates/voyager-tuner`
-(D-29's SPSA driver). Neither exists yet. The in-engine `perft` command is not
-one of them — it lives in `crates/voyager`.
+Separate **packages** exist only for tools carrying dependencies the engine must not link. The one
+planned is `crates/voyager-tuner` (D-29's SPSA driver), and it doesn't exist yet. Perft, its CLI and
+D-40's differentials all live in `crates/voyager` (the SQLite harness once planned for them was
+dropped with `derived.db`; D-5, amended 2026-11-26).
 
 ## Features
 
@@ -61,6 +62,60 @@ uci
 isready
 quit
 ```
+
+## Perft
+
+`go perft <depth>` (D-35's one protocol extension) prints divide and a total, and stops on
+`stop` or `quit` — so a script that pipes `go perft 5` followed by `quit` (or closes stdin)
+stops the count at once. For scripted counts use the command-line tool, which is checked
+against `movegen::STANDARD_SUITE`, whose counts come from three independent sources (D-40):
+
+```sh
+cargo run --release --example perft -- --depth 5                       # startpos
+cargo run --release --example perft -- --fen "<fen>" --depth 4 --divide
+cargo run --release --example perft -- --suite --max-depth 5           # every count must match
+cargo run --release --example perft -- --suite --max-depth 5 --stats   # captures, checks, mates…
+cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk
+```
+
+## Strength testing (SPRT)
+
+D-41: no functional patch merges without a passing SPRT. `examples/sprt.rs` drives `fastchess`
+with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book, logistic
+Elo bounds `[0, 10]` (or `[-10, 0]` with `--bounds nonreg`), adjudication on. How to build the
+base engine, where the book comes from and the results log are in `docs/sprt.md`.
+
+```sh
+cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
+```
+
+## Timing
+
+D-44's protocol: median wall-clock over repeated runs, with the node count checked first. Any
+command that prints `Nodes searched: <N>` works. Perft stands in until the `bench` command
+(S4.10) exists. The rules and the dry-run results are in `docs/benchmarks.md`.
+
+```sh
+cargo build --release --example perft --example timing
+target/release/examples/timing "target/release/examples/perft --depth 6"
+target/release/examples/timing "BASE COMMAND" "NEW COMMAND"   # A/B: same nodes, lower median?
+```
+
+The last is D-40's authoritative run: optimized with debug assertions on (`[profile.perft]`),
+no magic table, and the lazy legality filter compared with making every move. The depth-5
+suite also runs as `cargo test --release -p voyager -- --ignored standard_suite`.
+
+Legality is also checked against an independent implementation. `tests/position_corpus.rs` compares
+Voyager's legal moves with python-chess's on every row of the position corpus (D-40, D-43). On the
+same rows it also checks:
+- evasions against full generation, as sets, on the in-check rows;
+- `is_pseudo_legal` against `generate`, every 100th row over all 65,536 move encodings.
+
+The committed 10,000-row sample runs in every `cargo test`. The full 200,000 rows are built by
+`../training/position_corpus` and checked with
+`VOYAGER_POSITION_CORPUS=$(realpath ../training/data/position_corpus/positions.tsv) cargo test --release -p voyager --test position_corpus -- --ignored`.
+The path must be absolute: integration tests run from `crates/voyager`, so a path relative to the
+repo root isn't found.
 
 ## References
 

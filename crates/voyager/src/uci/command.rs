@@ -446,23 +446,28 @@ impl fmt::Display for Go {
 /// Returns `None` when nothing matches. The caller reports that and does not play the move:
 /// a move is never rebuilt from board rules.
 ///
-/// Until the generator lands (S1.8), `movegen::generate` returns no moves, so this always
-/// returns `None`.
+/// The castling and en-passant flags come out of the generator, so there is no second copy
+/// of those rules to drift from it (D-38). Castling arrives as the king's own move, `e1g1`
+/// (`docs/uci.md` §3.1 rule 5), and en passant as the pawn's move to the capture square
+/// (rule 6). `0000` names a1→a1, which nothing generates, so it never resolves (rule 4 and
+/// §6.7 rule 6), and neither does the Chess960 spelling `e1h1` (D-3).
 #[must_use]
 pub fn resolve(position: &Position, token: Move) -> Option<Move> {
+    let check_info = movegen::CheckInfo::new(position);
     let mut list = MoveList::new();
     movegen::generate(position, &mut list);
     list.as_slice().iter().copied().find(|&m| {
         m.from() == token.from()
             && m.to() == token.to()
             && m.promotion() == token.promotion()
-            && movegen::is_legal(position, m)
+            && movegen::is_legal(position, &check_info, m)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::movegen::MoveFlag;
 
     fn parse(line: &str) -> Result<Command, UciParseError> {
         line.parse()
@@ -830,10 +835,99 @@ mod tests {
         }
     }
 
+    /// Resolves `token` in the position `record`, returning the resolved move's flag.
+    fn resolved_flag(record: &str, token: &str) -> Option<MoveFlag> {
+        let position = crate::notation::fen::parse(record).unwrap();
+        resolve(&position, mv(token)).map(Move::flag)
+    }
+
     #[test]
-    fn resolve_finds_nothing_while_the_generator_is_a_stub() {
-        // STUB(S1.8): replace with real resolution cases (castling, en passant,
-        // promotion, an illegal token) once generation exists.
-        assert_eq!(resolve(&Position::startpos(), mv("e2e4")), None);
+    fn resolution_takes_its_flags_from_the_generator() {
+        // D-38: a pure-spelling token is matched against the generated legal moves, so the
+        // flag the parser could not know comes from the generator.
+        let castling = "r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1";
+        let castling_black = "r3k2r/8/8/8/8/8/8/R3K2R b KQkq - 0 1";
+        let cases = [
+            (
+                crate::notation::fen::STARTING_POSITION,
+                "e2e4",
+                MoveFlag::DoublePawnPush,
+            ),
+            (
+                crate::notation::fen::STARTING_POSITION,
+                "e2e3",
+                MoveFlag::Quiet,
+            ),
+            (
+                crate::notation::fen::STARTING_POSITION,
+                "g1f3",
+                MoveFlag::Quiet,
+            ),
+            // §3.1 rule 5: castling is the king's own move.
+            (castling, "e1g1", MoveFlag::KingCastle),
+            (castling, "e1c1", MoveFlag::QueenCastle),
+            (castling_black, "e8g8", MoveFlag::KingCastle),
+            (castling_black, "e8c8", MoveFlag::QueenCastle),
+            (castling, "a1a8", MoveFlag::Capture),
+            // §3.1 rule 6: en passant is the pawn's move to the capture square.
+            (
+                "4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 1",
+                "e5d6",
+                MoveFlag::EnPassant,
+            ),
+            (
+                "4k3/8/8/8/3Pp3/8/8/4K3 b - d3 0 1",
+                "e4d3",
+                MoveFlag::EnPassant,
+            ),
+            // Promotions, quiet and capturing, and an under-promotion.
+            (
+                "1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+                "a7a8q",
+                MoveFlag::QueenPromotion,
+            ),
+            (
+                "1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+                "a7a8n",
+                MoveFlag::KnightPromotion,
+            ),
+            (
+                "1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1",
+                "a7b8r",
+                MoveFlag::RookPromotionCapture,
+            ),
+        ];
+        for (record, token, flag) in cases {
+            assert_eq!(
+                resolved_flag(record, token),
+                Some(flag),
+                "{token} in {record}"
+            );
+        }
+    }
+
+    #[test]
+    fn illegal_or_impossible_tokens_resolve_to_nothing() {
+        let cases = [
+            // Not a move any piece has.
+            (crate::notation::fen::STARTING_POSITION, "e2e5"),
+            (crate::notation::fen::STARTING_POSITION, "e1e2"),
+            // §3.1 rule 4 and §6.7 rule 6: the nullmove is never a legal move.
+            (crate::notation::fen::STARTING_POSITION, "0000"),
+            // A promotion token on a move that does not promote, and a promotion without one.
+            (crate::notation::fen::STARTING_POSITION, "e2e4q"),
+            ("1n2k3/P7/8/8/8/8/8/4K3 w - - 0 1", "a7a8"),
+            // The Chess960 spelling of castling (D-3 excludes it).
+            ("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1", "e1h1"),
+            // Castling through an attacked square, and out of check.
+            ("4kr2/8/8/8/8/8/8/R3K2R w KQ - 0 1", "e1g1"),
+            ("4r1k1/8/8/8/8/8/8/R3K2R w KQ - 0 1", "e1c1"),
+            // A pinned rook leaving its line, and en passant that exposes the king.
+            ("4r1k1/8/8/8/8/8/4R3/4K3 w - - 0 1", "e2d2"),
+            ("8/8/8/KPp4r/8/8/8/7k w - c6 0 1", "b5c6"),
+        ];
+        for (record, token) in cases {
+            assert_eq!(resolved_flag(record, token), None, "{token} in {record}");
+        }
     }
 }

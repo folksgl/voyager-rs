@@ -28,7 +28,11 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | Value | Meaning | Owner |
 | --- | --- | --- |
 | 16 bytes | Transposition-table entry — `[AtomicU64; 2]`: `data` (16-bit move, 16-bit score, 16-bit static eval, 8-bit depth, packed generation+bound byte) and `key ^ data` | D-19 |
-| 4 entries / 64 B | Bucket, `#[repr(align(64))] struct Bucket([AtomicU64; 8])`, one cache line | D-19 |
+| 4 entries / 64 B | Bucket, `#[repr(align(64))] struct Bucket([[AtomicU64; 2]; 4])`, one cache line | D-19 |
+| move 0–15, score 16–31, eval 32–47, depth 48–55, bound 56–57, generation 58–63 | The `data` word's bit layout. Bound codes: 0 empty, 1 upper, 2 lower, 3 exact. The generation is the table age's low 6 bits. Static eval `i16::MIN` means none | D-19 |
+| depth + 1, clamped to `[−1, 254]` | Stored depth, as a `u8` | D-19 |
+| `(key × buckets) >> 64` | Bucket index (multiply-high; amended 2026-11-27) | D-19 |
+| first 1000 entries | `hashfull` sample: occupied entries stored this search, in permille | D-19 |
 | `depth + 2 * (age match)` | Replacement score within a bucket | D-19 |
 | ~840 KiB | Magic attack tables, built by `const fn` from checked-in magic literals (black-magic variants would be ≈692 KiB) | D-7 |
 | 128 KB | Triangular PV table, 256 × 256 × 2, in heap `ThreadData` | D-18 |
@@ -62,13 +66,18 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 
 | Value | Meaning | Owner |
 | --- | --- | --- |
-| `[0, 10]` / `[-10, 0]` | SPRT bounds for gainers / non-regressions | D-41 |
+| `[0, 10]` / `[-10, 0]` | SPRT bounds for gainers / non-regressions, in **logistic** Elo (fastchess `model=logistic`; settled 2026-11-27), α = β = 0.05 | D-41 |
 | `[0, 5]` / `[-5, 0]`, then `[0, 3]` / `[-3, 1]` | Tightened bounds inside the top 200, then the top 30 | D-41 |
 | ~8s + 0.08s | STC self-play time control, adjudication on | D-41 |
-| 8-move balanced book | Supplied by the *harness*, never by the engine (D-32) | D-41 |
+| 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
+| draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |
+| 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs` (S4.10 adds the depth) | D-39 |
+| 5 timed + 1 warm-up runs per command, ABBA-interleaved; start refused above load 0.5 | Timing protocol defaults (`examples/timing.rs`) | D-44 |
 | depth 5 + sampled differentials | Per-push perft gate | D-40 |
-| depth 6+, full 200,000-position differentials, slow non-bulk unhashed run | Nightly / on-demand perft gate | D-40 |
+| depth 6+, full-corpus differentials, slow non-bulk unhashed run | Nightly / on-demand perft gate | D-40 |
 | ~30 Elo | Accumulated SPRT gain that triggers a release | D-45 |
+| 200,000 rows, about 70% real-game / 30% random-playout, at least 10% in check where available | The position corpus: positions with python-chess's legal moves for the side to move; rebuilt by `../training/position_corpus`, never committed whole | D-43, D-40 |
+| 10,000 rows | The committed sample of it, `crates/voyager/tests/data/position-corpus.tsv`, checked by every `cargo test` | D-43, D-40 |
 | Stockfish 16.1, depth 14, `Threads=1` | `derived.db` provenance, `ucinewgame` before every position, reproducible 400/400 | D-43 |
 | 200,000 FENs × one 512-byte blob = 64 bitboards, from-square indexed, both colours merged | `derived.db`'s `movegen` blob — the independent legality oracle, produced by python-chess (not Stockfish) | D-43, D-40 |
 | 47 | Terminal positions in the corpus (the only rows where `result` is non-null) | D-43 |

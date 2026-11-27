@@ -41,7 +41,9 @@ through the corpus tooling is the second opinion.
 
 **Two differentials are required, not suggested**, and both gate the search rather than only perft:
 
-1. **Legality (D-12).** Pseudo-legal generation with a lazy filter means perft applies the *same*
+1. **Legality (D-12).** *(Amended 2026-11-26: this now runs over D-43's position corpus, and
+   `legal_destinations` is no longer required. See the amendment below. The rest of this item
+   describes the `derived.db` version.)* Pseudo-legal generation with a lazy filter means perft applies the *same*
    filter the search applies — a bug in that filter agrees with itself and perft passes.
       `derived.db`'s `movegen` blob holds, per FEN, **one 512-byte array of 64 legal-move bitboards
    indexed by from-square**, merged across **both** colours — each occupied square's entry generated
@@ -104,6 +106,36 @@ bends of that rule, recorded so it is not quietly weakened — the allowance D-5
   generic over its attack backend, and it closes a gap this record already worries about in a
   neighbouring form: perft can be self-consistent and still wrong. It is a strengthening of the gate,
   which is the direction this record errs in by design.
+
+## Amendment 2026-11-26: the differentials after `derived.db`
+
+`derived.db` was deleted (D-43, amended 2026-11-26). D-43 now names its replacement, the
+**position corpus**: one row per position, carrying the exact set of legal moves python-chess gives
+for the side to move. Rows come from real games and from random legal games. Both differentials
+keep their substance — required, not suggested, and gating the search — and change shape:
+
+1. **Legality.** Each row's set must equal Voyager's `generate` plus `is_legal` for that FEN, with
+   no move missing and none extra. Only the side to move is checked, so
+   **`movegen::legal_destinations` is no longer required**. Its only job was to produce the
+   non-mover's half of the old colour-merged blob, through a colour-flipped clone in which the other
+   king could be capturable: a state the search never produces, which every position-sanity check
+   had to tolerate. The coverage that half added is bought back with rows, at no cost in oddity.
+2. **Evasions.** Unchanged: set equality between evasions filtered by `is_legal` and full generation
+   filtered by `is_legal`. Positions come from the corpus's in-check rows (at least 10% of rows by
+   construction), and from the in-check positions the in-crate random-game fuzz reaches. It needs no
+   oracle, because it compares Voyager with itself.
+
+**Where it runs:** `crates/voyager/tests/position_corpus.rs`, an integration test reading a plain
+text file, with no package. With no SQLite there is nothing the engine must not link, so D-5's rule
+gives the harness no package, and D-5 is amended to drop `crates/voyager-perft`.
+
+**The tiers keep their shape:**
+- **Per push:** the committed 10,000-row sample runs in every `cargo test`, taking seconds.
+- **Nightly:** the full 200,000-row corpus, rebuilt by `../training/position_corpus` and passed in
+  through `VOYAGER_POSITION_CORPUS`.
+
+Stated reason: the deletion D-43 records. Nothing about what these gates prove, or whether they
+run, changes.
 
 ## Constrains
 

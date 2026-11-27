@@ -13,8 +13,10 @@ deepening, triangular PV), D-19 (transposition table), D-20 (quiescence), D-21 (
 Binding here (full list in `docs/decisions/INVARIANTS.md`):
 
 - The TT bound flag is derived at a **single store site** from the original window — this is what stops
-  a pruned score being stored as a genuine bound (D-17, D-22).
-- Every TT move is validated by `is_pseudo_legal` before it is played (D-19).
+  a pruned score being stored as a genuine bound (D-17, D-22). `TranspositionTable::store` takes
+  `alpha` and `beta`, never a bound, and derives it itself: keep it that way.
+- Every TT move is validated by `is_pseudo_legal` before it is played (D-19). `TtHit`'s move is
+  private, and `TtHit::best_move(&Position)` is the only way to read it. `is_legal` still follows.
 - Mate scores are ply-adjusted on store *and* probe; the tablebase band is exempt (D-19, D-26, D-33).
 - The abort flag is checked **before a TT store**, not only at the return (D-31).
 - Every draw return goes through `draw_score(ply)`, whose v1 value is exactly 0 (D-23, D-30).

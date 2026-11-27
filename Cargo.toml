@@ -39,3 +39,13 @@ panic = "abort"
 [profile.bench]
 lto = "thin"
 codegen-units = 1
+
+# D-40's authoritative perft: optimized, with debug assertions on, so
+# `Position::assert_consistent`, the `Undo` key oracles and every other INVARIANT 8 recompute
+# run at every make and unmake. Optimized-with-assertions costs ~13x release make/unmake;
+# the dev profile costs ~830x (docs/benchmarks.md, S1.7), which is why this is a profile and
+# not `cargo test`. Used as `cargo run --profile perft --example perft -- …`.
+[profile.perft]
+inherits = "release"
+debug-assertions = true
+overflow-checks = true

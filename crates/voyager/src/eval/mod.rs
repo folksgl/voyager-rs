@@ -19,7 +19,6 @@ use crate::board::{Color, Position};
 /// `accumulators` must be the current ply's, kept in step with `position` by refreshes and
 /// incremental updates. Colour-symmetric by construction: `evaluate(pos) ==
 /// evaluate(pos.mirror())` (D-28). Contempt never enters here (INVARIANT 27).
-#[inline]
 #[must_use]
 pub fn evaluate(net: &Network, position: &Position, accumulators: &Accumulators) -> i32 {
     let us = position.side_to_move();

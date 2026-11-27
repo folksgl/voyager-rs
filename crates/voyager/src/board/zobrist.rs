@@ -240,6 +240,13 @@ impl Key {
         self.0
     }
 
+    /// A key with the given raw bits, so tests can aim a key at a chosen transposition-table
+    /// bucket. Only tests make keys this way. The engine's keys come from positions.
+    #[cfg(test)]
+    pub(crate) const fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+
     /// Adds or removes `piece` on `square`.
     ///
     /// XOR is its own inverse, so one method covers both directions: the caller's context —
