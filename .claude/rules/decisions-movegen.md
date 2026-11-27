@@ -41,3 +41,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   over **all 65,536 `u16` encodings**, on both backends, so changing `generate`'s output means
   changing `is_pseudo_legal` in the same patch; the scan catches any drift. They share the
   castling table (`available_castlings`) and the pawn shifts rather than restating them.
+- `see` (D-20's swap list) and `mvv_lva` live here for the picker and for quiescence. SEE
+  **partitions** captures in ordering and **filters** only in quiescence (D-21). It ignores pins but
+  keeps one legality rule: a king captures only onto a square no longer attacked. `see.rs`'s tests
+  check it against a from-scratch recursive reference on the ray-walk backend; keep that
+  differential when optimizing (a `see_ge` early exit must give the same verdicts).

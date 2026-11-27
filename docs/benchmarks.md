@@ -213,6 +213,7 @@ interval. The `parse`/`serialize` rows are over the 8-record corpus in
 | S4.4       | `tt/store`                       | time / 55,031 keys | 1.0117 ms | 54.4 Melem/s | Baseline, no gate: the keys of every position two plies from the 50 `bench` FENs, into a 16 MiB table that fills as it goes. 18 ns per store. Median of three (1.1257, 1.0067, 1.0117 ms); load average 0.62. |
 | S4.4       | `tt/probe_hit`                   | time / 55,031 keys | 781.9 µs  | 70.4 Melem/s | The same keys, all stored. 14 ns per probe, most of it the cache miss. Median of three (802.9, 778.8, 781.9 µs). |
 | S4.4       | `tt/probe_miss`                  | time / 55,031 keys | 670.2 µs  | 82.1 Melem/s | The same keys in an empty table: four empty slots read. 12 ns per probe. Median of three (670.2, 704.0, 663.5 µs). |
+| S4.2       | `see/captures`                   | time / 4,403 calls | 101.27 µs | 43.5 Melem/s | Baseline, no gate: every legal capture in each `bench` position and every position one ply from it. 23 ns per call: exact swap list, no early exit. Median of three (101.27, 98.61, 105.79 µs); load average 1.4. |
 
 The bishop is faster than the rook by ~8%, which is the expected shape rather than a
 surprise: a bishop's four rays are shorter on average than a rook's, so the walk terminates

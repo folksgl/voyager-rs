@@ -220,6 +220,11 @@ pub(crate) fn assert_check_info_agrees(position: &Position, label: &str) {
     assert_eq!(info.check_mask(), expected_mask, "{label}: check mask");
 }
 
+/// The colour-flipped image of a move: its move in [`Position::mirror`]'s position.
+pub(crate) fn mirrored(m: Move) -> Move {
+    Move::new(m.from().flip_rank(), m.to().flip_rank(), m.flag())
+}
+
 /// Every position on `games` random legal lines of up to `plies` plies from each root, the
 /// roots included. Reproducible: the lines are drawn from `seed` with [`xorshift`].
 pub(crate) fn legal_playout_positions(
@@ -273,11 +278,6 @@ mod tests {
         "4k3/8/8/2PpP3/8/8/8/4K3 w - d6 0 1",
         "8/8/8/KPp4r/8/8/8/7k w - c6 0 1",
     ];
-
-    /// The colour-flipped image of a move.
-    fn mirrored(m: Move) -> Move {
-        Move::new(m.from().flip_rank(), m.to().flip_rank(), m.flag())
-    }
 
     /// Every in-crate differential on one position (S1.8's plan, §3.3).
     fn check_everything(position: &mut Position) {

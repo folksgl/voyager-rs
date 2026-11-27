@@ -60,6 +60,10 @@ harness = false
 name = "tt"
 harness = false
 
+[[bench]]
+name = "see"
+harness = false
+
 # D-44's timing harness. Its unit tests run under `cargo test`, which skips example tests
 # unless told otherwise.
 [[example]]

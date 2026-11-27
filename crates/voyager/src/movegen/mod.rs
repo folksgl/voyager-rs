@@ -50,7 +50,8 @@
 //! Stage 1 fills this module in checkpoint order: the move vocabulary here at S1.3, attack
 //! generation at S1.4 and S1.6, bulk generation and legality at S1.8, evasions at S1.9, and
 //! perft's modes at S1.10. Stage 4 added [`is_pseudo_legal`] (S4.1), the validator every
-//! transposition-table move passes before it is played.
+//! transposition-table move passes before it is played, and the ordering primitives (S4.2):
+//! [`see`], D-20's swap-list exchange evaluator, and [`mvv_lva`] with [`captured_kind`].
 
 mod attacks;
 mod check;
@@ -60,8 +61,10 @@ mod legality;
 mod magic;
 mod make;
 mod moves;
+mod ordering;
 mod perft;
 mod rays;
+mod see;
 #[cfg(test)]
 pub(crate) mod test_support;
 
@@ -81,6 +84,8 @@ pub use perft::{
 // The evaluation turns moves into feature changes with the same rules make/unmake use.
 pub(crate) use make::{castling_rook_squares, en_passant_victim};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
+pub use ordering::{captured_kind, mvv_lva};
+pub use see::{SEE_VALUES, see};
 
 /// The sliding-attack backend the engine actually uses.
 ///

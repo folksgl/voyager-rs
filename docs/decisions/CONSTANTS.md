@@ -47,6 +47,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | Value | Meaning | Owner |
 | --- | --- | --- |
 | ±25 cp | Initial aspiration window at the root, widening exponentially on failure | D-17 |
+| P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6 | D-20, D-21 |
 | `remaining / 20 + increment / 2` | v1 time cap, structured as a soft and a hard limit with the stability multiplier stubbed at 1.0 | D-31 |
 | every 1024 nodes | Stop-flag poll interval | D-31, D-37 |
 | 1 | `MultiPV` in v1 | D-18 |

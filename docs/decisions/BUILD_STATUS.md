@@ -74,7 +74,7 @@ rather than argued.
 | ID    | Status | Item                                                                                                               | Decisions        | Blockers         | Effort |
 | ----- | ------ | ------------------------------------------------------------------------------------------------------------------ | ---------------- | ---------------- | ------ |
 | S4.1  | done   | `movegen::is_pseudo_legal(&Position, Move)` - every TT move is validated before it is played                       | D-19             | S1.8             | S      |
-| S4.2  | todo   | Moving-piece mailbox lookup and ordering primitives - SEE swap-list, MVV-LVA                                       | D-21             | S1.7             | M      |
+| S4.2  | done   | Moving-piece mailbox lookup and ordering primitives - SEE swap-list, MVV-LVA                                       | D-21             | S1.7             | M      |
 | S4.3  | done   | `search::thread_data` - heap-allocated `ThreadData` holding the triangular PV table                                | D-18, D-24       | S1.3             | S      |
 | S4.4  | done   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
 | S4.5  | done   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows; mate, stalemate and the fifty-move draw | D-16, D-17, D-18 | S4.3, S4.4       | L      |
@@ -102,7 +102,7 @@ reconstructed later.
 
 | ID   | Status | Item                                                     | Decisions | Blockers    | Effort |
 | ---- | ------ | -------------------------------------------------------- | --------- | ----------- | ------ |
-| S6.0 | todo   | Record the unpruned baseline                             | D-22      | S3.2, S4.10 | S      |
+| S6.0 | todo   | Record the unpruned baseline                             | D-22      | S3.2, S4.6, S4.7, S4.8, S4.10 | S      |
 | S6.1 | todo   | Mate-distance pruning                                    | D-22      | S6.0        | S      |
 | S6.2 | todo   | Null-move pruning                                        | D-22      | S6.1        | M      |
 | S6.3 | todo   | Reverse futility                                         | D-22      | S6.2        | S      |
