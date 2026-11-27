@@ -437,6 +437,27 @@ and 3.24× without.
 in-check nodes, which are rare in these trees, and `generate` carries the mask. The authoritative run (T2: checked, ray walk, depths 1–5) took 598 s at 0.8 Mnps, with
 **0 mismatches**, and it now also verifies the evasion set equality at each in-check node.
 
+### S1.12: the tiers on GitHub's runners
+
+The first green runs, 2026-11-27, on `ubuntu-latest` (a private repo's standard runner), with a
+**cold cache**: each job built from scratch. Step times come from the Actions API and include
+each step's own compile. All passed, with 0 mismatches.
+
+| Tier | Step | Runner | Locally (S1.8–S1.10) |
+| ---- | ---- | ------ | -------------------- |
+| per push (`ci.yml`, 341 s whole run) | clippy | 56 s | — |
+| | `cargo test` (T0, corpus sample) | 124 s | — |
+| | T1: suite to depth 5 and the D1–D5 fuzz, `--profile perft` | 105 s (50 s of it building) | 13 s after a 56 s build |
+| | release build | 26 s | — |
+| nightly `deep` (292 s job) | suite to depth 6, bulk, magics | 213 s: 153 s counting at 111 Mnps, 60 s building | 131 s counting at 130 Mnps |
+| | both differentials, full corpus | 58 s: 2.3 s testing, 56 s building | 1.7 s testing |
+| nightly `authoritative` (735 s job) | checked, ray walk, debug assertions, depths 1–5 | 711 s: 661 s counting at 0.8 Mnps, 50 s building | 598–670 s |
+
+The runner counts about as fast as this machine: 0.85× in bulk, and on par for the authoritative
+run. Even cold, the per-push tier takes under 6 minutes, well short of the gate "measured in tens of
+minutes" that D-40 warns gets bypassed. A nightly costs
+about 17 billed minutes (each job rounds up separately), and runs only on days `main` moved.
+
 ### Pending targets
 
 Recorded here when the checkpoint that owns them lands.
