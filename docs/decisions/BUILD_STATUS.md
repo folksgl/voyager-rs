@@ -41,7 +41,7 @@ and a bulk generator all exist.
 | S1.9  | done   | `movegen::evasions` - the dedicated evasion generator, pulled forward from stage 4; every perft mode generates evasions at in-check nodes, and `Checked` verifies them against full generation at each one | D-20             | S1.8             | M      |
 | S1.10 | done   | `go perft <depth>` - divide, bulk, and the slow non-bulk unhashed ray-walk-backed authoritative mode; plus an `examples/perft.rs` CLI over the same function                             | D-35, D-40       | S1.8             | M      |
 | S1.11 | done   | Both required differentials over the position corpus (D-43) in `tests/position_corpus.rs` - legality against python-chess, and evasion set-equality on the in-check rows; sample per push, full corpus nightly | D-40, D-43       | S1.9, S1.10      | M      |
-| S1.12 | todo   | CI perft tiering - depth 5 plus sampled differentials per push; depth 6+, the full corpus and the non-bulk ray-walk-backed run nightly                                                    | D-40             | S1.11            | S      |
+| S1.12 | done   | CI perft tiering - depth 5 plus sampled differentials per push; depth 6+, the full corpus and the non-bulk ray-walk-backed run nightly                                                    | D-40             | S1.11            | S      |
 
 ## Stage 2 - the minimum protocol surface
 

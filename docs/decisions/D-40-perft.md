@@ -137,6 +137,28 @@ gives the harness no package, and D-5 is amended to drop `crates/voyager-perft`.
 Stated reason: the deletion D-43 records. Nothing about what these gates prove, or whether they
 run, changes.
 
+## Amendment 2026-11-27: where the tiers run
+
+**The implementation (S1.12) fixes what the record left open.** The tiers themselves are
+unchanged. Both run on GitHub Actions: per push in `ci.yml`, nightly in `nightly.yml`.
+- **Per push** adds the lib's two ignored tests, the suite to depth 5 and the D1–D5 random-game
+  fuzz, under `[profile.perft]`. Plain `cargo test` already ran T0 and both differentials over the
+  committed sample.
+- **Depth 6** means every suite case that has a depth-6 count, in bulk mode on the magics. That is
+  six of the seven: `underpromo` stops at 5.
+- **The authoritative run stays at depths 1–5.** At its 0.7 Mnps, depth 6 would take hours, and
+  depth 6 is already covered in bulk mode. D-40 lists depth 6 and the authoritative run as separate
+  nightly items, so this narrows neither.
+- **The full corpus reaches the runner as a release asset**, gzipped and pinned by sha256 in the
+  workflow, because it is built from local data and is too large to commit. Refreshing it is a new
+  release plus a one-line change, made in the open.
+- **A scheduled nightly is skipped when `main` hasn't moved since the last green one.** The runs are
+  deterministic, so rerunning unchanged code checks nothing new. A failed nightly doesn't count, so
+  a red `main` is rechecked every night.
+
+Stated reason: S1.12 is the item this record's tiering assigns. Nothing about what the gates
+prove changes.
+
 ## Constrains
 
 Whether anything downstream can be trusted.

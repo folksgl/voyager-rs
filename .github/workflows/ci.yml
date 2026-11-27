@@ -8,15 +8,28 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
+# A newer push supersedes a running check of the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    # voyager-rs and nnue are checked out side by side, so `../nnue` resolves as it does locally.
+    defaults:
+      run:
+        working-directory: voyager-rs
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+          path: voyager-rs
+      - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - run: cargo fmt --all --check
       # INVARIANT 3 (D-5): the binary target is the only place that owns I/O. The
       # single-crate layout has no package boundary to enforce this, so CI does.
@@ -69,4 +82,11 @@ jobs:
         run: python3 docs/decisions/status.py --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
+      # D-40's per-push perft tier (T1). Plain `cargo test` above already runs T0 and both
+      # differentials over the committed 10,000-row corpus sample. This adds the lib's two
+      # ignored tests: the standard suite to depth 5 and the D1-D5 random-game fuzz, under
+      # `[profile.perft]` (optimized, debug assertions on). `--lib` leaves out the full-corpus
+      # test, which is nightly's.
+      - name: perft tier 1 (suite to depth 5, random-game fuzz)
+        run: cargo test --profile perft -p voyager --lib -- --ignored
       - run: cargo build --workspace --release

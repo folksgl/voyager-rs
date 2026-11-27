@@ -1,0 +1,28 @@
+name: Set up voyager-rs beside nnue
+description: >
+  Checks out the private nnue repo next to voyager-rs, so the `../nnue/crates/voyager-nnue` path
+  dependency resolves exactly as it does on a development machine, then installs the toolchain
+  and the build cache. Call it after checking voyager-rs out into `voyager-rs/`.
+
+inputs:
+  nnue-ssh-key:
+    description: The private half of nnue's read-only deploy key (the NNUE_DEPLOY_KEY secret).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # The nnue source stays private: only this read-only deploy key can fetch it, and it
+    # never enters voyager-rs's history.
+    - uses: actions/checkout@v4
+      with:
+        repository: folksgl/nnue
+        path: nnue
+        ssh-key: ${{ inputs.nnue-ssh-key }}
+        persist-credentials: false
+    - uses: dtolnay/rust-toolchain@stable
+      with:
+        components: rustfmt, clippy
+    - uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: voyager-rs -> target

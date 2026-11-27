@@ -1,0 +1,101 @@
+name: Nightly
+
+# D-40's nightly perft tier: the standard suite to depth 6, both differentials over the full
+# position corpus, and the authoritative run (every leaf played, checked mode, the ray-walk
+# backend, debug assertions on). The per-push tier is in ci.yml.
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # The full corpus, built by ../training/position_corpus and uploaded as a release asset
+  # (`gzip -n -9`). To refresh it, see README.md's "Continuous integration".
+  CORPUS_TAG: corpus-2026-11-26
+  CORPUS_SHA256: ab2985c0cd3f59c4c3934a330cb1b90e4701f525d2c0f34c6c34447d27c33504
+
+permissions:
+  contents: read
+
+jobs:
+  # A scheduled run is skipped when main hasn't moved since the last green nightly: these runs
+  # are deterministic, so rerunning unchanged code proves nothing. A failed nightly doesn't
+  # count, so a red main is rechecked every night. A manual dispatch always runs.
+  changed:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != schedule ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          last=$(gh run list --workflow nightly.yml --branch main --status success --limit 1 \
+                   --json headSha --jq '.[0].headSha // ""')
+          if [ "$last" = "$GITHUB_SHA" ]; then
+            echo "main is unchanged since the last green nightly ($last): skipping"
+            echo run=false >> "$GITHUB_OUTPUT"
+          else
+            echo run=true >> "$GITHUB_OUTPUT"
+          fi
+
+  deep:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: voyager-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: voyager-rs
+      - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
+      # Every suite case to the deepest depth it has a count for: depth 6 for all but
+      # `underpromo`, which stops at 5. Bulk mode, magics.
+      - name: perft suite to depth 6
+        run: cargo run --release --example perft -- --suite --max-depth 6
+      - name: fetch the full position corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$CORPUS_TAG" -p positions.tsv.gz -D "$RUNNER_TEMP"
+          echo "$CORPUS_SHA256  $RUNNER_TEMP/positions.tsv.gz" | sha256sum -c -
+          gunzip "$RUNNER_TEMP/positions.tsv.gz"
+      - name: both differentials over the full corpus
+        run: >
+          VOYAGER_POSITION_CORPUS="$RUNNER_TEMP/positions.tsv"
+          cargo test --release -p voyager --test position_corpus -- --ignored
+
+  # Depths 1-5. At about 0.7 Mnps, depth 6 would take hours (kiwipete alone is 8 billion
+  # nodes); `deep` covers depth 6 in bulk mode.
+  authoritative:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: voyager-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: voyager-rs
+      - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
+      - name: authoritative perft (checked, ray walk, debug assertions)
+        run: cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk

@@ -54,6 +54,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+The net project's inference crate is a path dependency (D-25): the `nnue` repo must be checked
+out next to this one, so that `../nnue/crates/voyager-nnue` exists.
+
 ## Running
 
 ```sh
@@ -93,6 +96,33 @@ The committed 10,000-row sample runs in every `cargo test`. The full 200,000 row
 `VOYAGER_POSITION_CORPUS=$(realpath ../training/data/position_corpus/positions.tsv) cargo test --release -p voyager --test position_corpus -- --ignored`.
 The path must be absolute: integration tests run from `crates/voyager`, so a path relative to the
 repo root isn't found.
+
+## Continuous integration
+
+GitHub Actions runs D-40's two perft tiers (S1.12):
+
+| Tier | Workflow | What runs |
+| ---- | -------- | --------- |
+| Per push and pull request | `ci.yml` | fmt; the invariant greps; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build |
+| Nightly, 08:00 UTC, or by hand | `nightly.yml` | the suite to depth 6; both differentials over the full corpus; the authoritative run (checked, ray walk, debug assertions, depths 1–5) |
+
+A scheduled nightly is skipped when `main` hasn't moved since the last green one. Start one by
+hand with `gh workflow run nightly.yml`.
+
+**The nnue checkout.** The `nnue` repo is private. Both workflows check it out next to this one
+through a read-only deploy key on `folksgl/nnue`, whose private half is this repo's
+`NNUE_DEPLOY_KEY` secret (`.github/actions/setup`).
+
+**The full corpus** is the release asset `positions.tsv.gz`, pinned by `CORPUS_TAG` and
+`CORPUS_SHA256` in `nightly.yml`. To refresh it after rebuilding with `../training/position_corpus`:
+
+```sh
+gzip -n -9 -c ../training/data/position_corpus/positions.tsv > positions.tsv.gz   # -n: reproducible
+sha256sum positions.tsv.gz
+gh release create corpus-<date> positions.tsv.gz --title "Position corpus <date>" --notes "<rows, seed>"
+```
+
+Then set `CORPUS_TAG` and `CORPUS_SHA256` in `nightly.yml` to match, and commit.
 
 ## Strength testing (SPRT)
 

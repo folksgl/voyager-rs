@@ -893,7 +893,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "T1: depth 5 for the whole suite; run with --release"]
+    #[ignore = "T1, per push in CI: depth 5 for the whole suite; `cargo test --profile perft -p voyager --lib -- --ignored`"]
     fn standard_suite_to_depth_5() {
         for case in STANDARD_SUITE {
             check_counts::<Magic>(case.name, PerftMode::Bulk, 5);
