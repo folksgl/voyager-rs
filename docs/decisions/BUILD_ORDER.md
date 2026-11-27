@@ -136,6 +136,7 @@ hand. Ask it directly:
 ```sh
 python3 docs/decisions/status.py            # percent complete per stage
 python3 docs/decisions/status.py --ready    # what can be started right now
+python3 docs/decisions/status.py --next     # brief for the next item (or --next S4.9)
 python3 docs/decisions/status.py --blocked  # what cannot, and what is holding it
 ```
 

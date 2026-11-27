@@ -31,7 +31,9 @@ them and fails **silently** when files move — after any rename, check every gl
 The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
 lists the rules code must obey, `CONSTANTS.md` the fixed numbers, `BUILD_ORDER.md` why the stages
 come in the order they do, and `BUILD_STATUS.md` where the work has actually got to — ask it with
-`python3 docs/decisions/status.py --ready` rather than reading prose. One record per decision holds the reasoning and the alternatives that lost. A decision there is
+`python3 docs/decisions/status.py --ready` rather than reading prose. **Start an item with
+`status.py --next [ID]`**: one call prints its row, blockers, its decisions' Decision sections,
+the invariants they own and their wiki refs. One record per decision holds the reasoning and the alternatives that lost. A decision there is
 settled — reopening one needs a stated reason (an SPRT result or a profile) and an amendment to its
 record in the same change. `INDEX.md` is generated: after editing any record run
 `python3 docs/decisions/build_index.py` (`--check` validates frontmatter, cross-references, and
@@ -69,7 +71,8 @@ printf 'uci\nisready\nquit\n' | cargo run -q -p voyager   # end-to-end protocol 
 Hooks in `.claude/settings.json` run most of this automatically: `cargo fmt --all` then
 `cargo clippy -p voyager --all-targets -- -D warnings` (filtered to one line per diagnostic)
 after each batch of edits that touches a `.rs` file under
-`crates/voyager`, the fmt/clippy/test line above as a `Stop` gate, and a re-injection of
+`crates/voyager`, the fmt/clippy/test line above as a `Stop` gate (skipped when no build input
+changed since its last green run; the stamp is `target/claude/.verify-green`), and a re-injection of
 the invariants above after a compaction. The protocol check is not hooked; run it after
 changing `main.rs`, `control` or `uci`. Don't invoke them by hand — you'd pay for
 the same run twice. The hooks build under `CARGO_TARGET_DIR=target/claude`. In the main

@@ -17,6 +17,7 @@ voyager-rs invariants (from CLAUDE.md, re-injected after compaction):
 - control owns game state and the search lifecycle; exactly one bestmove per go (INVARIANT 32).
 - No unwrap outside #[cfg(test)]; thiserror in the lib, anyhow only in src/main.rs.
 - Hooks run clippy and the full verify loop automatically — don't run them by hand.
+- Start a build item with `python3 docs/decisions/status.py --next [ID]` (row, decisions, invariants).
 - Per-module detail is in .claude/rules/*.md (loads on reading a file in that module);
   docs/uci.md and docs/fen.md are the spec authority — read them, don't recall.
 TXT

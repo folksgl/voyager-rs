@@ -9,6 +9,7 @@ Query and update it with [`status.py`](status.py) rather than by hand:
 ```sh
 python3 docs/decisions/status.py            # summary, percent complete per stage
 python3 docs/decisions/status.py --ready    # what can be started right now
+python3 docs/decisions/status.py --next     # brief for the next item (or --next S4.9)
 python3 docs/decisions/status.py --blocked  # what cannot, and what is holding it
 python3 docs/decisions/status.py --stage 1  # one stage in detail
 python3 docs/decisions/status.py --done S1.4

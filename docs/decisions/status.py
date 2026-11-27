@@ -6,6 +6,8 @@ Usage:
     python3 status.py --ready         # todo items whose blockers are all done
     python3 status.py --blocked       # unstarted items and what is holding them
     python3 status.py --stage 1       # one stage in detail
+    python3 status.py --next          # brief for the next item: its row, decisions, rules
+    python3 status.py --next S4.9     # the same brief for a named item
     python3 status.py --done S1.4     # set an item's status (also --wip, --todo)
     python3 status.py --check         # validate only; non-zero exit on any problem
 
@@ -165,6 +167,108 @@ def print_ready(nxt: list[Item]) -> None:
         print(show(item))
 
 
+WIKI = HERE.parents[2] / "reference"
+WIKI_SITE = "https://www.chessprogramming.org/"
+
+
+def record_path(decision: str) -> Path | None:
+    """The record file for `D-7` (named `D-07-...md`) or `D-42`."""
+    number = int(decision.split("-")[1])
+    matches = sorted(HERE.glob(f"D-{number:02d}-*.md"))
+    return matches[0] if matches else None
+
+
+def frontmatter_value(front: str, key: str) -> str:
+    match = re.search(rf"^{key}:\s*(.*)$", front, re.M)
+    return match.group(1).strip().strip("'\"") if match else ""
+
+
+def frontmatter_list(front: str, key: str) -> list[str]:
+    match = re.search(rf"^{key}:\n((?:- .*\n)+)", front, re.M)
+    return [line[2:].strip() for line in match.group(1).splitlines()] if match else []
+
+
+def owned_invariants(decisions: set[str]) -> list[str]:
+    """INVARIANTS.md entries whose closing `(D-x, ...)` names one of `decisions`."""
+    out: list[str] = []
+    block: list[str] = []
+    for line in [*(HERE / "INVARIANTS.md").read_text(encoding="utf-8").splitlines(), ""]:
+        if re.match(r"^\d+\. ", line) or not line.strip() or line.startswith("#"):
+            if block:
+                text = " ".join(part.strip() for part in block)
+                owners = re.search(r"\(([^()]*)\)\s*$", text)
+                if owners and decisions & set(re.findall(r"D-\d+", owners.group(1))):
+                    out.append(text)
+            block = [line] if re.match(r"^\d+\. ", line) else []
+        elif block:
+            block.append(line)
+    return out
+
+
+def owned_constants(decisions: set[str]) -> list[str]:
+    """CONSTANTS.md section headings that name one of `decisions`."""
+    headings = re.findall(r"^#+ (.*)$", (HERE / "CONSTANTS.md").read_text(encoding="utf-8"), re.M)
+    return [h for h in headings if decisions & set(re.findall(r"D-\d+", h))]
+
+
+def brief(items: list[Item], item_id: str | None) -> int:
+    """Everything a fresh session needs to start an item, in one read."""
+    by_id = {i.id: i for i in items}
+    if item_id:
+        item = next((i for i in items if i.id.lower() == item_id.lower()), None)
+        if item is None:
+            print(f"unknown item {item_id}", file=sys.stderr)
+            return 1
+    else:
+        wips = [i for i in items if i.status == "wip"]
+        candidates = wips or ready(items)
+        if not candidates:
+            print("nothing is ready: every todo item has an unfinished blocker")
+            return 0
+        item = candidates[0]
+
+    print(f"\n{item.id} [{item.status}] {item.title}")
+    print(f"  effort {item.effort or '?'}; decisions {', '.join(item.decisions) or 'none'}")
+    blockers = [f"{b} ({by_id[b].status})" for b in item.blockers if b in by_id]
+    print(f"  blockers: {', '.join(blockers) or 'none'}")
+    unblocks = [i.id for i in items if item.id in i.blockers and i.status != "done"]
+    print(f"  unblocks: {', '.join(unblocks) or 'nothing'}")
+
+    refs: list[str] = []
+    for decision in item.decisions:
+        path = record_path(decision)
+        if path is None:
+            print(f"\n## {decision}: no record found")
+            continue
+        _, front, body = path.read_text(encoding="utf-8").split("---\n", 2)
+        refs += [r for r in frontmatter_list(front, "refs") if r not in refs]
+        section = re.search(r"^## Decision\n(.*?)(?=^## |\Z)", body, re.S | re.M)
+        print(f"\n## {decision}: {frontmatter_value(front, 'title')} ({path.name})")
+        print((section.group(1).strip() if section else "(no Decision section)") + "\n")
+
+    decisions = set(item.decisions)
+    invariants = owned_invariants(decisions)
+    if invariants:
+        print("## Invariants these decisions own (INVARIANTS.md)\n")
+        for text in invariants:
+            print(text + "\n")
+    constants = owned_constants(decisions)
+    if constants:
+        print("## Constants (CONSTANTS.md sections): " + "; ".join(constants) + "\n")
+    if refs:
+        local = [r for r in refs if (WIKI / r).exists()]
+        remote = [r for r in refs if r not in local]
+        print("## Wiki refs")
+        if local:
+            print(f"  in ../reference/ (chess-wiki skill): {', '.join(local)}")
+        if remote:
+            print(f"  only at {WIKI_SITE}<Page>: {', '.join(r[:-3] for r in remote)}")
+        print()
+    print(f"The full reasoning and the alternatives that lost are in each record. When the item "
+          f"is finished: status.py --done {item.id}\n")
+    return 0
+
+
 def summary(items: list[Item]) -> None:
     stages = sorted({i.stage for i in items})
     total_done = 0
@@ -186,7 +290,7 @@ def summary(items: list[Item]) -> None:
         print("\n  in progress:")
         for item in wips:
             print(show(item))
-    print("\n  status.py --ready | --blocked | --stage N | --done <ID>\n")
+    print("\n  status.py --next [ID] | --ready | --blocked | --stage N | --done <ID>\n")
 
 
 def set_status(lines: list[str], items: list[Item], item_id: str, state: str) -> int:
@@ -236,6 +340,11 @@ def main() -> int:
             print(problem, file=sys.stderr)
         print(f"{len(items)} items checked, {len(problems)} problem(s)")
         return 1 if problems else 0
+
+    if "--next" in args:
+        i = args.index("--next")
+        named = args[i + 1] if i + 1 < len(args) and not args[i + 1].startswith("--") else None
+        return brief(items, named)
 
     if "--ready" in args:
         print_ready(ready(items))
