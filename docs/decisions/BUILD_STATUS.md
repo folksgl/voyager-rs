@@ -67,7 +67,7 @@ rather than argued.
 | S3.1 | done   | Bench FEN selection - run the recorded rule over the position corpus's real-game rows (D-43), commit the FENs as a `const` list with the rule beside them | D-39, D-43 | -        | S      |
 | S3.2 | done   | `fast-chess` SPRT loop, 8-move balanced book supplied by the harness, D-41's bound ladder                                  | D-41      | S2.3     | M      |
 | S3.3 | done   | Timing protocol - median wall-clock over the same bench                                                                    | D-44      | S3.1     | S      |
-| S3.4 | todo   | Smoke suites - WAC and null-move positions                                                                                 | D-42      | S4.6     | S      |
+| S3.4 | done   | Smoke suites - WAC and null-move positions                                                                                 | D-42      | S4.6     | S      |
 
 ## Stage 4 - the search core
 

@@ -90,3 +90,9 @@ jobs:
       - name: perft tier 1 (suite to depth 5, random-game fuzz)
         run: cargo test --profile perft -p voyager --lib -- --ignored
       - run: cargo build --workspace --release
+      # D-42's smoke suites (S3.4): WAC above its floor, every null-move (zugzwang) position
+      # solved, at fixed node counts. Release, not `--profile perft`: debug assertions (D-24's
+      # accumulator check among them) slow the search severalfold. A smoke test, never a strength
+      # verdict: no suite result overrides an SPRT.
+      - name: smoke suites (WAC, null-move positions)
+        run: cargo test --release -p voyager --test smoke_suites -- --ignored --nocapture

@@ -99,11 +99,11 @@ repo root isn't found.
 
 ## Continuous integration
 
-GitHub Actions runs D-40's two perft tiers (S1.12):
+GitHub Actions runs D-40's two perft tiers (S1.12) and D-42's smoke suites (S3.4):
 
 | Tier | Workflow | What runs |
 | ---- | -------- | --------- |
-| Per push and pull request | `ci.yml` | fmt; the invariant greps; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build |
+| Per push and pull request | `ci.yml` | fmt; the invariant greps; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build; D-42's smoke suites |
 | Nightly, 08:00 UTC, or by hand | `nightly.yml` | the suite to depth 6; both differentials over the full corpus; the authoritative run (checked, ray walk, debug assertions, depths 1–5) |
 
 A scheduled nightly is skipped when `main` hasn't moved since the last green one. Start one by
@@ -123,6 +123,22 @@ gh release create corpus-<date> positions.tsv.gz --title "Position corpus <date>
 ```
 
 Then set `CORPUS_TAG` and `CORPUS_SHA256` in `nightly.yml` to match, and commit.
+
+## Smoke suites
+
+D-42: Win at Chess (300 positions) and the five null-move (zugzwang) test positions run in
+CI on every push. `tests/smoke_suites.rs` searches each position for a fixed node count from
+a cleared table. At least `WAC_FLOOR` of the WAC positions must be solved, and every
+null-move position. The floor is a regression gate. **No suite result overrides an SPRT**,
+and nothing gets tuned toward these positions. The module doc records how the floor and the
+budgets were measured.
+
+```sh
+cargo test --release -p voyager --test smoke_suites -- --ignored --nocapture   # ~45 s
+```
+
+The positions come from the Chess Programming Wiki (CC BY-SA 3.0). Their attribution is in the
+header of each file in `crates/voyager/tests/data/*.epd`.
 
 ## Strength testing (SPRT)
 
