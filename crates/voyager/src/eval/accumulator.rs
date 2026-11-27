@@ -2,8 +2,8 @@
 //!
 //! The arithmetic is the inference crate's; this module decides only **which** pieces a move
 //! adds and removes, and **when** a perspective must be refreshed instead of updated. The
-//! per-ply stack of [`Accumulators`] belongs in `ThreadData` (D-24, INVARIANT 25) and lands with
-//! it; `Position` and `Undo` carry no evaluation state.
+//! per-ply stack of [`Accumulators`] lives in the search's `ThreadData` (D-24, INVARIANT 25);
+//! `Position` and `Undo` carry no evaluation state.
 
 use voyager_nnue as nnue;
 
@@ -26,23 +26,9 @@ const fn nnue_piece(piece: Piece) -> nnue::Piece {
     )
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the search's per-ply stack calls this once ThreadData lands (S4.3, S5.4)"
-    )
-)]
 /// The most pieces a move adds or removes: castling moves two of each.
 const MAX_CHANGES: usize = 2;
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the search's per-ply stack calls this once ThreadData lands (S4.3, S5.4)"
-    )
-)]
 /// The pieces one move adds and removes, from both perspectives' point of view, plus the king
 /// move that may force a refresh.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,13 +41,6 @@ pub(crate) struct Delta {
     king: Option<(Color, u8, u8)>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the search's per-ply stack calls this once ThreadData lands (S4.3, S5.4)"
-    )
-)]
 impl Delta {
     const EMPTY: Self = Self {
         added: [(
@@ -100,13 +79,6 @@ impl Delta {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the search's per-ply stack calls this once ThreadData lands (S4.3, S5.4)"
-    )
-)]
 /// The feature changes `m` makes, computed from the position **before** `m` is played.
 ///
 /// `m` must be pseudo-legal for `before`, as for `make_move`. The rook squares for castling and
@@ -197,13 +169,6 @@ impl Accumulators {
         );
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the search's per-ply stack calls this once ThreadData lands (S4.3, S5.4)"
-        )
-    )]
     /// Sets `self` to `parent` after the move described by `delta`, where `after` is the
     /// position once the move is made. A perspective whose king crossed the mirroring boundary is
     /// refreshed; the other is updated incrementally.

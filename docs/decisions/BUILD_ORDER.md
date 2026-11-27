@@ -34,7 +34,8 @@ place is the point: prose describing current state drifts the moment work starts
    S1.8. That puts the architecture and game control in place first, and the complex pieces fill
    stable seams afterwards. Stage 1's own pieces are inert `STUB(S1.8)`/`STUB(S4.1)` seams with
    their final signatures, and the search core is a `STUB(S4.5)`. BUILD_STATUS lists them all.
-   D-40's "perft before a line of search" still holds: the root search searches nothing. Move
+   All three are filled now: S1.8, then S4.1, then S4.5 on 2026-11-27, after perft.
+   D-40's "perft before a line of search" held: the root search searched nothing until then. Move
    tokens follow D-38 strictly, so they stay rejected until S1.8 lands (S2.6). No decision record
    changes.
 

@@ -1,14 +1,15 @@
 //! Per-thread search state (D-24): everything a search thread owns and doesn't share.
 //!
-//! `ThreadData` lives on the heap, so D-18's 128 KB PV table never sits on a search stack
-//! that D-15's per-ply move lists have already filled (INVARIANT 14).
+//! `ThreadData` lives on the heap, so D-18's 128 KB PV table and D-25's half-megabyte
+//! accumulator stack never sit on a search stack that D-15's per-ply move lists have already
+//! filled (INVARIANT 14, INVARIANT 25).
 //!
 //! Each of these lands here with its own item:
-//! - the NNUE accumulator stack (S5.4)
 //! - butterfly history (S4.7)
 //! - the repetition key stack (S4.8)
 
 use super::MAX_PLY;
+use crate::eval::Accumulators;
 use crate::movegen::Move;
 
 /// The triangular principal-variation table (D-18): one row per ply, `MAX_PLY` moves wide,
@@ -35,22 +36,11 @@ impl PvTable {
         self.len = [0; MAX_PLY];
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the search calls this at each node once it exists (S4.5)"
-        )
-    )]
     /// Empties row `ply`, on entry to a node at that ply.
     pub(crate) const fn clear_ply(&mut self, ply: usize) {
         self.len[ply] = 0;
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the search calls this on a new best move (S4.5)")
-    )]
     /// Sets row `ply` to `m` followed by row `ply + 1`, the child's principal variation.
     pub(crate) fn update(&mut self, ply: usize, m: Move) {
         let child_len = if ply + 1 < MAX_PLY {
@@ -76,6 +66,10 @@ impl PvTable {
 pub struct ThreadData {
     /// The principal variation.
     pub(crate) pv: PvTable,
+    /// The NNUE accumulator stack (D-25): entry `ply` describes the position at that ply. The
+    /// search refreshes entry 0 at the root and fills each child's entry from its parent's
+    /// as it makes a move. Unmaking needs nothing: the parent's entry is untouched.
+    pub(crate) accumulators: Box<[Accumulators]>,
     /// Nodes searched in the current search. Counts only moves that passed `is_legal`
     /// (INVARIANT 10).
     pub(crate) nodes: u64,
@@ -89,6 +83,7 @@ impl ThreadData {
     pub fn new() -> Box<Self> {
         Box::new(Self {
             pv: PvTable::new(),
+            accumulators: vec![Accumulators::default(); MAX_PLY + 1].into_boxed_slice(),
             nodes: 0,
             seldepth: 0,
         })

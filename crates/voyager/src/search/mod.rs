@@ -5,24 +5,27 @@
 //! [`control`](crate::control), which drives it. It takes [`Limits`] in and gives a
 //! [`SearchResult`] and a stream of [`Report`]s out.
 //!
-//! **What is real and what is a stub.** These are real and stay:
-//! - the iterative-deepening shell: limits, the soft and hard time checks, the ponder and
-//!   infinite wait, and the at-least-one-`info` rule
-//! - [`TimeManager`], [`Signals`], [`ThreadData`]'s PV table and [`draw_score`]
+//! The pieces:
+//! - the iterative-deepening shell here: limits, the soft time check between iterations, the
+//!   ponder and infinite wait, and the at-least-one-`info` rule
+//! - the search core in `negamax`: fail-soft PVS under an aspiration window at the root,
+//!   with the hard time limit, the node limit and the stop flag polled inside it
+//! - [`TimeManager`], [`Signals`], [`ThreadData`] (the PV table and the NNUE accumulator
+//!   stack) and [`draw_score`]
 //! - the [`TranspositionTable`] (D-19)
 //!
-//! One stub remains: `root_search` is a STUB(S4.5) that searches nothing. Until it lands,
-//! every search answers with the first legal root move (honouring `searchmoves`), or
-//! [`Move::NONE`] when the root has none.
+//! Still to come, each with its own item: quiescence (S4.6), move ordering (S4.7) and
+//! repetition (S4.8).
 
 mod draw;
 mod limits;
+mod negamax;
 mod signals;
 mod thread_data;
 mod time;
 mod tt;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub use draw::draw_score;
 pub use limits::Limits;
@@ -34,6 +37,7 @@ pub use tt::{Bound, TranspositionTable, TtHit};
 use crate::board::{Key, Position};
 use crate::eval::{self, Accumulators, Network, score};
 use crate::movegen::{self, Move, MoveList};
+use negamax::{Iteration, Searcher};
 
 /// The deepest a search goes, in plies. It matches D-26's `MAX_PLY` and sizes every per-ply
 /// array.
@@ -102,62 +106,64 @@ pub fn search(
     td: &mut ThreadData,
     mut report: impl FnMut(&Report<'_>),
 ) -> SearchResult {
-    let mut clock = TimeManager::new(limits, Instant::now());
-    let mut pondering = shared.signals.is_pondering();
+    // Repetition detection reads the game's keys once S4.8 lands.
+    let _ = history;
     td.new_search();
     shared.tt.new_search();
 
-    let root_moves = root_moves(root, &limits.searchmoves);
+    let mut root_moves = root_moves(root, &limits.searchmoves);
     let mut result = SearchResult {
         best: root_moves.as_slice().first().copied().unwrap_or(Move::NONE),
         ponder: None,
     };
 
+    let mut searcher = Searcher::new(root, limits, shared, td);
     let max_depth = limits.depth.map_or(MAX_DEPTH, |d| d.clamp(1, MAX_DEPTH));
+    let mut previous = None;
     let mut reported = false;
     for depth in 1..=max_depth {
         if root_moves.is_empty() {
             break;
         }
         // The first iteration always runs to completion, so there is always a root best move.
-        let abort_allowed = depth > 1;
-        let Some(score) = root_search(
-            root,
-            history,
-            depth,
-            &root_moves,
-            shared,
-            td,
-            &clock,
-            abort_allowed,
-        ) else {
-            break;
+        let score = match searcher.iterate(depth, &root_moves, previous) {
+            Iteration::Complete(score) => score,
+            Iteration::Aborted => {
+                // D-31: the aborted iteration is discarded, except for a root best move it
+                // proved.
+                if let Some((best, ponder)) = searcher.root_best() {
+                    result = SearchResult { best, ponder };
+                }
+                break;
+            }
         };
+        previous = Some(score);
+        let td = searcher.td();
         let pv = td.pv.line(0);
         if let Some(&best) = pv.first() {
             result = SearchResult {
                 best,
                 ponder: pv.get(1).copied(),
             };
+            promote(&mut root_moves, best);
         }
         report(&Report {
             depth,
             seldepth: td.seldepth,
             score,
             nodes: td.nodes,
-            elapsed: clock.elapsed(),
+            elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
             pv,
         });
         reported = true;
 
-        if pondering && !shared.signals.is_pondering() {
-            // ponderhit: the clock starts now, not at the `go` (D-37).
-            pondering = false;
-            clock.restart(Instant::now());
-        }
-        let out_of_nodes = limits.nodes.is_some_and(|n| td.nodes >= n);
-        if shared.signals.is_stopped() || out_of_nodes || (!pondering && clock.soft_expired()) {
+        let out_of_nodes = limits.nodes.is_some_and(|n| searcher.td().nodes >= n);
+        let pondering = searcher.pondering();
+        if shared.signals.is_stopped()
+            || out_of_nodes
+            || (!pondering && searcher.clock().soft_expired())
+        {
             break;
         }
     }
@@ -167,8 +173,8 @@ pub fn search(
             depth: 0,
             seldepth: 0,
             score: static_eval(root, shared.net),
-            nodes: td.nodes,
-            elapsed: clock.elapsed(),
+            nodes: searcher.td().nodes,
+            elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
             pv: &[],
         });
@@ -179,6 +185,22 @@ pub fn search(
         std::thread::sleep(WAIT_SLICE);
     }
     result
+}
+
+/// Moves `best` to the front of `moves`, keeping the others in order: the next iteration
+/// searches the last one's best move first (D-18).
+fn promote(moves: &mut MoveList, best: Move) {
+    if moves.as_slice().first() == Some(&best) {
+        return;
+    }
+    let mut reordered = MoveList::new();
+    reordered.push(best);
+    for &m in moves.as_slice() {
+        if m != best {
+            reordered.push(m);
+        }
+    }
+    *moves = reordered;
 }
 
 /// The legal root moves, restricted to `searchmoves` when it isn't empty.
@@ -204,78 +226,204 @@ fn static_eval(root: &Position, net: &Network) -> i32 {
     eval::evaluate(net, root, &accumulators)
 }
 
-/// One iteration at `depth`: searches `root_moves`, leaves the principal variation in
-/// `td.pv`'s root row, and returns the score. Returns `None` if the iteration was aborted
-/// before it produced a root best move.
-///
-/// `abort_allowed` is false for the first iteration, which must finish.
-///
-/// **STUB(S4.5):** searches nothing and returns `None`. The real version is negamax PVS with
-/// fail-soft bounds and aspiration windows (D-16, D-17, D-18). It polls
-/// [`due_to_poll`]/[`Signals`]/[`TimeManager::hard_expired`] every [`POLL_INTERVAL`] nodes,
-/// and it checks the abort flag before every transposition-table store (INVARIANT 29).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the seam's final shape; S4.5 may fold these into a per-search context"
-)]
-fn root_search(
-    root: &Position,
-    history: &[Key],
-    depth: u32,
-    root_moves: &MoveList,
-    shared: Shared<'_>,
-    td: &mut ThreadData,
-    clock: &TimeManager,
-    abort_allowed: bool,
-) -> Option<i32> {
-    let _ = (
-        root,
-        history,
-        depth,
-        root_moves,
-        shared,
-        td,
-        clock,
-        abort_allowed,
-    );
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::LazyLock;
 
     use super::*;
+    use crate::eval::score::MATE;
+    use crate::notation::fen;
 
     static NET: LazyLock<Network> = LazyLock::new(|| eval::net::load().unwrap());
 
-    fn run(limits: &Limits, signals: &Signals) -> (SearchResult, Vec<u32>) {
-        let tt = TranspositionTable::default();
+    /// What one search reported, iteration by iteration.
+    struct Run {
+        result: SearchResult,
+        depths: Vec<u32>,
+        scores: Vec<i32>,
+        pvs: Vec<Vec<Move>>,
+        nodes: u64,
+    }
+
+    fn run_from(root: &Position, limits: &Limits, signals: &Signals) -> Run {
+        let tt = TranspositionTable::new(1);
         let shared = Shared {
             signals,
             tt: &tt,
             net: &NET,
         };
         let mut td = ThreadData::new();
-        let mut depths = Vec::new();
-        let result = search(&Position::startpos(), &[], limits, shared, &mut td, |r| {
+        let (mut depths, mut scores, mut pvs) = (Vec::new(), Vec::new(), Vec::new());
+        let result = search(root, &[], limits, shared, &mut td, |r| {
             depths.push(r.depth);
+            scores.push(r.score);
+            pvs.push(r.pv.to_vec());
         });
-        (result, depths)
+        Run {
+            result,
+            depths,
+            scores,
+            pvs,
+            nodes: td.nodes(),
+        }
+    }
+
+    fn run(limits: &Limits, signals: &Signals) -> Run {
+        run_from(&Position::startpos(), limits, signals)
+    }
+
+    fn to_depth(depth: u32) -> Limits {
+        Limits {
+            depth: Some(depth),
+            ..Limits::default()
+        }
+    }
+
+    /// Plain full-width negamax: no window, no table, a fresh refresh at every leaf, and the
+    /// full generator everywhere. It follows the engine's node semantics exactly: below the
+    /// root, the fifty-move draw unless the side to move is checkmated; the static evaluation
+    /// at depth 0; mate and stalemate at interior nodes.
+    fn minimax(position: &mut Position, depth: i32, ply: usize) -> i32 {
+        let check_info = movegen::CheckInfo::new(position);
+        let mut generated = MoveList::new();
+        movegen::generate(position, &mut generated);
+        let legal: Vec<Move> = generated
+            .as_slice()
+            .iter()
+            .copied()
+            .filter(|&m| movegen::is_legal(position, &check_info, m))
+            .collect();
+        let mated = -MATE + i32::try_from(ply).unwrap();
+        if ply > 0 && position.halfmove_clock() >= 100 {
+            let checkmated = check_info.in_check() && legal.is_empty();
+            return if checkmated { mated } else { draw_score(ply) };
+        }
+        if depth == 0 {
+            return static_eval(position, &NET);
+        }
+        let mut best = None;
+        for m in legal {
+            let undo = movegen::make_move(position, m);
+            let score = -minimax(position, depth - 1, ply + 1);
+            movegen::unmake_move(position, m, undo);
+            best = best.max(Some(score));
+        }
+        best.unwrap_or_else(|| {
+            if check_info.in_check() {
+                mated
+            } else {
+                draw_score(ply)
+            }
+        })
     }
 
     #[test]
-    fn the_stub_search_returns_a_legal_root_move_and_reports_once() {
-        // STUB(S4.5): the root search searches nothing, so the answer is the first legal root
-        // move. Replace with a real best-move assertion once the search exists.
-        let (result, depths) = run(&Limits::default(), &Signals::new());
-        assert_eq!(
-            result.best,
-            root_moves(&Position::startpos(), &[]).as_slice()[0]
-        );
-        assert!(crate::uci::resolve(&Position::startpos(), result.best).is_some());
-        assert_eq!(result.ponder, None);
-        assert_eq!(depths, vec![0]);
+    fn the_root_score_is_the_minimax_value() {
+        // At depth 3 no position recurs at two different remaining depths (leaves don't probe
+        // the table), so every table bound bounds the same minimax value, and PVS, aspiration
+        // and the table's cutoffs together must give exactly the full-width score.
+        const DEPTH: u32 = 3;
+        let fens = [
+            crate::bench::POSITIONS[0],
+            crate::bench::POSITIONS[17],
+            crate::bench::POSITIONS[33],
+            // Castling both ways, en passant, and promotions with and without capture.
+            "r3k2r/1P6/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1",
+        ];
+        for fen in fens {
+            let mut root = fen::parse(fen).unwrap();
+            let run = run_from(&root, &to_depth(DEPTH), &Signals::new());
+            assert_eq!(run.depths, vec![1, 2, 3], "{fen}");
+            let expected = minimax(&mut root, i32::try_from(DEPTH).unwrap(), 0);
+            assert_eq!(run.scores.last(), Some(&expected), "{fen}");
+        }
+    }
+
+    #[test]
+    fn mates_are_found_at_their_distance() {
+        // (fen, depth, score, best move if it is unique)
+        let cases = [
+            // The mate lands on the hundredth halfmove, and still beats the draw (FIDE 9.3).
+            (
+                "6k1/5ppp/8/8/8/8/8/R5K1 w - - 99 80",
+                2,
+                MATE - 1,
+                Some("a1a8"),
+            ),
+            (
+                "6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1",
+                2,
+                MATE - 1,
+                Some("a1a8"),
+            ),
+            // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one.
+            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 4, MATE - 3, None),
+            // Black's only move walks into Rb8#.
+            (
+                "7k/R7/8/8/8/8/8/1R4K1 b - - 0 1",
+                3,
+                -(MATE - 2),
+                Some("h8g8"),
+            ),
+        ];
+        for (fen, depth, score, best) in cases {
+            let run = run_from(&fen::parse(fen).unwrap(), &to_depth(depth), &Signals::new());
+            assert_eq!(run.scores.last(), Some(&score), "{fen}");
+            if let Some(best) = best {
+                assert_eq!(run.result.best, best.parse().unwrap(), "{fen}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fixed_depth_search_reports_every_iteration_and_a_legal_principal_variation() {
+        let run = run(&to_depth(4), &Signals::new());
+        assert_eq!(run.depths, vec![1, 2, 3, 4]);
+        let pv = run.pvs.last().unwrap();
+        assert_eq!(run.result.best, pv[0]);
+        assert_eq!(run.result.ponder, pv.get(1).copied());
+        // Every move of the line resolves in turn.
+        let mut position = Position::startpos();
+        for &m in pv {
+            assert_eq!(crate::uci::resolve(&position, m), Some(m), "{pv:?}");
+            let _undo = movegen::make_move(&mut position, m);
+        }
+    }
+
+    #[test]
+    fn a_fixed_depth_search_is_deterministic() {
+        // INVARIANT 33: polling ends a search earlier, never changes what a fixed depth visits.
+        let first = run(&to_depth(5), &Signals::new());
+        let second = run(&to_depth(5), &Signals::new());
+        assert_eq!(first.nodes, second.nodes);
+        assert_eq!(first.pvs, second.pvs);
+        assert_eq!(first.scores, second.scores);
+        assert_eq!(first.result, second.result);
+    }
+
+    #[test]
+    fn a_node_limit_ends_the_search_with_a_root_move() {
+        let root_moves = root_moves(&Position::startpos(), &[]);
+        for limit in [1, 500, 5_000] {
+            let limits = Limits {
+                nodes: Some(limit),
+                ..Limits::default()
+            };
+            let run = run(&limits, &Signals::new());
+            // The first iteration always finishes, and is always reported.
+            assert_eq!(run.depths.first(), Some(&1), "{limit}");
+            assert!(root_moves.as_slice().contains(&run.result.best), "{limit}");
+            // An aborted iteration stops within one node of the limit.
+            assert!(run.depths.len() == 1 || run.nodes <= limit, "{limit}");
+        }
+    }
+
+    #[test]
+    fn a_root_without_moves_answers_none_and_reports_the_static_eval() {
+        let stalemate = fen::parse("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1").unwrap();
+        let run = run_from(&stalemate, &to_depth(3), &Signals::new());
+        assert_eq!(run.result.best, Move::NONE);
+        assert_eq!(run.depths, vec![0]);
     }
 
     #[test]
@@ -290,8 +438,18 @@ mod tests {
         assert_eq!(moves.len(), 2);
         assert!(restricted.iter().all(|m| moves.as_slice().contains(m)));
         // A checkmated position has no root moves.
-        let mated = crate::notation::fen::parse("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1").unwrap();
+        let mated = fen::parse("R5k1/5ppp/8/8/8/8/8/6K1 b - - 0 1").unwrap();
         assert!(root_moves(&mated, &[]).is_empty());
+    }
+
+    #[test]
+    fn promote_moves_the_best_move_first_and_keeps_the_rest_in_order() {
+        let mut moves = root_moves(&Position::startpos(), &[]);
+        let before = moves.as_slice().to_vec();
+        promote(&mut moves, before[5]);
+        let mut expected = vec![before[5]];
+        expected.extend(before.iter().copied().filter(|&m| m != before[5]));
+        assert_eq!(moves.as_slice(), expected.as_slice());
     }
 
     #[test]
@@ -306,12 +464,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
             assert!(!handle.is_finished(), "returned before stop");
             signals.stop();
-            let (result, _) = handle.join().unwrap();
-            // STUB(S4.5): the first legal root move until the root search exists.
-            assert_eq!(
-                result.best,
-                root_moves(&Position::startpos(), &[]).as_slice()[0]
-            );
+            let run = handle.join().unwrap();
+            assert!(crate::uci::resolve(&Position::startpos(), run.result.best).is_some());
         });
     }
 
@@ -319,13 +473,15 @@ mod tests {
     fn a_ponder_search_waits_for_ponderhit() {
         let signals = Signals::new();
         signals.reset(true);
+        // After the ponderhit the search has its own movetime to spend, counted from then.
         let limits = Limits {
             ponder: true,
+            move_time: Some(Duration::from_millis(30)),
             ..Limits::default()
         };
         std::thread::scope(|scope| {
             let handle = scope.spawn(|| run(&limits, &signals));
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(60));
             assert!(!handle.is_finished(), "returned before ponderhit");
             signals.ponder_hit();
             handle.join().unwrap();

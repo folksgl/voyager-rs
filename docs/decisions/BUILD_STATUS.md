@@ -77,7 +77,7 @@ rather than argued.
 | S4.2  | todo   | Moving-piece mailbox lookup and ordering primitives - SEE swap-list, MVV-LVA                                       | D-21             | S1.7             | M      |
 | S4.3  | done   | `search::thread_data` - heap-allocated `ThreadData` holding the triangular PV table                                | D-18, D-24       | S1.3             | S      |
 | S4.4  | done   | `search::tt` - 16-byte entries, 4 per bucket, lockless XOR in safe Rust, bound flag derived at a single store site | D-19             | S4.1, S4.3       | L      |
-| S4.5  | todo   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows                                 | D-16, D-17, D-18 | S4.3, S4.4       | L      |
+| S4.5  | done   | Negamax alpha-beta, PVS, fail-soft bounds, iterative deepening, aspiration windows; mate, stalemate and the fifty-move draw | D-16, D-17, D-18 | S4.3, S4.4       | L      |
 | S4.6  | todo   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
 | S4.7  | todo   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
 | S4.8  | todo   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
@@ -91,7 +91,7 @@ rather than argued.
 | S5.1 | done   | `eval::score` - one centipawn value, clamped strictly inside the normal-eval band                                      | D-26             | -                | XS     |
 | S5.2 | done   | `Position::mirror()` - pieces, castling rights, en passant and side to move                                            | D-28             | S1.1             | S      |
 | S5.3 | done   | Embedded net - committed file via `include_bytes!`, provenance file, hash check, exact-pinned inference crate          | D-4, D-25, D-39  | -                | S      |
-| S5.4 | wip    | `ThreadData` accumulator stack - move-to-feature changes, refresh policy, `debug_assert!` incremental equals refresh   | D-24, D-25       | S1.7, S4.3, S5.3 | M      |
+| S5.4 | done   | `ThreadData` accumulator stack - move-to-feature changes, refresh policy, `debug_assert!` incremental equals refresh   | D-24, D-25       | S1.7, S4.3, S5.3 | M      |
 | S5.5 | wip    | `evaluate` - concrete call over the position and the current ply's accumulator, wired into search and quiescence       | D-25, D-26       | S4.6, S5.1, S5.4 | M      |
 | S5.6 | todo   | Mirror-symmetry test - `eval(pos) == eval(mirror(pos))` over the position corpus                                       | D-28, D-43       | S5.2, S5.5       | S      |
 
@@ -130,21 +130,16 @@ reconstructed later.
 
 ## Stubs in place
 
-The protocol and game-control skeleton (stage 2) was built ahead of S1.8, over inert stubs. Each stub
-has its final signature and a body that does nothing safely, and the source marks it `STUB(<item>)`.
-`grep -rn 'STUB(S' crates/voyager/src` lists every one, tests included. A test marked `STUB` asserts
-the inert behaviour and is rewritten by the item that replaces the stub.
+None. The protocol and game-control skeleton (stage 2) was built ahead of S1.8, over inert stubs,
+each with its final signature, a body that did nothing safely, and a `STUB(<item>)` mark in the
+source. Every one has been filled: `movegen::generate` and `movegen::is_legal` by S1.8,
+`movegen::is_pseudo_legal` by S4.1, `search::TranspositionTable` by S4.4, and the root search by
+S4.5. `grep -rn 'STUB(S' crates/voyager/src` comes back empty. Should a new seam be built ahead of
+its item, it takes the same mark and gets a row here.
 
-| Seam | Inert behaviour | Replaced by |
-| ---- | --------------- | ----------- |
-| `search::root_search` (private) | searches nothing, returns `None` | S4.5 |
-
-`movegen::generate` and `movegen::is_legal` were stubs too, until S1.8 replaced them. So were
-`movegen::is_pseudo_legal`, until S4.1, and `search::TranspositionTable`, until S4.4. With the
-remaining stub, move tokens resolve and `go perft` counts for real. `go` answers one `info depth 0`
-line with the root's static eval, then `bestmove` with the first legal root move, or `0000` when
-there is none. The control layer around them is real: the soft/hard time manager, the stop and
-ponder flags, the one-`bestmove`-per-`go` lifecycle, options, and the PV table.
+`go` now searches: iterative deepening over fail-soft PVS, leaves at the static evaluation until
+quiescence lands (S4.6), the table move first and generation order after it until S4.7, and no
+repetition detection until S4.8.
 
 ## The position corpus
 

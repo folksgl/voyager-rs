@@ -15,7 +15,11 @@ pub const TB_WIN: i32 = MATE_IN_MAX_PLY - 1;
 /// The smallest tablebase-win score; normal evaluations are strictly smaller in magnitude.
 pub const TB_WIN_IN_MAX_PLY: i32 = TB_WIN - MAX_PLY;
 
-const _: () = assert!(MATE <= i16::MAX as i32 && TB_WIN_IN_MAX_PLY == 31_487);
+/// Above every score the search can return, with headroom over [`MATE`] (D-17, D-26). The
+/// search's full window is `[-INFINITE, INFINITE]`.
+pub const INFINITE: i32 = MATE + 1;
+
+const _: () = assert!(INFINITE <= i16::MAX as i32 && TB_WIN_IN_MAX_PLY == 31_487);
 
 /// Clamps a raw evaluation strictly inside the normal-eval band, so it can never be read as a
 /// tablebase or mate score (D-26).
@@ -38,8 +42,8 @@ mod tests {
     #[test]
     fn sentinels_match_constants_md() {
         assert_eq!(
-            (MATE, MATE_IN_MAX_PLY, TB_WIN, TB_WIN_IN_MAX_PLY),
-            (32_000, 31_744, 31_743, 31_487)
+            (INFINITE, MATE, MATE_IN_MAX_PLY, TB_WIN, TB_WIN_IN_MAX_PLY),
+            (32_001, 32_000, 31_744, 31_743, 31_487)
         );
     }
 

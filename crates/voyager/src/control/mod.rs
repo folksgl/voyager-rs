@@ -614,8 +614,6 @@ mod tests {
         assert_eq!(send(&mut engine, "quit"), Flow::Quit);
         assert_eq!(lines.count("bestmove "), 2);
         // Every `bestmove` names a legal move of the starting position, never `0000`.
-        // STUB(S4.5): until the root search exists it is the first legal root move; a real
-        // search returns a searched one.
         for line in lines.drain().iter().filter(|l| l.starts_with("bestmove ")) {
             let token: Move = line["bestmove ".len()..].parse().unwrap();
             assert!(
