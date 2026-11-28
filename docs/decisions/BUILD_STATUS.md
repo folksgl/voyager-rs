@@ -94,7 +94,7 @@ rather than argued.
 | S5.3 | done   | Embedded net - committed file via `include_bytes!`, provenance file, hash check, exact-pinned inference crate          | D-4, D-25, D-39  | -                | S      |
 | S5.4 | done   | `ThreadData` accumulator stack - move-to-feature changes, refresh policy, `debug_assert!` incremental equals refresh   | D-24, D-25       | S1.7, S4.3, S5.3 | M      |
 | S5.5 | done   | `evaluate` - concrete call over the position and the current ply's accumulator, wired into search and quiescence       | D-25, D-26       | S4.6, S5.1, S5.4 | M      |
-| S5.6 | todo   | Mirror-symmetry test - `eval(pos) == eval(mirror(pos))` over the position corpus                                       | D-28, D-43       | S5.2, S5.5       | S      |
+| S5.6 | done   | Mirror-symmetry test - `eval(pos) == eval(mirror(pos))` over the position corpus                                       | D-28, D-43       | S5.2, S5.5       | S      |
 
 ## Stage 6 - selectivity, one SPRT at a time
 

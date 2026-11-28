@@ -1,6 +1,7 @@
 //! D-40's two differentials over the position corpus that `training/position_corpus` generates
-//! (D-43): legality against python-chess, and evasions against full generation. A third check
-//! rides along: `is_pseudo_legal` against `generate` (INVARIANT 15).
+//! (D-43): legality against python-chess, and evasions against full generation. Two more checks
+//! ride along: `is_pseudo_legal` against `generate` (INVARIANT 15), and the evaluation's colour
+//! symmetry (D-28, INVARIANT 26).
 //!
 //! D-12 makes perft self-consistent: every count goes through the same `is_legal` filter the search
 //! uses, so a bug in the filter agrees with itself. This test shares none of Voyager's code with its
@@ -18,6 +19,17 @@
 //! transposition-table collision would hand one over. Every 100th row also checks all 65,536
 //! encodings.
 //!
+//! Every row must evaluate exactly as its mirror does: `evaluate(pos) == evaluate(pos.mirror())`,
+//! the same value and the same sign, since `mirror()` also hands the move to the other side and
+//! scores are side-to-move relative (D-28, the net's contract in `requirements-nnue.md` §7.3).
+//! For today's evaluation, which is the net alone, this holds by construction: its features are
+//! relative to each perspective and its inference is integer-only. So for now it checks Voyager's
+//! wiring (which accumulator goes in as "us", which king square each perspective refreshes
+//! from) and every adopted net and crate version. Its real job comes later, when terms outside
+//! the net arrive, such as S7.3's KPK bitbase: a term written for White and wrong for Black.
+//! Castling rights and the en passant square are not net features, so the rows rich in them add
+//! only positional variety here.
+//!
 //! - Every `cargo test` checks the committed sample, `tests/data/position-corpus.tsv` (10,000 rows).
 //! - The nightly tier checks the full corpus. Build it with `training/position_corpus` (see its
 //!   README), then run `VOYAGER_POSITION_CORPUS=<path> cargo test --release -p voyager --test
@@ -30,6 +42,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use voyager::board::Position;
+use voyager::eval::{Accumulators, Network, evaluate, net};
 use voyager::movegen::{CheckInfo, Move, MoveList, evasions, generate, is_legal, is_pseudo_legal};
 use voyager::notation::fen;
 
@@ -48,6 +61,26 @@ struct Coverage {
     pseudo_legal_checked: usize,
     /// Rows scanned over every move encoding.
     pseudo_legal_scanned: usize,
+    /// Rows evaluated against their mirror.
+    mirrored: usize,
+    /// How many different values the evaluation gave. A constant evaluation is trivially
+    /// symmetric, so this guards the symmetry check against passing vacuously.
+    distinct_evals: usize,
+}
+
+/// The evaluation of `position` and of its mirror, if they differ (D-28).
+fn mirror_asymmetry(net: &Network, position: &Position) -> Result<i32, (i32, i32)> {
+    let eval = |p: &Position| {
+        let mut accumulators = Accumulators::default();
+        accumulators.refresh(net, p);
+        evaluate(net, p, &accumulators)
+    };
+    let (own, of_mirror) = (eval(position), eval(&position.mirror()));
+    if own == of_mirror {
+        Ok(own)
+    } else {
+        Err((own, of_mirror))
+    }
 }
 
 /// How often a row gets the full 65,536-encoding `is_pseudo_legal` scan.
@@ -124,6 +157,8 @@ fn check(corpus: &str) -> Coverage {
     let mut coverage = Coverage::default();
     let mut failures = Vec::new();
     let mut previous: Vec<Move> = Vec::new();
+    let net = net::load().expect("the embedded net loads");
+    let mut evals = BTreeSet::new();
     for (index, line) in corpus.lines().enumerate() {
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -178,14 +213,26 @@ fn check(corpus: &str) -> Coverage {
         coverage.pseudo_legal_scanned += usize::from(scan);
         previous = list.as_slice().to_vec();
 
+        match mirror_asymmetry(&net, &position) {
+            Ok(eval) => {
+                evals.insert(eval);
+            }
+            Err((own, of_mirror)) => failures.push(format!(
+                "line {}: eval {own} != eval(mirror) {of_mirror}: {record}",
+                index + 1
+            )),
+        }
+        coverage.mirrored += 1;
+
         coverage.positions += 1;
         coverage.from_games += usize::from(source == "game");
         coverage.without_moves += usize::from(expected.is_empty());
     }
+    coverage.distinct_evals = evals.len();
 
     if !failures.is_empty() {
         let mut report = format!(
-            "{} disagreements with python-chess over {} positions:\n",
+            "{} failures over {} positions:\n",
             failures.len(),
             coverage.positions
         );
@@ -213,6 +260,10 @@ fn the_committed_sample_agrees_with_python_chess() {
         "{coverage:?}"
     );
     assert_eq!(coverage.pseudo_legal_scanned, 100, "{coverage:?}");
+    assert_eq!(coverage.mirrored, coverage.positions, "{coverage:?}");
+    // About 1,950 different values come out of the committed net; a constant evaluation would
+    // pass the symmetry check vacuously.
+    assert!(coverage.distinct_evals >= 1_000, "{coverage:?}");
 }
 
 #[test]
@@ -225,4 +276,5 @@ fn the_full_corpus_agrees_with_python_chess() {
     let corpus = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let coverage = check(&corpus);
     assert!(coverage.positions >= 100_000, "{coverage:?}");
+    assert_eq!(coverage.mirrored, coverage.positions, "{coverage:?}");
 }
