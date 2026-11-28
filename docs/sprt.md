@@ -113,6 +113,7 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S6.5 (1/2) `cdeb189`: late move pruning (test 8) | `7c10e6e` | gain `[0, 20]` | 346 | +41.4 ± 24.3 | +2.97 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 | 2026-11-28 | S6.6 (1/2) `c43da6a`: futility pruning (test 9) | `0017a52` | gain `[0, 20]` | 874 | +18.7 ± 13.8 | +3.02 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 | 2026-11-28 | S6.7 (1/2) `4f199ef`: internal iterative reductions (test 10) | `d00fd31` | gain `[0, 20]` | 622 | +24.1 ± 14.9 | +3.47 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.77M |
+| 2026-11-28 | S6.8 (1/2) `f1c3de1`: singular extensions (test 11) | `1cb6a4a` | gain `[0, 20]` | 214 | +52.4 ± 21.2 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), bench depth 12, nps ref 3.39M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
@@ -151,3 +152,28 @@ because D-42 subordinates the suites to the SPRT.
   behind each, in `tests/smoke_suites.rs`.
 - **Why WAC fell:** a fail-low stores no move, so IIR reduces every all-node at depth 4 or
   more. That costs tactics per node and wins games.
+
+**Test 11: singular extensions (S6.8).** The first test at bench depth 12 (version 0.2.0).
+- **Counts:** W/D/L 51/144/19; the pentanomial LL/LD/DD/DW/WW is 0/7/63/35/2.
+- **Workers' bench:** the base, S6.7's engine, measured 1.97–2.29M nps at depth 12 under full
+  load (2.07M on the 48-core c8a.12xlarge). So the estimated 3.39M reference gave this test
+  about 1.6× the nominal clock, roughly 13 s + 0.13 s.
+
+**The time control drifted from test 7 to test 10.** OpenBench scales each clock by the
+reference over the machine's bench nps. As selectivity shrank the depth-6 bench, its fixed
+per-position cost dominated: a 16 MiB table clear and a net refresh for each of 50 positions.
+So bench nps fell well below search nps. The workers' bench nps (millions) and the clock that
+gave, against 8 + 0.08:
+
+| Test | Bench nps | Clock |
+| --- | --- | --- |
+| 6 | 2.82 | about 1.0× |
+| 7 | 2.2–2.6 | about 1.1–1.25× |
+| 8 | 1.6–1.9 | about 1.5–1.7× |
+| 9 | 1.29–1.46 | about 1.9–2.15× |
+| 10 | 1.10–1.37 | about 2.0–2.5× |
+
+Every verdict stands: both engines in a test share one machine and one clock. Only the
+nominal time control was off. At depth 12 the fixed cost is small, so bench nps tracks search
+nps again. The 3.39M estimate assumed the old reference still matched the depth-6 bench, which
+it no longer did.

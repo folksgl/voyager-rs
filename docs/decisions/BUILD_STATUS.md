@@ -112,7 +112,7 @@ reconstructed later.
 | S6.5 | done   | Late move pruning, counting moves that passed `is_legal` | D-22      | S6.4        | S      |
 | S6.6 | done   | Futility                                                 | D-22      | S6.5        | S      |
 | S6.7 | done   | Internal iterative reductions                            | D-22      | S6.6        | S      |
-| S6.8 | todo   | Singular extensions                                      | D-22      | S6.7        | M      |
+| S6.8 | done   | Singular extensions                                      | D-22      | S6.7        | M      |
 | S6.9 | done   | `tune` parameter registry, landing with S6.2             | D-36      | S6.0        | M      |
 
 ## Stage 7 - scale out
