@@ -26,10 +26,10 @@ const HISTORY_BONUS_MAX: i32 = 1_536;
 const TT_MOVE: i32 = 1 << 30;
 
 /// The base of the winning-tactical band (SEE ≥ 0), plus [`movegen::tactical_key`].
-const GOOD_TACTICAL: i32 = 1 << 28;
+pub(super) const GOOD_TACTICAL: i32 = 1 << 28;
 
 /// The key of the second killer. The first is one higher.
-const KILLER: i32 = 1 << 27;
+pub(super) const KILLER: i32 = 1 << 27;
 
 /// The base of the losing-tactical band (SEE < 0), plus [`movegen::tactical_key`]. Below
 /// every quiet, whose keys are history values.
@@ -96,6 +96,12 @@ impl ButterflyHistory {
         }
     }
 
+    /// Sets `m`'s entry for `side` to `value`, for tests that need history in a given state.
+    #[cfg(test)]
+    pub(super) fn set(&mut self, side: Color, m: Move, value: i32) {
+        *self.entry_mut(side, m) = value;
+    }
+
     fn entry_mut(&mut self, side: Color, m: Move) -> &mut i32 {
         &mut self.table[Self::row(side, m)][usize::from(m.to().index())]
     }
@@ -144,7 +150,7 @@ impl Killers {
 /// [`movegen::tactical_key`]; the two killers, newest first; the other quiets by history,
 /// within `±HISTORY_MAX`; captures and queen promotions with SEE < 0, by the same key; and
 /// under-promotions.
-fn key(
+pub(super) fn key(
     position: &Position,
     m: Move,
     tt_move: Option<Move>,

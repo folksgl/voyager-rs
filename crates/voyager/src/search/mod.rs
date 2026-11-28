@@ -12,7 +12,8 @@
 //!   quiescence at the horizon (D-20), with the hard time limit, the node limit and the stop
 //!   flag polled inside it
 //! - move ordering in `ordering` (D-21): the table move, winning captures, killers, quiets by
-//!   butterfly history, losing captures, then under-promotions
+//!   butterfly history, losing captures, then under-promotions; the main search draws its moves
+//!   from D-14's staged picker in `picker`, which yields exactly that order
 //! - [`TimeManager`], [`Signals`], [`ThreadData`] (the PV table, the NNUE accumulator
 //!   stack, history and killers) and [`draw_score`]
 //! - the [`TranspositionTable`] (D-19)
@@ -23,6 +24,7 @@ mod draw;
 mod limits;
 mod negamax;
 mod ordering;
+mod picker;
 mod repetition;
 mod signals;
 mod thread_data;

@@ -29,7 +29,9 @@
 //!
 //! Every piece's target set is split into captures and quiet moves, emitted in that order,
 //! with the flag decided by which half a move came from rather than by a per-move test. Those
-//! are the primitive generation functions D-14 builds its staged picker from. The same
+//! are the primitive generation functions D-14 builds its staged picker from:
+//! [`generate_tacticals`] and [`generate_quiets`] are [`generate`]'s output split in two, each
+//! part in its original order, because generation order breaks ordering ties. The same
 //! functions narrowed to the check mask are [`evasions`](super::evasions) (D-20), which is why
 //! `pawn_moves` takes a mask that bulk generation passes as `Bitboard::FULL`. Pawns are generated
 //! setwise, a whole rank of them per shift, through D-8's named helpers; the colour is chosen
@@ -68,19 +70,83 @@ pub fn generate(position: &Position, list: &mut MoveList) {
 /// [`generate`] over a chosen sliding-attack backend (D-7).
 pub(crate) fn generate_with<S: SlidingAttacks>(position: &Position, list: &mut MoveList) {
     list.clear();
-
     let us = position.side_to_move();
     let occupied = position.occupied();
     let empty = !occupied;
     let capturable = position.by_color(us.opposite()) - position.by_kind(PieceKind::King);
-
     // No mask: every target is allowed. `FULL & x` is `x`, so the output is the unmasked one.
     let mask = Bitboard::FULL;
     match us {
         Color::White => pawn_moves::<WhitePawns>(position, us, empty, capturable, mask, list),
         Color::Black => pawn_moves::<BlackPawns>(position, us, empty, capturable, mask, list),
     }
+    piece_set_moves::<S>(position, us, capturable, empty, list);
+    castling_moves(position, us, occupied, list);
+}
 
+/// Writes the pseudo-legal **tactical** moves into `list`, replacing what was there: every
+/// capture, en passant included, and every promotion, quiet or capturing. They come out in the
+/// order [`generate`] makes them, so this list is [`generate`]'s output filtered to tactical
+/// moves. D-14's staged picker generates these first (INVARIANT 11).
+pub(crate) fn generate_tacticals(position: &Position, list: &mut MoveList) {
+    generate_part::<Gen>(position, Part::Tactical, list);
+}
+
+/// Writes the pseudo-legal **quiet** moves into `list`, replacing what was there: neither a
+/// capture nor a promotion, castling included. They come out in the order [`generate`] makes
+/// them: [`generate`]'s output filtered to quiet moves, the staged picker's second list.
+pub(crate) fn generate_quiets(position: &Position, list: &mut MoveList) {
+    generate_part::<Gen>(position, Part::Quiet, list);
+}
+
+/// Which of [`generate`]'s two parts [`generate_part`] writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// Captures and promotions.
+    Tactical,
+    /// Everything else.
+    Quiet,
+}
+
+/// One part of [`generate_with`]'s output, in its order. Each generator below emits its
+/// tactical moves before its quiet ones, or keeps them on separate target sets, so dropping one
+/// part leaves the other's order untouched.
+fn generate_part<S: SlidingAttacks>(position: &Position, part: Part, list: &mut MoveList) {
+    list.clear();
+    let us = position.side_to_move();
+    let occupied = position.occupied();
+    let empty = !occupied;
+    let capturable = position.by_color(us.opposite()) - position.by_kind(PieceKind::King);
+    let mask = Bitboard::FULL;
+    match (part, us) {
+        (Part::Tactical, Color::White) => {
+            pawn_tacticals::<WhitePawns>(position, us, empty, capturable, mask, list);
+        }
+        (Part::Tactical, Color::Black) => {
+            pawn_tacticals::<BlackPawns>(position, us, empty, capturable, mask, list);
+        }
+        (Part::Quiet, Color::White) => pawn_quiets::<WhitePawns>(position, us, empty, mask, list),
+        (Part::Quiet, Color::Black) => pawn_quiets::<BlackPawns>(position, us, empty, mask, list),
+    }
+    match part {
+        Part::Tactical => piece_set_moves::<S>(position, us, capturable, Bitboard::EMPTY, list),
+        Part::Quiet => {
+            piece_set_moves::<S>(position, us, Bitboard::EMPTY, empty, list);
+            castling_moves(position, us, occupied, list);
+        }
+    }
+}
+
+/// Every knight, bishop, rook, queen and king move for `us` onto `capturable` (as captures) or
+/// `empty` (as quiet moves), piece kind by kind, each piece's captures before its quiet moves.
+fn piece_set_moves<S: SlidingAttacks>(
+    position: &Position,
+    us: Color,
+    capturable: Bitboard,
+    empty: Bitboard,
+    list: &mut MoveList,
+) {
+    let occupied = position.occupied();
     for from in position.pieces(us, PieceKind::Knight) {
         piece_moves(from, knight_attacks(from), capturable, empty, list);
     }
@@ -114,8 +180,6 @@ pub(crate) fn generate_with<S: SlidingAttacks>(position: &Position, list: &mut M
     for from in position.pieces(us, PieceKind::King) {
         piece_moves(from, king_attacks(from), capturable, empty, list);
     }
-
-    castling_moves(position, us, occupied, list);
 }
 
 /// One piece's moves: its captures, then its quiet moves.
@@ -239,7 +303,7 @@ const PROMOTION_CAPTURES: [MoveFlag; 4] = [
 ];
 
 /// Every pawn move for `us` that lands in `mask`: captures (promotions first), en passant,
-/// then pushes.
+/// then pushes ([`pawn_tacticals`], then [`pawn_quiets`]).
 ///
 /// Bulk generation passes `Bitboard::FULL`. The evasion generator passes the check mask, so a
 /// capture must take the checker and a push must block. A double push only has to land in the
@@ -254,10 +318,23 @@ pub(super) fn pawn_moves<P: PawnGeometry>(
     mask: Bitboard,
     list: &mut MoveList,
 ) {
+    pawn_tacticals::<P>(position, us, empty, capturable, mask, list);
+    pawn_quiets::<P>(position, us, empty, mask, list);
+}
+
+/// The tactical half of [`pawn_moves`]: captures (promotions first), en passant, then the quiet
+/// promotions.
+fn pawn_tacticals<P: PawnGeometry>(
+    position: &Position,
+    us: Color,
+    empty: Bitboard,
+    capturable: Bitboard,
+    mask: Bitboard,
+    list: &mut MoveList,
+) {
     let pawns = position.pieces(us, PieceKind::Pawn);
     let promoting = P::PROMOTION_RANK;
     let capturable = capturable & mask;
-
     let toward_h = P::capture_east(pawns) & capturable;
     push_promotions(
         P::uncapture_east(toward_h & promoting),
@@ -271,7 +348,6 @@ pub(super) fn pawn_moves<P: PawnGeometry>(
         MoveFlag::Capture,
         list,
     );
-
     let toward_a = P::capture_west(pawns) & capturable;
     push_promotions(
         P::uncapture_west(toward_a & promoting),
@@ -285,7 +361,6 @@ pub(super) fn pawn_moves<P: PawnGeometry>(
         MoveFlag::Capture,
         list,
     );
-
     if let Some(target) = position.en_passant() {
         // The captured pawn stands one square behind the target, from our side's view.
         let target_set = Bitboard::from_square(target);
@@ -297,24 +372,29 @@ pub(super) fn pawn_moves<P: PawnGeometry>(
             }
         }
     }
-
-    // A double push continues from every open single-push square, whether or not that square is
-    // in the mask.
-    let open = P::push(pawns) & empty;
-    let single = open & mask;
+    let promoting_pushes = P::push(pawns) & empty & mask & promoting;
     push_promotions(
-        P::unpush(single & promoting),
-        single & promoting,
+        P::unpush(promoting_pushes),
+        promoting_pushes,
         PROMOTIONS,
         list,
     );
-    push_pairs(
-        P::unpush(single - promoting),
-        single - promoting,
-        MoveFlag::Quiet,
-        list,
-    );
+}
 
+/// The quiet half of [`pawn_moves`]: single pushes that don't promote, then double pushes.
+fn pawn_quiets<P: PawnGeometry>(
+    position: &Position,
+    us: Color,
+    empty: Bitboard,
+    mask: Bitboard,
+    list: &mut MoveList,
+) {
+    let pawns = position.pieces(us, PieceKind::Pawn);
+    // A double push continues from every open single-push square, whether or not that square is
+    // in the mask.
+    let open = P::push(pawns) & empty;
+    let single = (open & mask) - P::PROMOTION_RANK;
+    push_pairs(P::unpush(single), single, MoveFlag::Quiet, list);
     let double = P::push(open & P::DOUBLE_PUSH_STAGING) & empty & mask;
     push_pairs(
         P::unpush(P::unpush(double)),
@@ -464,7 +544,7 @@ mod tests {
 
     use super::*;
     use crate::board::Piece;
-    use crate::movegen::test_support::{pseudo_legal_moves, xorshift};
+    use crate::movegen::test_support::{legal_playout_positions, pseudo_legal_moves, xorshift};
     use crate::movegen::{Magic, RayWalk, make_move};
     use crate::notation::fen;
 
@@ -747,6 +827,46 @@ mod tests {
                 "{}",
                 fen::serialize(&position)
             );
+        }
+    }
+
+    #[test]
+    fn the_two_parts_are_the_bulk_sequence_split_in_order() {
+        // D-14's staged picker relies on this: generation order breaks ordering ties, so each
+        // part must be the bulk list filtered, not merely the same set.
+        let mut positions = sample_positions();
+        positions.extend(legal_playout_positions(
+            &[
+                fen::STARTING_POSITION,
+                "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+                "n1n5/PPPk4/8/8/8/8/4Kppp/5N1N b - - 0 1",
+            ],
+            8,
+            40,
+            0x9e37_79b9_7f4a_7c15,
+        ));
+        let (mut bulk, mut part) = (MoveList::new(), MoveList::new());
+        for position in positions {
+            let label = fen::serialize(&position);
+            generate_with::<Magic>(&position, &mut bulk);
+            let tactical = |m: &&Move| m.is_capture() || m.is_promotion();
+            let tacticals: Vec<Move> = bulk.as_slice().iter().filter(tactical).copied().collect();
+            let quiets: Vec<Move> = bulk
+                .as_slice()
+                .iter()
+                .filter(|m| !tactical(m))
+                .copied()
+                .collect();
+            for (which, expected) in [(Part::Tactical, &tacticals), (Part::Quiet, &quiets)] {
+                generate_part::<Magic>(&position, which, &mut part);
+                assert_eq!(part.as_slice(), expected.as_slice(), "{label}");
+                generate_part::<RayWalk>(&position, which, &mut part);
+                assert_eq!(part.as_slice(), expected.as_slice(), "{label}");
+            }
+            generate_tacticals(&position, &mut part);
+            assert_eq!(part.as_slice(), tacticals.as_slice(), "{label}");
+            generate_quiets(&position, &mut part);
+            assert_eq!(part.as_slice(), quiets.as_slice(), "{label}");
         }
     }
 

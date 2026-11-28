@@ -9,8 +9,9 @@
 //! promotions in MVV-LVA order, filtered by SEE ≥ 0 and delta pruning, with every evasion
 //! searched when the side to move is in check. It probes and stores the table at depth 0.
 //!
-//! Interior nodes order their moves by D-21's scheme ([`super::ordering`]), and a quiet move
-//! that cuts off trains the killers and butterfly history.
+//! Interior nodes take their moves from D-14's staged picker ([`super::picker`]) in D-21's
+//! order ([`super::ordering`]), and a quiet move that cuts off trains the killers and
+//! butterfly history.
 //!
 //! Every node below the root, quiescence included, first asks whether it is already drawn: by
 //! the fifty-move rule, by repetition (D-23, [`super::repetition`]) or by insufficient material.
@@ -30,6 +31,7 @@ use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::ordering::{self, pick};
+use super::picker::MovePicker;
 use super::{Limits, MAX_PLY, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -282,44 +284,20 @@ impl<'a> Searcher<'a> {
         }
 
         let check_info = CheckInfo::new(&self.pos);
-        let mut generated = MoveList::new();
-        if check_info.in_check() {
-            movegen::evasions(&self.pos, &check_info, &mut generated);
-        } else {
-            movegen::generate(&self.pos, &mut generated);
-        }
-        // D-21's order. The table move, already shown pseudo-legal (INVARIANT 15), is scored
-        // inside the generated list: a legal table move is always in it, evasions included
-        // (INVARIANT 12), so one that isn't would have failed `is_legal` anyway.
-        let mut moves = [Move::NONE; MoveList::CAPACITY];
-        let mut keys = [0_i32; MoveList::CAPACITY];
-        let count = ordering::score_moves(
-            &self.pos,
-            &generated,
-            tt_move,
-            self.td.killers.get(ply),
-            &self.td.history,
-            &mut moves,
-            &mut keys,
-        );
+        // D-21's order, generated in stages (D-14). The table move, already shown pseudo-legal
+        // (INVARIANT 15), comes first: out of check it is always generated, and in check the
+        // picker keys it inside the evasions, so one that isn't an evasion is never yielded.
+        let mut picker = MovePicker::new(tt_move, self.td.killers.get(ply), check_info.in_check());
+        // The legal quiets searched so far: history penalizes them if a later quiet cuts.
+        let mut quiets_tried = [Move::NONE; MoveList::CAPACITY];
+        let mut quiet_count = 0;
 
         let alpha_orig = alpha;
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
         let mut legal = 0;
-        let mut refreshed = false;
-        for i in 0..count {
-            // `moves[..i]` is the order searched so far, with illegal moves blanked out.
-            let m = ordering::pick_bulk(
-                &self.pos,
-                &self.td.history,
-                &mut moves[..count],
-                &mut keys[..count],
-                i,
-                &mut refreshed,
-            );
+        while let Some(m) = picker.next(&self.pos, &check_info, &self.td.history) {
             if !movegen::is_legal(&self.pos, &check_info, m) {
-                moves[i] = Move::NONE;
                 continue;
             }
             let score = self.search_move(m, ply, depth, alpha, beta, legal == 0);
@@ -337,12 +315,17 @@ impl<'a> Searcher<'a> {
                             // The quiets searched before it failed to cut: they pay for it.
                             self.td.killers.insert(ply, m);
                             let side = self.pos.side_to_move();
-                            self.td.history.update(side, m, &moves[..i], depth);
+                            let tried = &quiets_tried[..quiet_count];
+                            self.td.history.update(side, m, tried, depth);
                         }
                         break;
                     }
                     alpha = score;
                 }
+            }
+            if ordering::is_quiet(m) {
+                quiets_tried[quiet_count] = m;
+                quiet_count += 1;
             }
         }
 

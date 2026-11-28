@@ -75,6 +75,8 @@ pub use attacks::{
 pub use check::CheckInfo;
 pub use evasions::evasions;
 pub use generate::generate;
+// D-14's staged picker generates the tactical moves and the quiet ones separately.
+pub(crate) use generate::{generate_quiets, generate_tacticals};
 pub use legality::{is_legal, is_pseudo_legal};
 pub use magic::{Magic, bishop_relevant_occupancy, rook_relevant_occupancy};
 pub use make::{Undo, make_move, unmake_move};
