@@ -1143,6 +1143,37 @@ mod tests {
     }
 
     #[test]
+    fn a_node_without_a_table_move_is_searched_a_ply_shallower() {
+        // The depth the table holds for the node after each search: the node's own store, from
+        // a fresh table, then again with the table's move from the first search in hand.
+        let stored_depths = |reducing| {
+            let position = fen::parse(crate::bench::POSITIONS[0]).unwrap();
+            let (signals, tt, limits) = (
+                Signals::new(),
+                TranspositionTable::new(1),
+                Limits::default(),
+            );
+            let shared = Shared {
+                signals: &signals,
+                tt: &tt,
+                net: &NET,
+            };
+            let mut td = ThreadData::new();
+            td.internal_iterative_reductions = reducing;
+            td.accumulators[1].refresh(&NET, &position);
+            let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+            let depth = Params::default().iir_min_depth();
+            [(); 2].map(|()| {
+                searcher.negamax(1, depth, -INFINITE, INFINITE);
+                tt.probe(position.key(), 1).unwrap().depth
+            })
+        };
+        let depth = Params::default().iir_min_depth();
+        assert_eq!(stored_depths(true), [depth - 1, depth]);
+        assert_eq!(stored_depths(false), [depth, depth]);
+    }
+
+    #[test]
     fn late_move_limit_grows_with_depth() {
         let params = Params::default();
         for (depth, expected) in [(1, Some(5)), (2, Some(8)), (3, Some(13)), (6, Some(40))] {

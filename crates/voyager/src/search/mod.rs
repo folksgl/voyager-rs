@@ -660,26 +660,6 @@ mod tests {
     }
 
     #[test]
-    fn internal_iterative_reductions_shrink_the_tree() {
-        // Over every bench position, not per position: a reduced node can move the PV and grow
-        // one tree, as bench positions 0, 5 and 17 together do at depth 6, while bench as a
-        // whole shrinks. Depth 5, for a debug build's speed.
-        let nodes = |reducing| -> u64 {
-            crate::bench::POSITIONS
-                .iter()
-                .map(|fen| {
-                    let root = fen::parse(fen).unwrap();
-                    let mut td = ThreadData::new();
-                    td.internal_iterative_reductions = reducing;
-                    run_with(&root, &to_depth(5), &Signals::new(), td).nodes
-                })
-                .sum()
-        };
-        let (with, without) = (nodes(true), nodes(false));
-        assert!(with < without, "{with} vs {without}");
-    }
-
-    #[test]
     fn the_zugzwang_guard_never_passes_with_only_pawns() {
         // Kings and pawns on both sides: neither side may ever pass, so the search is the
         // same move for move.
