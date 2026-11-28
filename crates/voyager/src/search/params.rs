@@ -135,6 +135,9 @@ params! {
     fut_base: "FutBase" = 100, 0..=500;
     /// Futility pruning's margin per ply of depth, in centipawns (D-22).
     fut_margin: "FutMargin" = 100, 10..=400;
+    /// The shallowest depth at which a node with no table move is searched a ply shallower
+    /// (D-22, internal iterative reductions).
+    iir_min_depth: "IirMinDepth" = 4, 2..=16;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

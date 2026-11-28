@@ -438,8 +438,9 @@ mod tests {
     fn the_root_score_is_the_minimax_value() {
         // With delta pruning off, quiescence's value depends only on the position, so PVS,
         // aspiration and the table's cutoffs together must give exactly the full-width score.
-        // Null-move pruning, reverse futility, late move reductions, late move pruning and
-        // futility are off too: they can change the value, by design.
+        // Null-move pruning, reverse futility, late move reductions, late move pruning,
+        // futility and internal iterative reductions are off too: they can change the value, by
+        // design.
         // Quiescence also cuts on deeper main-search entries, but at depth 2 a main-search node
         // (ply 1) and a quiescence node share a key only through a line of quiet evasions back
         // to it, which would show here as a mismatch. Depth 2 keeps the reference, a fresh
@@ -461,6 +462,7 @@ mod tests {
             td.late_move_reductions = false;
             td.late_move_pruning = false;
             td.futility_pruning = false;
+            td.internal_iterative_reductions = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
             let expected = minimax(
@@ -655,6 +657,26 @@ mod tests {
                 without.nodes
             );
         }
+    }
+
+    #[test]
+    fn internal_iterative_reductions_shrink_the_tree() {
+        // Over every bench position, not per position: a reduced node can move the PV and grow
+        // one tree, as bench positions 0, 5 and 17 together do at depth 6, while bench as a
+        // whole shrinks. Depth 5, for a debug build's speed.
+        let nodes = |reducing| -> u64 {
+            crate::bench::POSITIONS
+                .iter()
+                .map(|fen| {
+                    let root = fen::parse(fen).unwrap();
+                    let mut td = ThreadData::new();
+                    td.internal_iterative_reductions = reducing;
+                    run_with(&root, &to_depth(5), &Signals::new(), td).nodes
+                })
+                .sum()
+        };
+        let (with, without) = (nodes(true), nodes(false));
+        assert!(with < without, "{with} vs {without}");
     }
 
     #[test]

@@ -40,8 +40,12 @@
 //! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
 //! moves are skipped (late move pruning). And when the node's static evaluation plus a margin
 //! per ply can't reach alpha, its quiet moves are skipped at once, each raising the fail-soft
-//! score to that bound, as D-20's delta pruning does (futility pruning). Not here yet: internal
-//! iterative reductions and singular extensions.
+//! score to that bound, as D-20's delta pruning does (futility pruning). Not here yet: singular
+//! extensions.
+//!
+//! A node deep enough that has no table move to try first is searched a ply shallower
+//! (internal iterative reductions): its move order would be poor, and the shallower search
+//! leaves a best move in the table for the next iteration.
 
 use std::time::Instant;
 
@@ -455,6 +459,15 @@ impl<'a> Searcher<'a> {
         futility(static_eval?, depth, self.td.params).filter(|&value| value <= alpha)
     }
 
+    /// Internal iterative reductions (D-22): [`internal_iterative_reduction`]'s plies, if this
+    /// search uses it.
+    fn internal_iterative_reduction(&self, depth: i32, tt_move: Option<Move>) -> i32 {
+        if !self.td.internal_iterative_reductions {
+            return 0;
+        }
+        internal_iterative_reduction(depth, tt_move.is_some(), self.td.params)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -476,7 +489,8 @@ impl<'a> Searcher<'a> {
     /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]), and at a shallow
     /// non-PV node out of check, skipped once enough moves have been searched
     /// ([`Self::late_move_pruning_limit`]), or skipped outright when the node is futile
-    /// ([`Self::futile`]).
+    /// ([`Self::futile`]). A node with no table move searches its moves a ply shallower
+    /// ([`Self::internal_iterative_reduction`]).
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -530,6 +544,9 @@ impl<'a> Searcher<'a> {
                 return score;
             }
         }
+        // After the static cuts, which keep the depth they were asked for: everything from here
+        // on, the table store included, sees the reduced depth.
+        let depth = depth - self.internal_iterative_reduction(depth, tt_move);
         let mut generated = MoveList::new();
         if check_info.in_check() {
             movegen::evasions(&self.pos, &check_info, &mut generated);
@@ -887,6 +904,13 @@ fn futility(static_eval: i32, depth: i32, params: Params) -> Option<i32> {
     Some(static_eval + params.fut_base() + params.fut_margin() * depth)
 }
 
+/// Internal iterative reductions (D-22): one ply off a node at least `IirMinDepth` deep that has
+/// no table move, and none otherwise. The node stays at depth 1 or more, since `IirMinDepth` is
+/// at least 2.
+fn internal_iterative_reduction(depth: i32, has_tt_move: bool, params: Params) -> i32 {
+    i32::from(!has_tt_move && depth >= params.iir_min_depth())
+}
+
 /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it skips
 /// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, or `None` deeper than
 /// `LmpMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
@@ -1096,6 +1120,26 @@ mod tests {
             }
         }
         assert_eq!(futility(0, params.fut_max_depth() + 1, params), None);
+    }
+
+    #[test]
+    fn internal_iterative_reduction_needs_depth_and_no_table_move() {
+        let params = Params::default();
+        let min = params.iir_min_depth();
+        let cases = [
+            (min - 1, false, 0),
+            (min, false, 1),
+            (min + 5, false, 1),
+            (min, true, 0),
+            (min + 5, true, 0),
+        ];
+        for (depth, has_tt_move, expected) in cases {
+            assert_eq!(
+                internal_iterative_reduction(depth, has_tt_move, params),
+                expected,
+                "depth {depth}, table move {has_tt_move}"
+            );
+        }
     }
 
     #[test]

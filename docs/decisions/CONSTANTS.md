@@ -61,6 +61,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 6 | `LmpMaxDepth`: the deepest depth late move pruning is tried at (S6.5); `tune`, 1–16 | D-22 |
 | 100 + 100 × depth | Futility margin, in centipawns: a non-PV node out of check, with alpha outside the mate and tablebase bands, whose static eval plus this is at or below alpha skips its quiet moves once something searched isn't a forced loss, each raising the fail-soft score to that value: `FutBase` (100, `tune` 0–500) and `FutMargin` (100 per ply, `tune` 10–400) (S6.6) | D-22 |
 | 6 | `FutMaxDepth`: the deepest depth futility pruning is tried at (S6.6); `tune`, 1–16 | D-22 |
+| 4 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7); `tune`, 2–16 | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |
