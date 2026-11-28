@@ -109,7 +109,7 @@ reconstructed later.
 | S6.2 | done   | Null-move pruning                                        | D-22      | S6.1        | M      |
 | S6.3 | done   | Reverse futility                                         | D-22      | S6.2        | S      |
 | S6.4 | done   | Late move reductions                                     | D-22      | S6.3        | M      |
-| S6.5 | todo   | Late move pruning, counting moves that passed `is_legal` | D-22      | S6.4        | S      |
+| S6.5 | done   | Late move pruning, counting moves that passed `is_legal` | D-22      | S6.4        | S      |
 | S6.6 | todo   | Futility                                                 | D-22      | S6.5        | S      |
 | S6.7 | todo   | Internal iterative reductions                            | D-22      | S6.6        | S      |
 | S6.8 | todo   | Singular extensions                                      | D-22      | S6.7        | M      |
