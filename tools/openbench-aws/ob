@@ -17,6 +17,10 @@ USAGE="usage: ob COMMAND
                   both branches must be pushed, and each bench comes from its Bench: line
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
   logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
+  prices [--days N] [--types T1,T2]
+                  rank every region's Spot pools for the worker types by time-weighted average
+                  \$ per vCPU-hour over the last N days (default 7), and suggest region and
+                  worker_azs (README.md, Choosing the region and zones); read-only
   down            stop the workers and the server now"
 
 die() {
@@ -229,6 +233,107 @@ logs() {
   fi
 }
 
+# The stack's configured value of a Terraform expression, as JSON, without applying anything.
+tf_value() {
+  echo "jsonencode($1)" | terraform -chdir="$HERE" console | jq -r 'fromjson'
+}
+
+prices() {
+  command -v aws >/dev/null || die "needs the aws CLI"
+  command -v jq >/dev/null || die "needs jq"
+  local days=7 types="" current_region current_azs
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --days) days=$2; shift ;;
+      --types) types=$2; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  [[ $days =~ ^[1-9][0-9]*$ && $days -le 90 ]] || die "--days takes 1 to 90 (Spot history keeps 90)"
+  if [ -z "$types" ]; then
+    types=$(tf_value var.worker_types | jq -r 'join(",")') || die "can't read worker_types: pass --types"
+  fi
+  current_region=$(tf_value var.region 2>/dev/null || echo "")
+  current_azs=$(tf_value var.worker_azs 2>/dev/null) || current_azs=""
+  [ -n "$current_azs" ] || current_azs='[]'
+  local start dir regions
+  start=$(date -u -d "$days days ago" +%Y-%m-%dT%H:%M:%SZ)
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' RETURN
+  regions=$(aws ec2 describe-regions --region "${current_region:-us-east-2}" \
+    --query 'Regions[].RegionName' --output text)
+  echo "ob: $days days of Spot prices for ${types//,/ } in $(wc -w <<<"$regions") regions" >&2
+  # One job per region: its price history and the zones the stack would make subnets in (the
+  # first three available, as main.tf's local.azs takes them).
+  local r
+  for r in $regions; do
+    (
+      aws ec2 describe-spot-price-history --region "$r" --instance-types ${types//,/ } \
+        --product-descriptions Linux/UNIX --start-time "$start" --output json \
+        --query 'SpotPriceHistory[].{type: InstanceType, az: AvailabilityZone, price: SpotPrice, ts: Timestamp}' \
+        >"$dir/$r.prices" 2>/dev/null || echo '[]' >"$dir/$r.prices"
+      aws ec2 describe-availability-zones --region "$r" --filters Name=state,Values=available \
+        --query 'AvailabilityZones[].ZoneName' --output json >"$dir/$r.azs" 2>/dev/null || echo '[]' >"$dir/$r.azs"
+    ) &
+  done
+  wait
+  # vCPUs per type, from the first region that offers them all.
+  local vcpus=""
+  for r in ${current_region:-} $regions; do
+    vcpus=$(aws ec2 describe-instance-types --region "$r" --instance-types ${types//,/ } \
+      --query 'InstanceTypes[].[InstanceType, VCpuInfo.DefaultVCpus]' --output json 2>/dev/null) && break
+  done
+  [ -n "$vcpus" ] || die "no region describes ${types//,/ }"
+
+  for r in $regions; do
+    jq -c --arg r "$r" --slurpfile azs "$dir/$r.azs" '.[] | .az as $z | . + {region: $r, subnet: (($azs[0] | sort)[:3] | any(.[]; . == $z))}' \
+      "$dir/$r.prices" 2>/dev/null || true
+  done | jq -s --argjson vcpus "$vcpus" --arg start "$start" '
+    def epoch: sub("\\.[0-9]+"; "") | sub("\\+00:00$"; "Z") | fromdateiso8601;
+    ($vcpus | map({(.[0]): .[1]}) | add) as $cpu
+    | ($start | epoch) as $t0 | now as $t1
+    # Time-weighted: each price holds from its timestamp until the next one (or now), clipped
+    # to the window.
+    | group_by([.region, .az, .type])
+    | map(sort_by(.ts | epoch) as $h
+        | [range(0; $h | length) as $i
+            | {p: ($h[$i].price | tonumber),
+               from: ([$h[$i].ts | epoch, $t0] | max),
+               to: (if $i + 1 < ($h | length) then $h[$i + 1].ts | epoch else $t1 end)}
+            | select(.to > .from)] as $spans
+        | ($spans | map(.to - .from) | add) as $len
+        | select($len != null and $len > 0)
+        | {region: $h[0].region, az: $h[0].az, type: $h[0].type, subnet: $h[0].subnet,
+           avg: (($spans | map(.p * (.to - .from)) | add) / $len / $cpu[$h[0].type]),
+           now: (($h[-1].price | tonumber) / $cpu[$h[0].type])})
+    | sort_by(.avg)' >"$dir/pools.json"
+
+  local table='
+    def f4: (. * 10000 | round | tostring) as $n | "0." + ("000" + $n)[-4:];
+    def row: [.region, .az, .type, (.avg | f4), (.now | f4),
+      ([if .region == $region and (.az | IN($cur_azs[])) then "current" else empty end,
+        if .subnet then empty else "no subnet" end] | join(", "))] | @tsv;
+    "region\tzone\ttype\tavg $/vCPU-h\tnow\tnote"'
+  local args=(--arg region "$current_region" --argjson cur_azs "$current_azs" --arg primary "${types%%,*}")
+  echo
+  echo "The 15 cheapest pools, $days-day time-weighted average and the price now:"
+  jq -r "${args[@]}" "$table, (.[:15][] | row)" "$dir/pools.json" | column -t -s $'\t'
+  echo
+  echo "The cheapest ${types%%,*} zone in each region:"
+  jq -r "${args[@]}" "$table, (map(select(.type == \$primary and .subnet)) | group_by(.region)
+    | map(.[0]) | sort_by(.avg)[] | row)" "$dir/pools.json" | column -t -s $'\t'
+  echo
+  jq -r "${args[@]}" '
+    map(select(.type == $primary and .subnet)) | .[0] as $best
+    | if $best == null then "No \($primary) pool the stack has a subnet for: nothing to suggest."
+      else "Suggested: region = \"\($best.region)\", worker_azs = [\"\($best.az)\"]"
+        + (if $best.region == $region and ($best.az | IN($cur_azs[])) then " (the current configuration)"
+           else "" end)
+      end' "$dir/pools.json"
+  echo "(\"no subnet\": the stack only makes subnets in a region's first three zones.)"
+}
+
 down() {
   load
   aws autoscaling set-desired-capacity --auto-scaling-group-name "$ASG" --desired-capacity 0
@@ -248,6 +353,7 @@ case $command in
   reconfigure) reconfigure ;;
   test) test_create "$@" ;;
   logs) logs "$@" ;;
+  prices) prices "$@" ;;
   down) down ;;
   help | -h | --help) echo "$USAGE" ;;
   *) die "unknown command $command (ob help)" ;;

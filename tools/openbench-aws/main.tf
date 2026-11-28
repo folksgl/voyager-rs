@@ -362,8 +362,9 @@ resource "aws_launch_template" "worker" {
 }
 
 resource "aws_autoscaling_group" "workers" {
-  name                = local.asg
-  vpc_zone_identifier = aws_subnet.public[*].id
+  name = local.asg
+  # Only var.worker_azs: Spot prices differ by zone far more than by region (`ob prices`).
+  vpc_zone_identifier = [for s in aws_subnet.public : s.id if contains(var.worker_azs, s.availability_zone)]
   min_size            = 0
   max_size            = var.max_workers
   desired_capacity    = 0
@@ -400,6 +401,10 @@ resource "aws_autoscaling_group" "workers" {
   # The scaler on the server owns the size.
   lifecycle {
     ignore_changes = [desired_capacity]
+    precondition {
+      condition     = alltrue([for az in var.worker_azs : contains(local.azs, az)])
+      error_message = "Every worker_azs zone must be one of the region's first three, which have subnets: ${join(", ", local.azs)}."
+    }
   }
 }
 

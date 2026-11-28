@@ -1,7 +1,27 @@
 variable "region" {
-  description = "Where everything runs. us-east-2 had the cheapest no-SMT AMD Spot cores on 2026-11-28."
+  description = <<-EOT
+    Where everything runs. us-east-2 had the cheapest no-SMT AMD Spot cores on 2026-11-28
+    (`ob prices`). Changing it rebuilds the whole stack, server and database included (README.md,
+    Choosing the region and zones).
+  EOT
   type        = string
   default     = "us-east-2"
+}
+
+variable "worker_azs" {
+  description = <<-EOT
+    The zones Spot workers may launch in: a subset of the region's first three, which are the
+    only ones with subnets. Zone names map to physical zones per account, and `ob prices` reports
+    this account's names. On 2026-11-28 us-east-2b's c8a.12xlarge cost about $0.0106 per
+    vCPU-hour over 7 days, against $0.0151 in us-east-2a and $0.0167 in us-east-2c. Adding a zone
+    trades price for capacity: if 2b runs short, a test gets fewer than max_workers workers.
+  EOT
+  type        = list(string)
+  default     = ["us-east-2b"]
+  validation {
+    condition     = length(var.worker_azs) > 0
+    error_message = "worker_azs needs at least one zone."
+  }
 }
 
 variable "budget_email" {

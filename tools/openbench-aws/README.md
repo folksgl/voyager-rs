@@ -97,9 +97,37 @@ voyager-nnue became a pinned git dependency and the Makefile appeared.
   - The server never gets replaced: `ignore_changes` covers its AMI and user data, because its
     database lives on its volume. Apply a server bootstrap change by hand over
     `aws ssm start-session`.
+- **Worker zones or region:** see Choosing the region and zones.
 - **OpenBench version:** change `openbench_ref` and `openbench/config.json`'s
   `client_repo_ref` together. Upgrading the server needs a manual `git` checkout plus `migrate`
   over SSM.
+
+## Choosing the region and zones
+
+Spot prices differ more between zones than between regions. `ob prices` checks them and is
+read-only:
+- It reads `describe-spot-price-history` for `worker_types` in every enabled region (`--types`
+  overrides).
+- It averages each pool over the last 7 days (`--days N`), weighting each price by how long it
+  held, and divides by the type's vCPUs.
+- It prints the 15 cheapest pools and the cheapest zone of the first worker type in each region.
+- It suggests `region` and `worker_azs`.
+
+A pool marked "no subnet" is in a zone outside the region's first three, which is where the
+stack makes its subnets.
+
+Rerun it every month or so, or when tests start costing more than about $0.012 per core-hour.
+To act on its suggestion:
+- **A new zone in the same region:** set `worker_azs` in `terraform.tfvars`, then run
+  `terraform apply`. Apply between tests: the worker group drops any workers outside the new
+  zones. The server and its database are untouched.
+- **A new region:** that rebuilds everything: VPC, bucket, server and its database. Download
+  `backups/` from the old bucket first if the test history matters. Then:
+  1. `terraform destroy` (after emptying the bucket);
+  2. set `region` and `worker_azs`;
+  3. `terraform apply`, `ob set-token`, `ob up`.
+  It's worth doing only for a lasting gap: a few tenths of a cent per core-hour is a few
+  dollars a month at Voyager's use.
 
 ## Teardown
 
