@@ -25,18 +25,20 @@
 //! engine.
 //!
 //! D-22's selectivity, one SPRT at a time. Below the root, the window is first narrowed by
-//! mate distance. Then a non-PV node out of check whose static evaluation already reaches beta
-//! passes the turn and searches the null move at reduced depth. If even that fails high, the
-//! node is cut without searching a move. Two guards keep zugzwang out: the side to move must
-//! have a piece other than pawns and the king, and a deep fail-high is verified by a reduced
-//! search without null moves before it cuts. Neither pruned result ever reaches the table's
-//! store site (INVARIANT 13). Not here yet: reverse futility through singular extensions.
+//! mate distance. Then, at a shallow non-PV node out of check, a static evaluation that beats
+//! beta by a margin per ply of depth cuts the node at once (reverse futility). Failing that, a
+//! non-PV node out of check whose static evaluation reaches beta passes the turn and searches
+//! the null move at reduced depth. If even that fails high, the node is cut without searching
+//! a move. Two guards keep zugzwang out of null move: the side to move must have a piece other
+//! than pawns and the king, and a deep fail-high is verified by a reduced search without null
+//! moves, static or real, before it cuts. No pruned result ever reaches the table's store site
+//! (INVARIANT 13). Not here yet: late move reductions through singular extensions.
 
 use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::ordering::{self, pick};
-use super::{Limits, MAX_PLY, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
+use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
     self,
@@ -287,7 +289,7 @@ impl<'a> Searcher<'a> {
     /// - not right after another null move, nor inside a verification search
     /// - when beta is an ordinary score, not a mate or tablebase score
     /// - when the side to move has a knight, bishop, rook or queen (the zugzwang guard)
-    /// - when the static evaluation (the table's, if it has one) is at least beta
+    /// - when the node's static evaluation is at least beta
     ///
     /// The reduction is `R = NmpBase + depth / NmpDivisor`. A null-move search that proves a
     /// mate proves nothing about the real position, so such a score comes back as beta.
@@ -304,7 +306,7 @@ impl<'a> Searcher<'a> {
         ply: usize,
         depth: i32,
         beta: i32,
-        tt_eval: Option<i32>,
+        static_eval: i32,
     ) -> Option<i32> {
         let params = self.td.params;
         if !self.td.null_move_pruning
@@ -312,14 +314,9 @@ impl<'a> Searcher<'a> {
             || self.verifying
             || self.td.keys.after_null()
             || beta.abs() >= TB_WIN_IN_MAX_PLY
+            || static_eval < beta
             || !has_non_pawn_material(&self.pos)
         {
-            return None;
-        }
-        let static_eval = tt_eval.unwrap_or_else(|| {
-            eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
-        });
-        if static_eval < beta {
             return None;
         }
 
@@ -352,6 +349,21 @@ impl<'a> Searcher<'a> {
         (verified >= beta).then_some(score)
     }
 
+    /// Reverse futility pruning (D-22): [`reverse_futility`]'s cut, if this search uses it.
+    /// The caller has already checked that the node is a non-PV node out of check. The result
+    /// is returned without a store (INVARIANT 13).
+    ///
+    /// Never inside a null move's verification search. Reverse futility is a static null move:
+    /// it assumes the side to move could at worst stand still, which is exactly what a
+    /// zugzwang breaks. Cutting there would hide the zugzwang the verification exists to find
+    /// (zugzwang.004 in `tests/data/null-move.epd`: never found in 40M nodes otherwise).
+    fn reverse_futility_pruned(&self, depth: i32, beta: i32, static_eval: i32) -> Option<i32> {
+        if !self.td.reverse_futility_pruning || self.verifying {
+            return None;
+        }
+        reverse_futility(static_eval, beta, depth, self.td.params)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -367,8 +379,9 @@ impl<'a> Searcher<'a> {
 
     /// The fail-soft value of the position at `ply`, searched to `depth` under the window
     /// `(alpha, beta)`. At the horizon, and at the ply cap, it is quiescence's value.
-    /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`], and
-    /// after the table probe a null move may cut the node ([`Self::null_move_pruned`]).
+    /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`]. After
+    /// the table probe, a non-PV node out of check may be cut by reverse futility
+    /// ([`Self::reverse_futility_pruned`]) or by a null move ([`Self::null_move_pruned`]).
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -408,11 +421,19 @@ impl<'a> Searcher<'a> {
         }
 
         let check_info = CheckInfo::new(&self.pos);
-        if !pv_node
-            && !check_info.in_check()
-            && let Some(score) = self.null_move_pruned(ply, depth, beta, tt_eval)
-        {
-            return score;
+        // The node's static evaluation, out of check: the table's, if it has one (D-19).
+        let static_eval = (!check_info.in_check()).then(|| {
+            tt_eval.unwrap_or_else(|| {
+                eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
+            })
+        });
+        if !pv_node && let Some(static_eval) = static_eval {
+            if let Some(score) = self.reverse_futility_pruned(depth, beta, static_eval) {
+                return score;
+            }
+            if let Some(score) = self.null_move_pruned(ply, depth, beta, static_eval) {
+                return score;
+            }
         }
         let mut generated = MoveList::new();
         if check_info.in_check() {
@@ -495,7 +516,14 @@ impl<'a> Searcher<'a> {
         }
         // INVARIANT 13: the table derives the bound from the original window.
         self.shared.tt.store(
-            key, ply, best_move, best_score, None, depth, alpha_orig, beta,
+            key,
+            ply,
+            best_move,
+            best_score,
+            static_eval,
+            depth,
+            alpha_orig,
+            beta,
         );
         best_score
     }
@@ -715,6 +743,19 @@ fn delta_pruned(
     (futility <= alpha).then_some(futility)
 }
 
+/// Reverse futility (D-22): the node's fail-soft value if its static evaluation beats beta
+/// by `RfpMargin` per ply of `depth`, at most `RfpMaxDepth` deep. The value is
+/// `static_eval - margin`, the lower bound the cut assumes, as delta pruning returns the bound
+/// it assumes (D-20). Never with beta in a mate or tablebase band, where a static evaluation
+/// proves nothing. The arithmetic is `i32` (INVARIANT 24).
+fn reverse_futility(static_eval: i32, beta: i32, depth: i32, params: Params) -> Option<i32> {
+    if depth > params.rfp_max_depth() || beta.abs() >= TB_WIN_IN_MAX_PLY {
+        return None;
+    }
+    let bound = static_eval - params.rfp_margin() * depth;
+    (bound >= beta).then_some(bound)
+}
+
 /// Whether the side to move has a piece other than pawns and the king: null-move pruning's
 /// zugzwang guard (D-22), read from D-10's incremental counts.
 fn has_non_pawn_material(position: &Position) -> bool {
@@ -895,6 +936,38 @@ mod tests {
         ];
         for (fen, expected) in cases {
             assert_eq!(value(fen, 2), expected, "{fen}");
+        }
+    }
+
+    #[test]
+    fn reverse_futility_cuts_only_past_its_margin() {
+        let params = Params::default();
+        let (depth_limit, margin) = (params.rfp_max_depth(), params.rfp_margin());
+        let beta = 50;
+        for depth in 1..=depth_limit {
+            let eval = beta + margin * depth;
+            // Exactly at the margin: cut, at the bound the cut assumes.
+            assert_eq!(reverse_futility(eval, beta, depth, params), Some(beta));
+            assert_eq!(
+                reverse_futility(eval + 37, beta, depth, params),
+                Some(beta + 37)
+            );
+            // One centipawn short: no cut.
+            assert_eq!(reverse_futility(eval - 1, beta, depth, params), None);
+        }
+        // Too deep, however good the evaluation.
+        assert_eq!(
+            reverse_futility(MATE_IN_MAX_PLY - 1, beta, depth_limit + 1, params),
+            None
+        );
+        // Beta in a mate or tablebase band: a static evaluation proves nothing.
+        for beta in [
+            TB_WIN_IN_MAX_PLY,
+            -TB_WIN_IN_MAX_PLY,
+            MATE_IN_MAX_PLY,
+            -MATE_IN_MAX_PLY,
+        ] {
+            assert_eq!(reverse_futility(INFINITE, beta, 1, params), None);
         }
     }
 }

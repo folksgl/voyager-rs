@@ -52,6 +52,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 3 | `NmpMinDepth`: the shallowest depth null-move pruning is tried at (S6.2); `tune`, 1–8 | D-22 |
 | 3 + depth / 3 | Null-move reduction R: `NmpBase` (3, `tune` 1–6) + depth / `NmpDivisor` (3, `tune` 1–12); the null move is searched to depth − 1 − R (S6.2) | D-22 |
 | 6 | `NmpVerifyDepth`: a null-move fail-high this deep is verified by a search at depth − R with null moves off in its whole subtree (S6.2); `tune`, 1–32 | D-22 |
+| 8 | `RfpMaxDepth`: the deepest depth reverse futility pruning is tried at; never inside a null-move verification search (S6.3); `tune`, 1–16 | D-22 |
+| 80 × depth | Reverse futility margin: a non-PV node out of check is cut, returning static eval − margin, when that still reaches beta; `RfpMargin` (80, `tune` 10–400) per ply (S6.3) | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |

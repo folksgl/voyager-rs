@@ -49,6 +49,8 @@ registry lands with null-move pruning (D-36, amended 2026-11-28).
 Null-move pruning has two guards, not one (amended 2026-11-28): the side to move must have
 non-pawn material, and a fail-high at depth ≥ 6 must be verified before it cuts.
 
+Reverse futility never cuts inside that verification search (amended 2026-11-28).
+
 ## Why
 
 - Selectivity is where engines gain most of their strength and where they lose it silently. Every
@@ -86,6 +88,25 @@ with or without verification. zugzwang.004 then needs about 2.14M nodes, which g
 budget in `NULL_MOVE_DEEP`. The verification depth is a `tune` parameter like null move's
 reduction (`NmpBase`, `NmpDivisor`) and minimum depth (`NmpMinDepth`), so SPSA can trade
 safety for speed later. The SPRT judges what it costs.
+
+**Amended 2026-11-28: no reverse futility inside a null-move verification (S6.3).** Reverse
+futility, as first built (non-PV, out of check, depth ≤ `RfpMaxDepth` 8, cut when static eval −
+`RfpMargin` 80 × depth ≥ beta), lost zugzwang.004 again: still Bh6 at 40M nodes and depth 21.
+It is a static null move, so it has null move's blind spot. After the queen sacrifice, the
+defending side is a queen up on the board and in zugzwang, and every shallow node it reaches is
+cut on its static eval, including inside the verification search that was meant to catch this.
+Measured at 20M nodes, first depth from which Qxh4 holds the PV:
+- `RfpMaxDepth` 1, 2 and 3 find it at 1.45M, 2.26M and 3.21M nodes. At 4 it takes 11.8M. At 6
+  and 8 it is never found.
+- `RfpMargin` 150, 250 and 400 (at depth 8) find it at 4.33M, 1.95M and 1.34M.
+- Defaults unchanged, with reverse futility off for the whole verification subtree: 0.98M,
+  sooner than null move alone (2.14M).
+
+The guard was kept and the parameters left alone, because the guard is the same reasoning as
+the verification itself: the verification subtree searches without null moves, and a static
+null move is one. It costs `bench` nothing, since verification never fires at depth 6. Shrinking
+the depth or widening the margin would have given up pruning everywhere to fix one class of
+node. Both are still `tune` parameters for SPSA.
 
 ## Rejected
 

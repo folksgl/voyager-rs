@@ -66,6 +66,10 @@ impl PvTable {
 }
 
 /// One search thread's private state. Built with [`ThreadData::new`], which returns it boxed.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one independent switch per pruning technique, for tests to turn off"
+)]
 pub struct ThreadData {
     /// The principal variation.
     pub(crate) pv: PvTable,
@@ -89,6 +93,9 @@ pub struct ThreadData {
     /// mate-distance pruning, it can change a search's value, which is why the minimax test
     /// turns it off.
     pub(crate) null_move_pruning: bool,
+    /// Whether the main search prunes by reverse futility (D-22). Always on in play. Like null
+    /// move, it can change a search's value, so the minimax test turns it off.
+    pub(crate) reverse_futility_pruning: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -113,6 +120,7 @@ impl ThreadData {
             delta_pruning: true,
             mate_distance_pruning: true,
             null_move_pruning: true,
+            reverse_futility_pruning: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),

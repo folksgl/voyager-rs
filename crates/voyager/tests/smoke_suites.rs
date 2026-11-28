@@ -46,11 +46,11 @@ const WAC_NODES: u64 = 200_000;
 ///
 /// Measured 2026-11-27, unpruned engine (stage 5, before any of D-22's selectivity): 233/300 at
 /// 200k nodes, about 25 s in release. For reference, 219 at 100k and 242 at 400k. Raised
-/// 2026-11-28 with null-move pruning (S6.2), which solves 247. The floor sits 8 below the
-/// latest measurement, so ordinary search changes don't trip it and a broken search does.
+/// 2026-11-28 with null-move pruning (S6.2), which solves 247, and again with reverse futility
+/// (S6.3), which solves 250. The floor sits 8 below the latest measurement, so ordinary search changes don't trip it and a broken search does.
 /// Re-measure and raise it as the engine improves. Never lower it to let a patch through:
 /// find out what broke.
-const WAC_FLOOR: usize = 239;
+const WAC_FLOOR: usize = 242;
 
 /// Nodes each null-move position is searched for, unless [`NULL_MOVE_DEEP`] names it.
 ///
@@ -69,7 +69,9 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 /// zugzwang.004 is the one the material guard can't protect: White has a queen and a bishop,
 /// and the winning Qxh4 needs a zugzwang that a null move skips. Plain null-move pruning never
 /// finds it (still Bf6 at 20M nodes, depth 21). With S6.2's verification search it switches
-/// to Qxh4 at about 2.14M nodes. 5M leaves a margin over that.
+/// to Qxh4 at about 2.14M nodes. 5M leaves a margin over that. Reverse futility (S6.3) hid it
+/// again, at any budget, until it too was turned off inside the verification search. With
+/// that guard it switches at about 0.98M.
 const NULL_MOVE_DEEP: &[(&str, u64)] = &[("zugzwang.003", 40_000_000), ("zugzwang.004", 5_000_000)];
 
 /// The transposition table size, in mebibytes, matching `bench`'s.

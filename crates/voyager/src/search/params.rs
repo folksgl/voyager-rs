@@ -107,6 +107,11 @@ params! {
     /// The shallowest depth at which a null-move fail-high is verified by a reduced search
     /// without null moves before it cuts (D-22).
     nmp_verify_depth: "NmpVerifyDepth" = 6, 1..=32;
+    /// The deepest depth reverse futility pruning is tried at (D-22).
+    rfp_max_depth: "RfpMaxDepth" = 8, 1..=16;
+    /// Reverse futility's margin per ply of depth, in centipawns: a node is cut when its
+    /// static evaluation minus `margin × depth` still reaches beta (D-22).
+    rfp_margin: "RfpMargin" = 80, 10..=400;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

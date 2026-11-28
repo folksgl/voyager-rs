@@ -436,7 +436,8 @@ mod tests {
     fn the_root_score_is_the_minimax_value() {
         // With delta pruning off, quiescence's value depends only on the position, so PVS,
         // aspiration and the table's cutoffs together must give exactly the full-width score.
-        // Null-move pruning is off too: it can change the value, by design.
+        // Null-move and reverse futility pruning are off too: they can change the value, by
+        // design.
         // Quiescence also cuts on deeper main-search entries, but at depth 2 a main-search node
         // (ply 1) and a quiescence node share a key only through a line of quiet evasions back
         // to it, which would show here as a mismatch. Depth 2 keeps the reference, a fresh
@@ -454,6 +455,7 @@ mod tests {
             let mut td = ThreadData::new();
             td.delta_pruning = false;
             td.null_move_pruning = false;
+            td.reverse_futility_pruning = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
             let expected = minimax(
@@ -549,6 +551,29 @@ mod tests {
                 with_null_move(&root, 5, true),
                 with_null_move(&root, 5, false),
             );
+            assert!(
+                with.nodes < without.nodes,
+                "{fen}: {} vs {}",
+                with.nodes,
+                without.nodes
+            );
+        }
+    }
+
+    #[test]
+    fn reverse_futility_pruning_shrinks_the_tree() {
+        for fen in [
+            crate::bench::POSITIONS[0],
+            crate::bench::POSITIONS[5],
+            crate::bench::POSITIONS[17],
+        ] {
+            let root = fen::parse(fen).unwrap();
+            let search = |pruning| {
+                let mut td = ThreadData::new();
+                td.reverse_futility_pruning = pruning;
+                run_with(&root, &to_depth(5), &Signals::new(), td)
+            };
+            let (with, without) = (search(true), search(false));
             assert!(
                 with.nodes < without.nodes,
                 "{fen}: {} vs {}",
