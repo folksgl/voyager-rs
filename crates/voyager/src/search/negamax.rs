@@ -32,7 +32,12 @@
 //! a move. Two guards keep zugzwang out of null move: the side to move must have a piece other
 //! than pawns and the king, and a deep fail-high is verified by a reduced search without null
 //! moves, static or real, before it cuts. No pruned result ever reaches the table's store site
-//! (INVARIANT 13). Not here yet: late move reductions through singular extensions.
+//! (INVARIANT 13).
+//!
+//! Late quiet moves are searched shallower: past the first few legal moves at a node, a quiet
+//! move that doesn't give check gets a null-window scout reduced by D-22's table
+//! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. Not here
+//! yet: late move pruning through singular extensions.
 
 use std::time::Instant;
 
@@ -54,6 +59,16 @@ const ASPIRATION_WINDOW: i32 = 25;
 /// The depth quiescence stores in the table (D-19's offset storage keeps 0 and −1 for it). A
 /// main-search probe needs depth ≥ 1, so a quiescence entry never cuts a main-search node.
 const QSEARCH_DEPTH: i32 = 0;
+
+/// How [`Searcher::search_move`] searches a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Window {
+    /// The node's first move: the full window, at full depth.
+    Full,
+    /// A later move: a null-window scout, this many plies shallower than full depth. A scout
+    /// that beats alpha is searched again in full (PVS, D-17; LMR, D-22).
+    Scout(i32),
+}
 
 /// How one iteration ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +210,13 @@ impl<'a> Searcher<'a> {
         self.td.pv.clear_ply(0);
         let mut best_score = -INFINITE;
         for (i, &m) in root_moves.as_slice().iter().enumerate() {
-            let score = self.search_move(m, 0, depth, alpha, beta, i == 0);
+            // The root's moves are never reduced: its order is its own (D-18).
+            let window = if i == 0 {
+                Window::Full
+            } else {
+                Window::Scout(0)
+            };
+            let score = self.search_move(m, 0, depth, alpha, beta, window);
             if self.aborted {
                 return 0;
             }
@@ -215,9 +236,10 @@ impl<'a> Searcher<'a> {
     }
 
     /// Plays the legal move `m` at `ply`, searches it to `depth - 1`, and unplays it. The
-    /// first move gets the full window; the rest get a null-window scout and a full re-search
-    /// if the scout lands inside the window (PVS, D-17). The score is garbage once
-    /// [`Self::aborted`] is set.
+    /// first move gets the full window. The rest get a null-window scout, reduced by the
+    /// [`Window::Scout`] plies unless the move gives check. A reduced scout that beats alpha is
+    /// searched again at full depth (D-22), and a scout that lands inside the window gets the
+    /// full window (PVS, D-17). The score is garbage once [`Self::aborted`] is set.
     fn search_move(
         &mut self,
         m: Move,
@@ -225,17 +247,27 @@ impl<'a> Searcher<'a> {
         depth: i32,
         alpha: i32,
         beta: i32,
-        first: bool,
+        window: Window,
     ) -> i32 {
         let undo = self.play(m, ply);
-        let score = if first {
-            -self.negamax(ply + 1, depth - 1, -beta, -alpha)
-        } else {
-            let scout = -self.negamax(ply + 1, depth - 1, -alpha - 1, -alpha);
-            if !self.aborted && scout > alpha && scout < beta {
-                -self.negamax(ply + 1, depth - 1, -beta, -alpha)
-            } else {
-                scout
+        let score = match window {
+            Window::Full => -self.negamax(ply + 1, depth - 1, -beta, -alpha),
+            Window::Scout(reduction) => {
+                // A check is never reduced. Asked only of moves that would be.
+                let reduction = if reduction > 0 && CheckInfo::new(&self.pos).in_check() {
+                    0
+                } else {
+                    reduction
+                };
+                let mut score = -self.negamax(ply + 1, depth - 1 - reduction, -alpha - 1, -alpha);
+                if !self.aborted && reduction > 0 && score > alpha {
+                    score = -self.negamax(ply + 1, depth - 1, -alpha - 1, -alpha);
+                }
+                if !self.aborted && score > alpha && score < beta {
+                    -self.negamax(ply + 1, depth - 1, -beta, -alpha)
+                } else {
+                    score
+                }
             }
         };
 
@@ -364,6 +396,33 @@ impl<'a> Searcher<'a> {
         reverse_futility(static_eval, beta, depth, self.td.params)
     }
 
+    /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
+    /// `depth` deep, out of check or not, after `searched` legal moves (INVARIANT 17's count:
+    /// moves that passed `is_legal`). Only quiet moves are reduced, and only from `LmrMinDepth`
+    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node, and
+    /// never so large that the scout reaches quiescence. Whether `m` gives check is
+    /// [`Self::search_move`]'s to ask, once the move is made.
+    fn late_move_reduction(
+        &self,
+        m: Move,
+        depth: i32,
+        searched: usize,
+        pv_node: bool,
+        in_check: bool,
+    ) -> i32 {
+        let params = self.td.params;
+        if !self.td.late_move_reductions
+            || in_check
+            || depth < params.lmr_min_depth()
+            || !ordering::is_quiet(m)
+            || i32::try_from(searched).unwrap_or(i32::MAX) < params.lmr_min_moves()
+        {
+            return 0;
+        }
+        let reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
+        reduction.min(depth - 2).max(0)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -382,6 +441,7 @@ impl<'a> Searcher<'a> {
     /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`]. After
     /// the table probe, a non-PV node out of check may be cut by reverse futility
     /// ([`Self::reverse_futility_pruned`]) or by a null move ([`Self::null_move_pruned`]).
+    /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]).
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -461,7 +521,7 @@ impl<'a> Searcher<'a> {
         let alpha_orig = alpha;
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
-        let mut legal = 0;
+        let mut legal: usize = 0;
         let mut refreshed = false;
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal moves blanked out.
@@ -477,7 +537,13 @@ impl<'a> Searcher<'a> {
                 moves[i] = Move::NONE;
                 continue;
             }
-            let score = self.search_move(m, ply, depth, alpha, beta, legal == 0);
+            let window = if legal == 0 {
+                Window::Full
+            } else {
+                let in_check = check_info.in_check();
+                Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
+            };
+            let score = self.search_move(m, ply, depth, alpha, beta, window);
             legal += 1;
             if self.aborted {
                 return 0;

@@ -112,6 +112,15 @@ params! {
     /// Reverse futility's margin per ply of depth, in centipawns: a node is cut when its
     /// static evaluation minus `margin × depth` still reaches beta (D-22).
     rfp_margin: "RfpMargin" = 80, 10..=400;
+    /// Late move reductions' constant term, in hundredths of a ply (D-22): the table entry is
+    /// `base / 100 + ln(depth) × ln(moves) / (divisor / 100)`, truncated.
+    lmr_base: "LmrBase" = 50, 0..=300;
+    /// Late move reductions' divisor, in hundredths (D-22): larger reduces less.
+    lmr_divisor: "LmrDivisor" = 200, 100..=600;
+    /// The shallowest depth at which late quiet moves are reduced (D-22).
+    lmr_min_depth: "LmrMinDepth" = 3, 1..=8;
+    /// How many legal moves a node searches in full before it reduces any (D-22).
+    lmr_min_moves: "LmrMinMoves" = 3, 1..=16;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

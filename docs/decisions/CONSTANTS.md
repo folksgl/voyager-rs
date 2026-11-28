@@ -54,6 +54,9 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 6 | `NmpVerifyDepth`: a null-move fail-high this deep is verified by a search at depth − R with null moves off in its whole subtree (S6.2); `tune`, 1–32 | D-22 |
 | 8 | `RfpMaxDepth`: the deepest depth reverse futility pruning is tried at; never inside a null-move verification search (S6.3); `tune`, 1–16 | D-22 |
 | 80 × depth | Reverse futility margin: a non-PV node out of check is cut, returning static eval − margin, when that still reaches beta; `RfpMargin` (80, `tune` 10–400) per ply (S6.3) | D-22 |
+| trunc(0.50 + ln(depth) × ln(moves) / 2.00) | Late move reduction table, by depth and legal-move number (both capped at 63): `LmrBase` (50 hundredths, `tune` 0–300) and `LmrDivisor` (200 hundredths, `tune` 100–600); one ply less at PV nodes, clamped so the scout stays at depth ≥ 1 (S6.4) | D-22 |
+| 3 | `LmrMinDepth`: the shallowest depth late quiet moves are reduced at (S6.4); `tune`, 1–8 | D-22 |
+| 3 | `LmrMinMoves`: legal moves searched in full at a node before any is reduced; captures, promotions, checks and evasions are never reduced (S6.4); `tune`, 1–16 | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |

@@ -11,6 +11,7 @@
 use super::MAX_PLY;
 use super::Params;
 use super::ordering::{ButterflyHistory, Killers};
+use super::reductions::Reductions;
 use super::repetition::KeyStack;
 use crate::eval::Accumulators;
 use crate::movegen::Move;
@@ -96,6 +97,9 @@ pub struct ThreadData {
     /// Whether the main search prunes by reverse futility (D-22). Always on in play. Like null
     /// move, it can change a search's value, so the minimax test turns it off.
     pub(crate) reverse_futility_pruning: bool,
+    /// Whether the main search reduces late quiet moves (D-22). Always on in play. It can
+    /// change a search's value, so the minimax test turns it off.
+    pub(crate) late_move_reductions: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -106,6 +110,8 @@ pub struct ThreadData {
     /// The search parameters (D-36): the defaults, unless a `tune` build's `setoption`
     /// changed them. `control` sets them before every search.
     pub(crate) params: Params,
+    /// Late move reductions' table, rebuilt from [`Self::params`] at every new search.
+    pub(crate) reductions: Reductions,
 }
 
 impl ThreadData {
@@ -121,17 +127,21 @@ impl ThreadData {
             mate_distance_pruning: true,
             null_move_pruning: true,
             reverse_futility_pruning: true,
+            late_move_reductions: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),
             params: Params::DEFAULT,
+            reductions: Reductions::new(Params::DEFAULT),
         })
     }
 
     /// Resets the per-search counters, the PV and the killers: a killer from the last search
     /// would sit at the wrong ply. Butterfly history is learned state and carries over from
-    /// one search to the next.
+    /// one search to the next. Rebuilds the reduction table from the parameters.
     pub(crate) fn new_search(&mut self) {
+        // `control` may have changed the parameters since the last search.
+        self.reductions = Reductions::new(self.params);
         self.pv.clear();
         self.killers.clear();
         self.nodes = 0;

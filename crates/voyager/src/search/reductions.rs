@@ -1,0 +1,118 @@
+//! Late move reductions' table (D-22): how many plies a late quiet move loses, by the node's
+//! depth and the move's place among the legal moves searched there.
+//!
+//! An entry is `trunc(LmrBase / 100 + ln(depth) × ln(moves) / (LmrDivisor / 100))`, built once
+//! per search from the live [`Params`], so a `tune` build's `setoption` reaches it. The search
+//! adjusts and clamps the entry itself. `f64::ln` is the only float in the search. Its results
+//! are pinned by a test, so a platform whose `ln` moved an entry fails CI before it moves
+//! `bench`.
+
+use super::Params;
+
+/// Rows and columns: depths and move numbers from 63 up share the last one.
+const SIZE: usize = 64;
+
+/// The reduction for every depth and move number below [`SIZE`]. Row 0 and column 0 are
+/// unused and hold zero.
+pub(crate) struct Reductions {
+    /// `table[depth][moves]`.
+    table: [[u8; SIZE]; SIZE],
+}
+
+impl Reductions {
+    /// The table `params` describes.
+    pub(crate) fn new(params: Params) -> Self {
+        let base = f64::from(params.lmr_base()) / 100.0;
+        let divisor = f64::from(params.lmr_divisor()) / 100.0;
+        let mut table = [[0; SIZE]; SIZE];
+        for (depth, row) in (0_u32..).zip(table.iter_mut()).skip(1) {
+            for (moves, entry) in (0_u32..).zip(row.iter_mut()).skip(1) {
+                let reduction = base + f64::from(depth).ln() * f64::from(moves).ln() / divisor;
+                *entry = truncate(reduction);
+            }
+        }
+        Self { table }
+    }
+
+    /// The reduction for the `moves`-th legal move (counting from 1) at a node `depth` deep.
+    pub(crate) fn get(&self, depth: i32, moves: usize) -> i32 {
+        let depth = usize::try_from(depth).unwrap_or(0).min(SIZE - 1);
+        i32::from(self.table[depth][moves.min(SIZE - 1)])
+    }
+}
+
+/// `reduction` truncated toward zero, within `u8`'s range.
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "clamped to u8's range first, and truncation toward zero is the rounding wanted"
+)]
+fn truncate(reduction: f64) -> u8 {
+    reduction.clamp(0.0, f64::from(u8::MAX)) as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn table() -> Reductions {
+        Reductions::new(Params::default())
+    }
+
+    #[test]
+    fn the_first_move_and_depth_one_are_never_reduced() {
+        let table = table();
+        for n in 1..SIZE {
+            let depth = i32::try_from(n).unwrap();
+            assert_eq!(table.get(depth, 1), 0, "depth {depth}");
+            assert_eq!(table.get(1, n), 0, "move {n}");
+        }
+    }
+
+    #[test]
+    fn reductions_never_shrink_with_depth_or_move_number() {
+        let table = table();
+        for depth in 1..i32::try_from(SIZE).unwrap() {
+            for moves in 1..SIZE {
+                let r = table.get(depth, moves);
+                assert!(table.get(depth + 1, moves) >= r, "({depth}, {moves})");
+                assert!(table.get(depth, moves + 1) >= r, "({depth}, {moves})");
+            }
+        }
+    }
+
+    #[test]
+    fn the_default_table_is_pinned() {
+        // Computed once, from the defaults: LmrBase 50, LmrDivisor 200. A change here means
+        // the defaults changed or `ln` did, and either one moves `bench`.
+        let table = table();
+        let cases = [(3, 4, 1), (6, 10, 2), (10, 20, 3), (20, 30, 5), (63, 63, 9)];
+        for (depth, moves, expected) in cases {
+            assert_eq!(table.get(depth, moves), expected, "({depth}, {moves})");
+        }
+        // Past the last row and column, the last entry.
+        assert_eq!(table.get(200, 200), 9);
+        let sum: i32 = table.table.iter().flatten().map(|&r| i32::from(r)).sum();
+        assert_eq!(sum, PINNED_SUM);
+    }
+
+    /// The default table's sum, computed with the same formula and `ln`.
+    const PINNED_SUM: i32 = 20_177;
+
+    #[cfg(feature = "tune")]
+    #[test]
+    fn the_table_follows_the_parameters() {
+        let index = |name: &str| {
+            crate::search::REGISTRY
+                .iter()
+                .position(|p| p.name == name)
+                .unwrap()
+        };
+        let mut params = Params::default();
+        params.set(index("LmrDivisor"), 100);
+        params.set(index("LmrBase"), 150);
+        let tuned = Reductions::new(params);
+        assert_eq!(tuned.get(1, 1), 1);
+        assert!(tuned.get(10, 20) > table().get(10, 20));
+    }
+}
