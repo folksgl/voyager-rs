@@ -24,7 +24,13 @@
 //! repetition can still be wrong on another path, which D-23 accepts along with nearly every
 //! engine.
 //!
-//! Not here yet: every kind of pruning in the main search (stage 6).
+//! D-22's selectivity, one SPRT at a time. Below the root, the window is first narrowed by
+//! mate distance. Then a non-PV node out of check whose static evaluation already reaches beta
+//! passes the turn and searches the null move at reduced depth. If even that fails high, the
+//! node is cut without searching a move. Two guards keep zugzwang out: the side to move must
+//! have a piece other than pawns and the king, and a deep fail-high is verified by a reduced
+//! search without null moves before it cuts. Neither pruned result ever reaches the table's
+//! store site (INVARIANT 13). Not here yet: reverse futility through singular extensions.
 
 use std::time::Instant;
 
@@ -34,9 +40,9 @@ use super::{Limits, MAX_PLY, Shared, ThreadData, TimeManager, draw_score, due_to
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
     self,
-    score::{INFINITE, MATE, MATE_IN_MAX_PLY},
+    score::{INFINITE, MATE, MATE_IN_MAX_PLY, TB_WIN_IN_MAX_PLY},
 };
-use crate::movegen::{self, CheckInfo, Move, MoveList, SEE_VALUES, Undo};
+use crate::movegen::{self, CheckInfo, Move, MoveList, NullUndo, SEE_VALUES, Undo};
 use crate::search::tt::{Bound, TtHit};
 
 /// The initial aspiration half-width at the root, in centipawns (CONSTANTS, D-17). It doubles
@@ -58,6 +64,10 @@ pub(super) enum Iteration {
 }
 
 /// One search's working state.
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "four independent flags, not one state spelled as several"
+)]
 pub(super) struct Searcher<'a> {
     /// The thread's own position, made and unmade in place (D-24).
     pos: Position,
@@ -75,6 +85,9 @@ pub(super) struct Searcher<'a> {
     /// The current iteration's best root move and the reply after it, set whenever a root move
     /// raises alpha with a genuine score. It survives the aspiration re-searches.
     root_best: Option<(Move, Option<Move>)>,
+    /// Set during a null move's verification search, whose whole subtree is searched without
+    /// null moves.
+    verifying: bool,
 }
 
 impl<'a> Searcher<'a> {
@@ -104,6 +117,7 @@ impl<'a> Searcher<'a> {
             abort_allowed: false,
             aborted: false,
             root_best: None,
+            verifying: false,
         }
     }
 
@@ -247,6 +261,97 @@ impl<'a> Searcher<'a> {
         movegen::unmake_move(&mut self.pos, m, undo);
     }
 
+    /// Passes the turn at `ply`: makes the null move, records its key as a null move's and
+    /// copies the parent's accumulators to the child, since no piece moved. The null move is
+    /// not counted as a node: INVARIANT 10 counts moves that passed `is_legal`.
+    fn play_null(&mut self, ply: usize) -> (NullUndo, Option<usize>) {
+        let undo = movegen::make_null_move(&mut self.pos);
+        let previous = self.td.keys.push_null(self.pos.key());
+        let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
+        child[0].clone_from(&parent[ply]);
+        (undo, previous)
+    }
+
+    /// Takes back the null move [`Self::play_null`] played.
+    fn unplay_null(&mut self, (undo, previous): (NullUndo, Option<usize>)) {
+        self.td.keys.pop_null(previous);
+        movegen::unmake_null_move(&mut self.pos, undo);
+    }
+
+    /// Null-move pruning (D-22): the node's fail-soft value, if passing the turn and searching
+    /// the null move at reduced depth still fails high.
+    ///
+    /// The caller has already checked that the node is a non-PV node out of check. It is
+    /// tried only:
+    /// - at least `NmpMinDepth` deep
+    /// - not right after another null move, nor inside a verification search
+    /// - when beta is an ordinary score, not a mate or tablebase score
+    /// - when the side to move has a knight, bishop, rook or queen (the zugzwang guard)
+    /// - when the static evaluation (the table's, if it has one) is at least beta
+    ///
+    /// The reduction is `R = NmpBase + depth / NmpDivisor`. A null-move search that proves a
+    /// mate proves nothing about the real position, so such a score comes back as beta.
+    ///
+    /// At `NmpVerifyDepth` and deeper, a fail-high is verified before it cuts: the node is
+    /// searched again at `depth - R`, with null moves off for that whole subtree, and must fail
+    /// high again. That is what catches the zugzwangs the material guard can't see: positions
+    /// with pieces where every move loses but passing wouldn't (`tests/data/null-move.epd`).
+    ///
+    /// The result is returned without a store (INVARIANT 13): a score from a position that
+    /// can't arise is never a bound in the table. Garbage once [`Self::aborted`] is set.
+    fn null_move_pruned(
+        &mut self,
+        ply: usize,
+        depth: i32,
+        beta: i32,
+        tt_eval: Option<i32>,
+    ) -> Option<i32> {
+        let params = self.td.params;
+        if !self.td.null_move_pruning
+            || depth < params.nmp_min_depth()
+            || self.verifying
+            || self.td.keys.after_null()
+            || beta.abs() >= TB_WIN_IN_MAX_PLY
+            || !has_non_pawn_material(&self.pos)
+        {
+            return None;
+        }
+        let static_eval = tt_eval.unwrap_or_else(|| {
+            eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
+        });
+        if static_eval < beta {
+            return None;
+        }
+
+        let reduction = params.nmp_base() + depth / params.nmp_divisor();
+        let undo = self.play_null(ply);
+        let score = -self.negamax(ply + 1, depth - 1 - reduction, -beta, -beta + 1);
+        self.unplay_null(undo);
+        if self.aborted {
+            return Some(0);
+        }
+        if score < beta {
+            return None;
+        }
+        let score = if score >= TB_WIN_IN_MAX_PLY {
+            beta
+        } else {
+            score
+        };
+        if depth < params.nmp_verify_depth() {
+            return Some(score);
+        }
+        // Deep enough for a zugzwang to hide in the reduced search: the node itself must also
+        // fail high at the same reduced depth, with no null move anywhere below it.
+        self.verifying = true;
+        let verified = self.negamax(ply, depth - reduction, beta - 1, beta);
+        self.verifying = false;
+        if self.aborted {
+            return Some(0);
+        }
+        (verified >= beta).then_some(score)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -262,7 +367,12 @@ impl<'a> Searcher<'a> {
 
     /// The fail-soft value of the position at `ply`, searched to `depth` under the window
     /// `(alpha, beta)`. At the horizon, and at the ply cap, it is quiescence's value.
-    /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`].
+    /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`], and
+    /// after the table probe a null move may cut the node ([`Self::null_move_pruned`]).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one node's steps in the order they run; each of D-22's techniques adds one"
+    )]
     fn negamax(&mut self, ply: usize, depth: i32, mut alpha: i32, mut beta: i32) -> i32 {
         if depth <= 0 || ply >= MAX_PLY - 1 {
             return self.qsearch(ply, alpha, beta);
@@ -288,14 +398,22 @@ impl<'a> Searcher<'a> {
 
         let key = self.pos.key();
         let mut tt_move = None;
+        let mut tt_eval = None;
         if let Some(hit) = self.shared.tt.probe(key, ply) {
             if !pv_node && hit.depth >= depth && cuts(&hit, alpha, beta) {
                 return hit.score;
             }
             tt_move = hit.best_move(&self.pos);
+            tt_eval = hit.static_eval;
         }
 
         let check_info = CheckInfo::new(&self.pos);
+        if !pv_node
+            && !check_info.in_check()
+            && let Some(score) = self.null_move_pruned(ply, depth, beta, tt_eval)
+        {
+            return score;
+        }
         let mut generated = MoveList::new();
         if check_info.in_check() {
             movegen::evasions(&self.pos, &check_info, &mut generated);
@@ -595,6 +713,20 @@ fn delta_pruned(
     let victim = movegen::captured_kind(position, m).map_or(0, |kind| SEE_VALUES[kind.index()]);
     let futility = stand_pat + victim + margin;
     (futility <= alpha).then_some(futility)
+}
+
+/// Whether the side to move has a piece other than pawns and the king: null-move pruning's
+/// zugzwang guard (D-22), read from D-10's incremental counts.
+fn has_non_pawn_material(position: &Position) -> bool {
+    let side = position.side_to_move();
+    [
+        PieceKind::Knight,
+        PieceKind::Bishop,
+        PieceKind::Rook,
+        PieceKind::Queen,
+    ]
+    .into_iter()
+    .any(|kind| position.count(side, kind) > 0)
 }
 
 /// The score of being checkmated `ply` plies from the root.

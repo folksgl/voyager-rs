@@ -314,6 +314,69 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
     position.assert_consistent();
 }
 
+/// What [`unmake_null_move`] needs and cannot recompute. Neither `Clone` nor `Copy`, for the
+/// same reason as [`Undo`].
+#[derive(Debug)]
+pub(crate) struct NullUndo {
+    /// The en-passant target before the null move.
+    en_passant: Option<Square>,
+    /// The halfmove clock before the null move.
+    halfmove_clock: u16,
+    /// The main key before the null move: an oracle, as in [`Undo`].
+    key: Key,
+}
+
+/// Passes the turn: the null move of D-22's null-move pruning.
+///
+/// It follows the module's ordering rule. The en-passant target is cleared, since a capture
+/// that was available is no longer, and the side to move is flipped. The halfmove clock
+/// counts the null move as a reversible ply. The fullmove number is left alone. Nothing
+/// moves, so the pawn and material keys don't change.
+///
+/// # Preconditions
+///
+/// The side to move must not be in check, or the position reached has the side not to move
+/// in check. The search never passes in check.
+#[must_use]
+pub(crate) fn make_null_move(position: &mut Position) -> NullUndo {
+    debug_assert!(
+        !super::CheckInfo::new(position).in_check(),
+        "a null move from check"
+    );
+    let undo = NullUndo {
+        en_passant: position.en_passant(),
+        halfmove_clock: position.halfmove_clock(),
+        key: position.key(),
+    };
+    position.set_en_passant(None);
+    position.set_side_to_move(position.side_to_move().opposite());
+    position.set_move_counters(
+        undo.halfmove_clock.saturating_add(1),
+        position.fullmove_number(),
+    );
+
+    #[cfg(debug_assertions)]
+    position.assert_consistent();
+
+    undo
+}
+
+/// Takes back the null move [`make_null_move`] returned `undo` for.
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "consuming the token is the point, as for `unmake_move`"
+)]
+pub(crate) fn unmake_null_move(position: &mut Position, undo: NullUndo) {
+    debug_assert_eq!(position.en_passant(), None, "a null move sets no target");
+    position.set_side_to_move(position.side_to_move().opposite());
+    position.set_move_counters(undo.halfmove_clock, position.fullmove_number());
+    position.set_en_passant(undo.en_passant);
+
+    debug_assert_eq!(position.key(), undo.key, "the null move did not invert");
+    #[cfg(debug_assertions)]
+    position.assert_consistent();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -640,4 +703,29 @@ mod tests {
     const PLAYOUTS: usize = 10_000;
     /// How deep each one goes.
     const PLAYOUT_DEPTH: usize = 20;
+
+    #[test]
+    fn a_null_move_passes_the_turn_and_inverts() {
+        // (record, the same board with the other side to move and no en-passant target)
+        let cases = [
+            (KIWIPETE, KIWIPETE_BLACK.replace(" 0 1", " 1 1")),
+            (
+                EN_PASSANT,
+                "rnbqkbnr/ppp1p1pp/8/3pPp2/8/8/PPPP1PPP/RNBQKBNR b KQkq - 1 3".to_owned(),
+            ),
+            (
+                "4k3/8/8/8/8/8/8/4K3 b - - 99 80",
+                "4k3/8/8/8/8/8/8/4K3 w - - 100 80".to_owned(),
+            ),
+        ];
+        for (record, passed) in cases {
+            let mut position = parse(record);
+            let before = position.clone(); // CLONE-OK: rec 3.6 — `#[cfg(test)]` scaffolding, never the hot path
+            let undo = make_null_move(&mut position);
+            assert_eq!(position, parse(&passed), "{record}");
+            assert_eq!(position.key(), parse(&passed).key(), "{record}");
+            unmake_null_move(&mut position, undo);
+            assert_eq!(position, before, "{record}");
+        }
+    }
 }

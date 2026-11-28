@@ -20,8 +20,10 @@
 //! unreachable. The clock is also clamped to the keys actually on the stack: a FEN root can
 //! carry a clock of up to 150 with no history behind it.
 //!
-//! S6.2's null move must bound the scan as well: nothing before a null move can repeat a
-//! position after it.
+//! A null move (D-22) bounds the scan as well. Nothing before it can repeat a position after
+//! it: the null move is not a move of the game, so a line through it can't repeat anything
+//! the game played. The stack remembers where the latest null move on the path landed, and the
+//! scan stops there.
 
 use super::MAX_PLY;
 use super::draw::FIFTY_MOVE_PLIES;
@@ -36,6 +38,8 @@ pub(crate) struct KeyStack {
     keys: Vec<Key>,
     /// The root's index in `keys`.
     root: usize,
+    /// The index in `keys` of the position the latest null move on the path reached, if any.
+    null: Option<usize>,
 }
 
 impl KeyStack {
@@ -45,6 +49,7 @@ impl KeyStack {
         Self {
             keys: Vec::with_capacity(usize::from(FIFTY_MOVE_PLIES) + MAX_PLY + 1),
             root: 0,
+            null: None,
         }
     }
 
@@ -59,6 +64,7 @@ impl KeyStack {
         self.keys
             .extend_from_slice(&history[history.len() - kept..]);
         self.root = self.keys.len();
+        self.null = None;
         self.keys.push(root.key());
     }
 
@@ -71,7 +77,31 @@ impl KeyStack {
     /// Forgets the position a move is being taken back from.
     pub(crate) fn pop(&mut self) {
         debug_assert!(self.keys.len() > self.root + 1, "popped the root");
+        debug_assert!(
+            self.null.is_none_or(|n| n < self.keys.len() - 1),
+            "popped a null move with `pop`"
+        );
         self.keys.pop();
+    }
+
+    /// Records the position a null move just reached. Returns the previous null move's index,
+    /// which [`Self::pop_null`] restores.
+    pub(crate) fn push_null(&mut self, key: Key) -> Option<usize> {
+        self.push(key);
+        self.null.replace(self.keys.len() - 1)
+    }
+
+    /// Forgets the position a null move is being taken back from. `previous` is what
+    /// [`Self::push_null`] returned.
+    pub(crate) fn pop_null(&mut self, previous: Option<usize>) {
+        debug_assert_eq!(self.null, Some(self.keys.len() - 1), "not a null move");
+        self.null = previous;
+        self.keys.pop();
+    }
+
+    /// Whether the current position was reached by a null move.
+    pub(crate) fn after_null(&self) -> bool {
+        self.null == Some(self.keys.len() - 1)
     }
 
     /// How many positions are on the search path below the root.
@@ -85,7 +115,8 @@ impl KeyStack {
             return false;
         };
         let current = self.keys[top];
-        let reach = usize::from(halfmove_clock).min(top);
+        let floor = self.null.unwrap_or(0);
+        let reach = usize::from(halfmove_clock).min(top - floor);
         let mut before_root = 0;
         for distance in (MIN_DISTANCE..=reach).step_by(2) {
             let i = top - distance;
@@ -182,5 +213,34 @@ mod tests {
         stack.reset(&long, &root);
         assert_eq!(stack.root, usize::from(FIFTY_MOVE_PLIES));
         assert_eq!(stack.keys.capacity(), capacity);
+    }
+
+    #[test]
+    fn a_null_move_bounds_the_scan() {
+        // The root R, then A B C D, a null move to N, then path keys after it.
+        let mut stack = stack("", 'R', "ABCD");
+        let previous = stack.push_null(key('N'));
+        assert_eq!(previous, None);
+        assert!(stack.after_null());
+        // `C` again, four plies after `C` but across the null move: not a repetition.
+        for c in "XYC".chars() {
+            stack.push(key(c));
+        }
+        assert!(!stack.after_null());
+        assert!(!stack.is_repetition(20));
+        // `N` again, four plies after the null move landed on it: a repetition.
+        stack.pop();
+        stack.push(key('Z'));
+        stack.push(key('N'));
+        assert!(stack.is_repetition(20));
+        // Back above the null move, the old reach returns.
+        for _ in 0..4 {
+            stack.pop();
+        }
+        stack.pop_null(previous);
+        assert!(!stack.after_null());
+        stack.push(key('E'));
+        stack.push(key('B'));
+        assert!(stack.is_repetition(20));
     }
 }

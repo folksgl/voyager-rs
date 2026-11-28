@@ -46,6 +46,9 @@ no selectivity feature enters without a passing SPRT (D-41).
 A feature with nothing to tune, mate-distance pruning first among them, registers nothing; the
 registry lands with null-move pruning (D-36, amended 2026-11-28).
 
+Null-move pruning has two guards, not one (amended 2026-11-28): the side to move must have
+non-pawn material, and a fail-high at depth ≥ 6 must be verified before it cuts.
+
 ## Why
 
 - Selectivity is where engines gain most of their strength and where they lose it silently. Every
@@ -61,6 +64,28 @@ registry lands with null-move pruning (D-36, amended 2026-11-28).
   D-17's single-store-site rule prevents.
 - Late move pruning must count moves that **passed `is_legal`** (D-12), not moves the picker iterated
   past, or the tuned thresholds stop meaning what they were tuned to mean (see INVARIANTS).
+
+## Amendment
+
+**Amended 2026-11-28: null-move pruning verifies deep fail-highs (S6.2).** The non-pawn-material
+guard above was meant to be the whole zugzwang defence. D-42's null-move suite showed it isn't.
+With the guard alone, zugzwang.004 and .005 were unsolved even at 20M nodes and depth 21: plain
+null move found neither. The unpruned baseline found both within 200k nodes. Both positions have
+pieces on the board. What decides them is a zugzwang the null move passes over.
+
+So a null-move fail-high at depth ≥ `NmpVerifyDepth` (6) is verified before it cuts. The node is
+searched again at `depth − R` under the same null window, with null moves off for that **whole**
+subtree, and must fail high again. Two variants lost:
+- Turning null moves off for only the first ¾ of the verification subtree solved .005 but not
+  .004.
+- Verifying from depth 3 instead of 6 found .004 no sooner (about 2.36M nodes against 2.14M)
+  and moved WAC by only two positions, 249 against 247.
+
+At 6, `bench` (depth 6) never reaches a node deep enough to verify, so its count is the same
+with or without verification. zugzwang.004 then needs about 2.14M nodes, which got it a 5M
+budget in `NULL_MOVE_DEEP`. The verification depth is a `tune` parameter like null move's
+reduction (`NmpBase`, `NmpDivisor`) and minimum depth (`NmpMinDepth`), so SPSA can trade
+safety for speed later. The SPRT judges what it costs.
 
 ## Rejected
 

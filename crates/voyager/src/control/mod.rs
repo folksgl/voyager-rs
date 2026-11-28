@@ -620,9 +620,10 @@ mod tests {
         send(&mut engine, "go depth 3");
         assert_eq!(send(&mut engine, "quit"), Flow::Quit);
         assert_eq!(lines.count("bestmove "), 2);
-        // Every `bestmove` names a legal move of the starting position, never `0000`.
+        // Every `bestmove` names a legal move of the starting position, never `0000`. A search
+        // that finished depth 2 before the stop also names a `ponder` move after it.
         for line in lines.drain().iter().filter(|l| l.starts_with("bestmove ")) {
-            let token: Move = line["bestmove ".len()..].parse().unwrap();
+            let token: Move = line.split_whitespace().nth(1).unwrap().parse().unwrap();
             assert!(
                 uci::resolve(&Position::startpos(), token).is_some(),
                 "{line}"

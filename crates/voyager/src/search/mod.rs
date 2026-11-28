@@ -436,6 +436,7 @@ mod tests {
     fn the_root_score_is_the_minimax_value() {
         // With delta pruning off, quiescence's value depends only on the position, so PVS,
         // aspiration and the table's cutoffs together must give exactly the full-width score.
+        // Null-move pruning is off too: it can change the value, by design.
         // Quiescence also cuts on deeper main-search entries, but at depth 2 a main-search node
         // (ply 1) and a quiescence node share a key only through a line of quiet evasions back
         // to it, which would show here as a mismatch. Depth 2 keeps the reference, a fresh
@@ -452,6 +453,7 @@ mod tests {
             let mut root = fen::parse(fen).unwrap();
             let mut td = ThreadData::new();
             td.delta_pruning = false;
+            td.null_move_pruning = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
             let expected = minimax(
@@ -526,6 +528,54 @@ mod tests {
             shrank |= with.nodes < without.nodes;
         }
         assert!(shrank, "mate-distance pruning cut nothing");
+    }
+
+    /// Searches `root` to `depth` with null-move pruning on or off.
+    fn with_null_move(root: &Position, depth: u32, pruning: bool) -> Run {
+        let mut td = ThreadData::new();
+        td.null_move_pruning = pruning;
+        run_with(root, &to_depth(depth), &Signals::new(), td)
+    }
+
+    #[test]
+    fn null_move_pruning_shrinks_the_tree() {
+        for fen in [
+            crate::bench::POSITIONS[0],
+            crate::bench::POSITIONS[5],
+            crate::bench::POSITIONS[17],
+        ] {
+            let root = fen::parse(fen).unwrap();
+            let (with, without) = (
+                with_null_move(&root, 5, true),
+                with_null_move(&root, 5, false),
+            );
+            assert!(
+                with.nodes < without.nodes,
+                "{fen}: {} vs {}",
+                with.nodes,
+                without.nodes
+            );
+        }
+    }
+
+    #[test]
+    fn the_zugzwang_guard_never_passes_with_only_pawns() {
+        // Kings and pawns on both sides: neither side may ever pass, so the search is the
+        // same move for move.
+        for fen in [
+            "7k/5K2/5P1p/3p4/6P1/3p4/8/8 w - - 0 1",
+            "8/8/8/4k3/8/3PK3/8/8 w - - 0 1",
+            "8/5pk1/6p1/8/8/6P1/5PK1/8 b - - 0 1",
+        ] {
+            let root = fen::parse(fen).unwrap();
+            let (with, without) = (
+                with_null_move(&root, 7, true),
+                with_null_move(&root, 7, false),
+            );
+            assert_eq!(with.nodes, without.nodes, "{fen}");
+            assert_eq!(with.scores, without.scores, "{fen}");
+            assert_eq!(with.result.best, without.result.best, "{fen}");
+        }
     }
 
     /// The position after playing `tokens` from `fen`, and the keys of every position before

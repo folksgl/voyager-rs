@@ -83,7 +83,9 @@ pub use perft::{
     divide_with, perft, perft_stats,
 };
 // The evaluation turns moves into feature changes with the same rules make/unmake use.
-pub(crate) use make::{castling_rook_squares, en_passant_victim};
+pub(crate) use make::{
+    NullUndo, castling_rook_squares, en_passant_victim, make_null_move, unmake_null_move,
+};
 pub use moves::{Move, MoveFlag, MoveList, MoveParseError};
 pub use ordering::{captured_kind, mvv_lva, tactical_key};
 pub use see::{SEE_VALUES, see};

@@ -49,6 +49,9 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ±25 cp | Initial aspiration window at the root, widening exponentially on failure | D-17 |
 | P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6. Quiescence's SEE filter and delta pruning read them, so changing one moves `bench` | D-20, D-21 |
 | 200 cp | Quiescence's per-move delta-pruning margin: skip a capture when stand-pat + victim's SEE value + 200 ≤ alpha (S4.6); the `tune` parameter `DeltaMargin`, 0–1,000 (S6.9) | D-20 |
+| 3 | `NmpMinDepth`: the shallowest depth null-move pruning is tried at (S6.2); `tune`, 1–8 | D-22 |
+| 3 + depth / 3 | Null-move reduction R: `NmpBase` (3, `tune` 1–6) + depth / `NmpDivisor` (3, `tune` 1–12); the null move is searched to depth − 1 − R (S6.2) | D-22 |
+| 6 | `NmpVerifyDepth`: a null-move fail-high this deep is verified by a search at depth − R with null moves off in its whole subtree (S6.2); `tune`, 1–32 | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |

@@ -98,6 +98,15 @@ params! {
     /// is skipped when the stand-pat plus the victim's SEE value plus this still can't reach
     /// alpha.
     delta_margin: "DeltaMargin" = 200, 0..=1000;
+    /// The shallowest depth null-move pruning is tried at (D-22).
+    nmp_min_depth: "NmpMinDepth" = 3, 1..=8;
+    /// The null move's depth reduction at depth 0: `R = base + depth / divisor` (D-22).
+    nmp_base: "NmpBase" = 3, 1..=6;
+    /// How many plies of depth add one ply to the null move's reduction (D-22).
+    nmp_divisor: "NmpDivisor" = 3, 1..=12;
+    /// The shallowest depth at which a null-move fail-high is verified by a reduced search
+    /// without null moves before it cuts (D-22).
+    nmp_verify_depth: "NmpVerifyDepth" = 6, 1..=32;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

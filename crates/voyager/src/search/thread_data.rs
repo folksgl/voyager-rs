@@ -85,6 +85,10 @@ pub struct ThreadData {
     /// Whether the main search prunes by mate distance (D-22). Always on in play. It never
     /// changes a search's value, only its tree, and a test turns it off to check exactly that.
     pub(crate) mate_distance_pruning: bool,
+    /// Whether the main search prunes with a null move (D-22). Always on in play. Unlike
+    /// mate-distance pruning, it can change a search's value, which is why the minimax test
+    /// turns it off.
+    pub(crate) null_move_pruning: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -108,6 +112,7 @@ impl ThreadData {
             seldepth: 0,
             delta_pruning: true,
             mate_distance_pruning: true,
+            null_move_pruning: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),

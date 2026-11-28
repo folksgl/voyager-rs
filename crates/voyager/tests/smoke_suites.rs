@@ -45,11 +45,12 @@ const WAC_NODES: u64 = 200_000;
 /// The fewest WAC positions that must be solved at [`WAC_NODES`].
 ///
 /// Measured 2026-11-27, unpruned engine (stage 5, before any of D-22's selectivity): 233/300 at
-/// 200k nodes, about 25 s in release. For reference, 219 at 100k and 242 at 400k. The floor
-/// sits 8 below the measurement, so ordinary search changes don't trip it and a broken search
-/// does. Re-measure and raise it as the engine improves. Never lower it to let a patch through:
+/// 200k nodes, about 25 s in release. For reference, 219 at 100k and 242 at 400k. Raised
+/// 2026-11-28 with null-move pruning (S6.2), which solves 247. The floor sits 8 below the
+/// latest measurement, so ordinary search changes don't trip it and a broken search does.
+/// Re-measure and raise it as the engine improves. Never lower it to let a patch through:
 /// find out what broke.
-const WAC_FLOOR: usize = 225;
+const WAC_FLOOR: usize = 239;
 
 /// Nodes each null-move position is searched for, unless [`NULL_MOVE_DEEP`] names it.
 ///
@@ -61,10 +62,15 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 ///
 /// zugzwang.003 is a deep pawn ending: the unpruned engine first prefers g5 at depth 19 (24M
 /// nodes) and still does at depth 20 (46M). Ke7 holds the PV through depth 18. 40M lands
-/// inside depth 20, past the switch, at about 17 s in release. Null-move pruning should reach
-/// that depth far sooner. If it plays Ke7 instead, that's exactly the zugzwang failure this
-/// suite exists to catch.
-const NULL_MOVE_DEEP: &[(&str, u64)] = &[("zugzwang.003", 40_000_000)];
+/// inside depth 20, past the switch, at about 17 s in release. Both sides have only pawns, so
+/// D-22's material guard keeps null-move pruning out of this search entirely. If it plays Ke7
+/// instead, the guard has broken.
+///
+/// zugzwang.004 is the one the material guard can't protect: White has a queen and a bishop,
+/// and the winning Qxh4 needs a zugzwang that a null move skips. Plain null-move pruning never
+/// finds it (still Bf6 at 20M nodes, depth 21). With S6.2's verification search it switches
+/// to Qxh4 at about 2.14M nodes. 5M leaves a margin over that.
+const NULL_MOVE_DEEP: &[(&str, u64)] = &[("zugzwang.003", 40_000_000), ("zugzwang.004", 5_000_000)];
 
 /// The transposition table size, in mebibytes, matching `bench`'s.
 const HASH_MB: usize = 16;
