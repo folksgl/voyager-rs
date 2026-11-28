@@ -106,14 +106,14 @@ reconstructed later.
 | ---- | ------ | -------------------------------------------------------- | --------- | ----------- | ------ |
 | S6.0 | done   | Record the unpruned baseline                             | D-22      | S3.2, S4.6, S4.7, S4.8, S4.10 | S      |
 | S6.1 | done   | Mate-distance pruning                                    | D-22      | S6.0        | S      |
-| S6.2 | todo   | Null-move pruning                                        | D-22      | S6.1        | M      |
+| S6.2 | done   | Null-move pruning                                        | D-22      | S6.1        | M      |
 | S6.3 | todo   | Reverse futility                                         | D-22      | S6.2        | S      |
 | S6.4 | todo   | Late move reductions                                     | D-22      | S6.3        | M      |
 | S6.5 | todo   | Late move pruning, counting moves that passed `is_legal` | D-22      | S6.4        | S      |
 | S6.6 | todo   | Futility                                                 | D-22      | S6.5        | S      |
 | S6.7 | todo   | Internal iterative reductions                            | D-22      | S6.6        | S      |
 | S6.8 | todo   | Singular extensions                                      | D-22      | S6.7        | M      |
-| S6.9 | todo   | `tune` parameter registry, landing with S6.2             | D-36      | S6.0        | M      |
+| S6.9 | done   | `tune` parameter registry, landing with S6.2             | D-36      | S6.0        | M      |
 
 ## Stage 7 - scale out
 
