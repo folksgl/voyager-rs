@@ -40,12 +40,18 @@
 //! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
 //! moves are skipped (late move pruning). And when the node's static evaluation plus a margin
 //! per ply can't reach alpha, its quiet moves are skipped at once, each raising the fail-soft
-//! score to that bound, as D-20's delta pruning does (futility pruning). Not here yet: singular
-//! extensions.
+//! score to that bound, as D-20's delta pruning does (futility pruning).
 //!
 //! A node deep enough that has no table move to try first is searched a ply shallower
 //! (internal iterative reductions): its move order would be poor, and the shallower search
 //! leaves a best move in the table for the next iteration.
+//!
+//! A table move that the table says is much better than the rest is searched a ply deeper
+//! (singular extensions). The check is a singular search: the node again, at half depth, with
+//! that move excluded, under a null window a margin below the move's table score. If no other
+//! move reaches it, the move is singular. A singular search is the node without one move, so
+//! nothing that bounds the whole node applies inside it: no table cutoff, no reverse futility,
+//! null move or internal iterative reduction, and no store.
 
 use std::time::Instant;
 
@@ -113,6 +119,12 @@ pub(super) struct Searcher<'a> {
     /// Set during a null move's verification search, whose whole subtree is searched without
     /// null moves.
     verifying: bool,
+    /// The move a singular search excludes at each ply, or [`Move::NONE`] where none is
+    /// running. Set only for the singular search's own node, never for its children.
+    excluded: [Move; MAX_PLY],
+    /// The current iteration's depth. Singular extensions stop at twice it, so a line of
+    /// extended moves, each keeping its parent's depth, can't run away.
+    root_depth: i32,
 }
 
 impl<'a> Searcher<'a> {
@@ -143,6 +155,8 @@ impl<'a> Searcher<'a> {
             aborted: false,
             root_best: None,
             verifying: false,
+            excluded: [Move::NONE; MAX_PLY],
+            root_depth: 0,
         }
     }
 
@@ -183,6 +197,7 @@ impl<'a> Searcher<'a> {
         self.aborted = false;
         self.root_best = None;
         let depth = i32::try_from(depth).unwrap_or(i32::MAX);
+        self.root_depth = depth;
 
         let mut delta = ASPIRATION_WINDOW;
         let (mut alpha, mut beta) = match previous {
@@ -468,6 +483,47 @@ impl<'a> Searcher<'a> {
         internal_iterative_reduction(depth, tt_move.is_some(), self.td.params)
     }
 
+    /// Singular extensions (D-22): 1 if the table move `tt_move` at `ply`, from the table entry
+    /// `entry`, is singular, otherwise 0.
+    ///
+    /// It is tested only:
+    /// - from `SeMinDepth`, and below twice the iteration's depth
+    /// - outside a singular search of this node (the caller's to check)
+    /// - when the entry is a lower bound or exact, at most `SeDepthMargin` shallower than the
+    ///   node, with a score outside the mate and tablebase bands
+    ///
+    /// The singular search is this node at `(depth - 1) / 2`, without `tt_move`, under the
+    /// null window just below [`singular_beta`]. The move is singular when that search fails
+    /// low. The search writes this ply's PV row, so the row is cleared after it. Garbage once
+    /// [`Self::aborted`] is set.
+    fn singular_extension(
+        &mut self,
+        ply: usize,
+        depth: i32,
+        entry: Option<TtHit>,
+        tt_move: Option<Move>,
+    ) -> i32 {
+        let params = self.td.params;
+        let (Some(entry), Some(tt_move)) = (entry, tt_move) else {
+            return 0;
+        };
+        if !self.td.singular_extensions
+            || depth < params.se_min_depth()
+            || i32::try_from(ply).unwrap_or(i32::MAX) >= 2 * self.root_depth
+            || entry.bound == Bound::Upper
+            || entry.depth < depth - params.se_depth_margin()
+            || entry.score.abs() >= TB_WIN_IN_MAX_PLY
+        {
+            return 0;
+        }
+        let beta = singular_beta(entry.score, depth, params);
+        self.excluded[ply] = tt_move;
+        let score = self.negamax(ply, (depth - 1) / 2, beta - 1, beta);
+        self.excluded[ply] = Move::NONE;
+        self.td.pv.clear_ply(ply);
+        i32::from(!self.aborted && score < beta)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -490,7 +546,12 @@ impl<'a> Searcher<'a> {
     /// non-PV node out of check, skipped once enough moves have been searched
     /// ([`Self::late_move_pruning_limit`]), or skipped outright when the node is futile
     /// ([`Self::futile`]). A node with no table move searches its moves a ply shallower
-    /// ([`Self::internal_iterative_reduction`]).
+    /// ([`Self::internal_iterative_reduction`]), and a singular table move is searched a ply
+    /// deeper ([`Self::singular_extension`]).
+    ///
+    /// Inside a singular search, the node is searched without its excluded move: no table
+    /// cutoff, no static cuts, no reduction or extension of its own, and no store. With no
+    /// other legal move it fails low, at `alpha`.
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -518,11 +579,15 @@ impl<'a> Searcher<'a> {
             return score;
         }
 
+        // A singular search of this node: the entry belongs to the node with every move.
+        let excluded = self.excluded[ply];
+        let singular_search = excluded != Move::NONE;
         let key = self.pos.key();
+        let tt_entry = self.shared.tt.probe(key, ply);
         let mut tt_move = None;
         let mut tt_eval = None;
-        if let Some(hit) = self.shared.tt.probe(key, ply) {
-            if !pv_node && hit.depth >= depth && cuts(&hit, alpha, beta) {
+        if let Some(hit) = tt_entry {
+            if !pv_node && !singular_search && hit.depth >= depth && cuts(&hit, alpha, beta) {
                 return hit.score;
             }
             tt_move = hit.best_move(&self.pos);
@@ -536,7 +601,10 @@ impl<'a> Searcher<'a> {
                 eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
             })
         });
-        if !pv_node && let Some(static_eval) = static_eval {
+        if !pv_node
+            && !singular_search
+            && let Some(static_eval) = static_eval
+        {
             if let Some(score) = self.reverse_futility_pruned(depth, beta, static_eval) {
                 return score;
             }
@@ -546,7 +614,18 @@ impl<'a> Searcher<'a> {
         }
         // After the static cuts, which keep the depth they were asked for: everything from here
         // on, the table store included, sees the reduced depth.
-        let depth = depth - self.internal_iterative_reduction(depth, tt_move);
+        // Neither applies to a singular search. IIR needs no table move and SE needs one, so at
+        // most one of them changes anything.
+        let (depth, extension) = if singular_search {
+            (depth, 0)
+        } else {
+            let reduced = depth - self.internal_iterative_reduction(depth, tt_move);
+            let extension = self.singular_extension(ply, reduced, tt_entry, tt_move);
+            if self.aborted {
+                return 0;
+            }
+            (reduced, extension)
+        };
         let mut generated = MoveList::new();
         if check_info.in_check() {
             movegen::evasions(&self.pos, &check_info, &mut generated);
@@ -587,6 +666,11 @@ impl<'a> Searcher<'a> {
                 i,
                 &mut refreshed,
             );
+            // The singular search's excluded move: never searched, so blanked like a pruned one.
+            if m == excluded {
+                moves[i] = Move::NONE;
+                continue;
+            }
             // Futility and late move pruning skip quiet moves, before the legality test they
             // would make unneeded, and only once something searched isn't a forced loss, which
             // also means `legal > 0`. A skipped move is never searched, so it isn't a quiet that
@@ -615,7 +699,9 @@ impl<'a> Searcher<'a> {
                 let in_check = check_info.in_check();
                 Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
             };
-            let score = self.search_move(m, ply, depth, alpha, beta, window);
+            // Only the table move is ever extended. It comes first, so its window is full.
+            let extended = depth + if Some(m) == tt_move { extension } else { 0 };
+            let score = self.search_move(m, ply, extended, alpha, beta, window);
             legal += 1;
             if self.aborted {
                 return 0;
@@ -640,6 +726,11 @@ impl<'a> Searcher<'a> {
         }
 
         if legal == 0 {
+            // A singular search whose excluded move is the only legal one: that move is
+            // singular, so the search fails low.
+            if singular_search {
+                return alpha;
+            }
             return if check_info.in_check() {
                 mated(ply)
             } else {
@@ -652,17 +743,20 @@ impl<'a> Searcher<'a> {
         if self.aborted {
             return 0;
         }
-        // INVARIANT 13: the table derives the bound from the original window.
-        self.shared.tt.store(
-            key,
-            ply,
-            best_move,
-            best_score,
-            static_eval,
-            depth,
-            alpha_orig,
-            beta,
-        );
+        // INVARIANT 13: the table derives the bound from the original window. A singular
+        // search's score is the node's without one move, so it is never stored.
+        if !singular_search {
+            self.shared.tt.store(
+                key,
+                ply,
+                best_move,
+                best_score,
+                static_eval,
+                depth,
+                alpha_orig,
+                beta,
+            );
+        }
         best_score
     }
 
@@ -902,6 +996,12 @@ fn futility(static_eval: i32, depth: i32, params: Params) -> Option<i32> {
         return None;
     }
     Some(static_eval + params.fut_base() + params.fut_margin() * depth)
+}
+
+/// Singular extensions (D-22): the singular search's beta, `SeMargin` centipawns per ply of
+/// `depth` below the table score. The arithmetic is `i32` (INVARIANT 24).
+fn singular_beta(tt_score: i32, depth: i32, params: Params) -> i32 {
+    tt_score - params.se_margin() * depth
 }
 
 /// Internal iterative reductions (D-22): one ply off a node at least `IirMinDepth` deep that has
@@ -1171,6 +1271,59 @@ mod tests {
         let depth = Params::default().iir_min_depth();
         assert_eq!(stored_depths(true), [depth - 1, depth]);
         assert_eq!(stored_depths(false), [depth, depth]);
+    }
+
+    #[test]
+    fn singular_beta_scales_with_depth() {
+        let params = Params::default();
+        let margin = params.se_margin();
+        for (score, depth) in [(0, 8), (150, 8), (-40, 12), (300, 16)] {
+            assert_eq!(singular_beta(score, depth, params), score - margin * depth);
+        }
+    }
+
+    /// `fen` searched at ply 1 to `SeMinDepth`, to fill the table, then tested for a singular
+    /// extension against the entry it left: `(extension, entry before, entry after)`.
+    fn singular(fen: &str) -> (i32, TtHit, TtHit) {
+        let position = fen::parse(fen).unwrap();
+        let (signals, tt, limits) = (
+            Signals::new(),
+            TranspositionTable::new(1),
+            Limits::default(),
+        );
+        let shared = Shared {
+            signals: &signals,
+            tt: &tt,
+            net: &NET,
+        };
+        let mut td = ThreadData::new();
+        td.accumulators[1].refresh(&NET, &position);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+        let depth = Params::default().se_min_depth();
+        searcher.root_depth = depth;
+        searcher.negamax(1, depth, -INFINITE, INFINITE);
+        let before = tt.probe(position.key(), 1).unwrap();
+        let tt_move = before.best_move(&position);
+        let extension = searcher.singular_extension(1, depth, Some(before), tt_move);
+        (extension, before, tt.probe(position.key(), 1).unwrap())
+    }
+
+    #[test]
+    fn only_a_move_far_better_than_the_rest_is_singular() {
+        for (fen, expected) in [
+            // Rxd5 wins the queen. Every other move leaves White a rook against a queen.
+            ("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", 1),
+            // The opening position: several first moves are about as good as the best.
+            (
+                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+                0,
+            ),
+        ] {
+            let (extension, before, after) = singular(fen);
+            assert_eq!(extension, expected, "{fen}");
+            // The singular search never stores: the node's entry is as the search left it.
+            assert_eq!(before, after, "{fen}");
+        }
     }
 
     #[test]

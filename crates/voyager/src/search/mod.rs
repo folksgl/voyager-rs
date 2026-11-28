@@ -439,8 +439,8 @@ mod tests {
         // With delta pruning off, quiescence's value depends only on the position, so PVS,
         // aspiration and the table's cutoffs together must give exactly the full-width score.
         // Null-move pruning, reverse futility, late move reductions, late move pruning,
-        // futility and internal iterative reductions are off too: they can change the value, by
-        // design.
+        // futility, internal iterative reductions and singular extensions are off too: they can
+        // change the value, by design.
         // Quiescence also cuts on deeper main-search entries, but at depth 2 a main-search node
         // (ply 1) and a quiescence node share a key only through a line of quiet evasions back
         // to it, which would show here as a mismatch. Depth 2 keeps the reference, a fresh
@@ -463,6 +463,7 @@ mod tests {
             td.late_move_pruning = false;
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
+            td.singular_extensions = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
             let expected = minimax(

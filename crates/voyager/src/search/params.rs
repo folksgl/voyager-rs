@@ -138,6 +138,14 @@ params! {
     /// The shallowest depth at which a node with no table move is searched a ply shallower
     /// (D-22, internal iterative reductions).
     iir_min_depth: "IirMinDepth" = 4, 2..=16;
+    /// The shallowest depth at which the table move is tested for a singular extension (D-22).
+    se_min_depth: "SeMinDepth" = 8, 4..=16;
+    /// How much shallower than the node the table entry may be and still be tested for a
+    /// singular extension (D-22).
+    se_depth_margin: "SeDepthMargin" = 3, 1..=8;
+    /// The singular search's margin below the table score, in centipawns per ply of depth
+    /// (D-22): the move is singular when no other reaches `score - margin × depth`.
+    se_margin: "SeMargin" = 2, 0..=10;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

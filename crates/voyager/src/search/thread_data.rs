@@ -110,6 +110,9 @@ pub struct ThreadData {
     /// Whether the main search reduces a node with no table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) internal_iterative_reductions: bool,
+    /// Whether the main search extends a singular table move by a ply (D-22). Always on in
+    /// play. It can change a search's value, so the minimax test turns it off.
+    pub(crate) singular_extensions: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -141,6 +144,7 @@ impl ThreadData {
             late_move_pruning: true,
             futility_pruning: true,
             internal_iterative_reductions: true,
+            singular_extensions: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),
