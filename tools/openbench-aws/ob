@@ -230,9 +230,9 @@ SPSA_C_DIVISOR=10
 SPSA_R_END=0.002
 
 # Prints OpenBench's spsa_inputs for a pushed branch: `name, int, default, min, max, c_end, r_end`
-# for every search parameter the branch's own tune build lists in its `uci` output, so D-36's
-# registry is the only list of what gets tuned. Builds that tune engine here, in a throwaway
-# worktree, with a target directory of its own that later runs reuse.
+# for every search parameter the branch's build lists in its `uci` output, so D-36's registry is
+# the only list of what gets tuned. Builds the engine here exactly as the workers will, in a
+# throwaway worktree, with a target directory of its own that later runs reuse.
 spsa_inputs() {
   local branch=${1:?spsa-inputs: BRANCH is required} repo=$HERE/../.. dir inputs
   git -C "$repo" fetch -q origin "$branch" || die "can't fetch $branch from origin: is it pushed?"
@@ -240,8 +240,9 @@ spsa_inputs() {
   # shellcheck disable=SC2064 # expand now: $dir is local
   trap "git -C '$repo' worktree remove --force '$dir/src' 2>/dev/null; rm -rf '$dir'" RETURN
   git -C "$repo" worktree add -q --detach "$dir/src" FETCH_HEAD
+  # A plain make, as the workers run it: the branch's own Makefile decides whether it's a tune build.
   CARGO_TARGET_DIR=$(cd "$repo" && pwd)/target/ob-tune make -s -C "$dir/src" EXE="$dir/voyager" \
-    FEATURES=tune >"$dir/build.log" 2>&1 || { tail -20 "$dir/build.log" >&2; die "the tune build of $branch failed"; }
+    >"$dir/build.log" 2>&1 || { tail -20 "$dir/build.log" >&2; die "the build of $branch failed"; }
   inputs=$(printf 'uci\nquit\n' | "$dir/voyager" | awk -v div="$SPSA_C_DIVISOR" -v r="$SPSA_R_END" '
     /^option name .* type spin / {
       name = $0; sub(/^option name /, "", name); sub(/ type spin .*/, "", name)
