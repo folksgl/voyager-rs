@@ -32,7 +32,7 @@ The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them
 lists the rules code must obey, `CONSTANTS.md` the fixed numbers, `BUILD_ORDER.md` why the stages
 come in the order they do, and `BUILD_STATUS.md` where the work has actually got to — ask it with
 `python3 docs/decisions/status.py --ready` rather than reading prose. **Start an item with
-`status.py --next [ID]`**: one call prints its row, blockers, its decisions' Decision sections,
+`status.py --next [ID]`**, and close it with `status.py --done ID`. `--next` prints its row, blockers, its decisions' Decision sections,
 the invariants they own and their wiki refs. One record per decision holds the reasoning and the alternatives that lost. A decision there is
 settled — reopening one needs a stated reason (an SPRT result or a profile) and an amendment to its
 record in the same change. `INDEX.md` is generated: after editing any record run
@@ -110,12 +110,15 @@ A/A comparison first, and don't trust a p-value from `--quick`.
 
 Two examples answer the questions criterion can't. `examples/timing.rs` is D-44's wall-clock
 protocol: median of repeated runs, node count checked first, A/B in ABBA order. Any change
-claimed as a speedup goes through it. `examples/sprt.rs` drives fastchess with D-41's
+claimed as a speedup goes through it. It refuses to start above 0.5 load. Wait for the load in
+a background Bash call (`until awk '{exit !($1 < 0.4)}' /proc/loadavg; do sleep 5; done; <timing
+command>`), not a foreground sleep. `examples/sprt.rs` drives fastchess with D-41's
 settings fixed, and every functional patch needs a pass; results go in `docs/sprt.md`. Both
 are documented in README.md. **Never run an SPRT on this machine.** Run it on the self-hosted
 OpenBench: push the branch, then `tools/openbench-aws/ob test --dev BRANCH --preset nonreg|default`
 (see its README.md). Creating billable AWS resources still needs the user's go-ahead.
 
 `target/release/voyager bench` is D-39's functional signature: one `Nodes searched` total over
-the committed positions at `bench::DEPTH`. A functional commit puts its new count in the
-message as `Bench: <N>` and adds a row to `docs/benchmarks.md`. A speedup leaves it unchanged.
+the committed positions at `bench::DEPTH`. **Every** commit message ends with `Bench: <N>`,
+docs and tooling commits too: `ob test` reads the branch head's line and refuses a head without
+one. A functional commit also adds a row to `docs/benchmarks.md`. A speedup leaves it unchanged.
