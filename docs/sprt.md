@@ -114,6 +114,8 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S6.6 (1/2) `c43da6a`: futility pruning (test 9) | `0017a52` | gain `[0, 20]` | 874 | +18.7 ± 13.8 | +3.02 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 | 2026-11-28 | S6.7 (1/2) `4f199ef`: internal iterative reductions (test 10) | `d00fd31` | gain `[0, 20]` | 622 | +24.1 ± 14.9 | +3.47 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.77M |
 | 2026-11-28 | S6.8 (1/2) `f1c3de1`: singular extensions (test 11) | `1cb6a4a` | gain `[0, 20]` | 214 | +52.4 ± 21.2 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), bench depth 12, nps ref 3.39M |
+| 2026-11-28 | S7.1 `1549c6c`: Lazy SMP, Threads=4 vs `main` at Threads=1 (test 12, `smp`) | `7e82d26` | gain `[0, 20]` | 134 | +139.2 ± 32.8 | +3.16 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-28 | S7.1 `1549c6c`: Lazy SMP at Threads=1 (test 13) | `7e82d26` | nonreg `[−20, 0]` | 714 | +9.7 ± 13.5 | +3.36 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
@@ -180,3 +182,14 @@ it no longer did.
 
 **Recalibrated after test 11: 2.1M.** That is the workers' own depth-12 bench, so from test 12
 the clock is the nominal 8 + 0.08 again.
+
+**Tests 12 and 13: Lazy SMP (S7.1).** They ran side by side on the same workers, read with
+`ob results`.
+- **Test 12** is the `smp` preset: the branch at Threads=4 against `main` at Threads=1, with
+  everything else as in `default`. It checks that the threads add strength, not just nps.
+  - Counts: W/D/L 57/71/6; the pentanomial LL/LD/DD/DW/WW is 0/1/22/36/8.
+- **Test 13** is the ordinary non-regression at Threads=1, where the branch takes the
+  unchanged single-threaded path.
+  - Counts: W/D/L 126/482/106; the pentanomial LL/LD/DD/DW/WW is 5/65/202/75/10.
+- **Workers' bench:** 2.01–2.11M nps against the 2.1M reference, so both tests ran at about
+  the nominal clock. The calibration holds.
