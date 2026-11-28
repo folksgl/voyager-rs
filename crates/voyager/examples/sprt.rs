@@ -43,7 +43,7 @@
 //! the stats and appends to `games.pgn`. Only `--concurrency` may change, for a resume on a
 //! machine of another size. fastchess saves `config.json` every 10 games and when it gets
 //! SIGINT, so an interrupted test loses at most the games in flight and nine finished ones.
-//! `tools/sprt-aws/` uses this to carry a test across Spot interruptions.
+//! It carries a long local test across an interruption.
 //!
 //! The exit status is 0 when H1 was accepted (the patch passes), 1 when H0 was accepted, the
 //! test ended inconclusive or fastchess failed, and 2 on a usage error. It lives in

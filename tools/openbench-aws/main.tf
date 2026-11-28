@@ -405,8 +405,8 @@ resource "aws_autoscaling_group" "workers" {
 
 # ---------------------------------------------------------------- spending guard
 
-# Counts everything tagged project=voyager-ob. The "project" cost allocation tag is already
-# active: tools/sprt-aws activated it (README.md says what to do when that stack goes).
+# Counts everything tagged project=voyager-ob. The "project" cost allocation tag is active and
+# owned by no stack (README.md, Teardown).
 resource "aws_budgets_budget" "ob" {
   name         = local.project
   budget_type  = "COST"

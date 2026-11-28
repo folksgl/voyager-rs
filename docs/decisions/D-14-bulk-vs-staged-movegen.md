@@ -51,9 +51,20 @@ with them, even though a differential test over frozen tables would pass. The bu
 the remaining quiets again from history as it stands the first time the best remaining key falls
 below the killers (`search::ordering::pick_bulk`), which is the moment the picker generates them.
 That change came first, as its own functional commit with its own `Bench` and a non-regression
-SPRT. The picker then followed against it as a pure speedup, byte-identical as the decision
-requires. INVARIANT 11 now names the moment. The differential test also trains history between
-picks, so a picker that read it at any other point would fail.
+SPRT, which it passed on OpenBench (`docs/sprt.md`, test 2). The picker was then built against
+it as a pure speedup, byte-identical as the decision requires. INVARIANT 11 now names the moment.
+The differential test also trains history between picks, so a picker that read it at any other
+point would fail.
+
+**Parked 2026-11-28 on D-44's measurement.** The picker gives the same `bench` (6,554,590) but no
+speedup:
+- against the bulk path, 9 ABBA pairs gave 1.008×, 7 of 9 faster;
+- an A/A run of the bulk path against itself gave 0.993×, so the gain is inside the noise.
+
+The unpruned search spends its time in evaluation and quiescence, not in generating quiets at
+cut nodes. The picker, its split generators (`generate_tacticals`, `generate_quiets`) and its
+differential test live on the branch `s4.9-picker`, one commit over `main`. Rebase it and time
+it again once D-22's pruning has changed where the time goes. The bulk path stays the engine's.
 
 ## Why
 

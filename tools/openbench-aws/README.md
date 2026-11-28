@@ -106,6 +106,6 @@ voyager-nnue became a pinned git dependency and the Makefile appeared.
 `terraform -chdir=tools/openbench-aws destroy` after emptying the bucket. Keep a copy of
 `backups/` if the history matters.
 
-The `project` cost allocation tag was activated by `tools/sprt-aws`. Before destroying that
-stack, run `terraform -chdir=tools/sprt-aws state rm aws_ce_cost_allocation_tag.project` so that
-the tag stays active for this budget.
+The budget depends on the `project` cost allocation tag being active. The retired
+`tools/sprt-aws` stack activated it, and it was detached from that stack before it was destroyed
+(2026-11-28), so no Terraform owns it now. It stays active unless it's turned off in Billing.

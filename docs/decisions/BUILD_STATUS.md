@@ -82,7 +82,7 @@ rather than argued.
 | S4.6  | done   | Quiescence - stand-pat, captures and queen promotions, SEE >= 0, delta pruning                                     | D-20             | S1.9, S4.2, S4.5 | M      |
 | S4.7  | done   | Move ordering and butterfly history behind one gravity-bounded `history_bonus(depth)`                              | D-21             | S4.2, S4.5       | M      |
 | S4.8  | done   | Repetition key stack, GHI handling, and the single `draw_score(ply)` choke point. The scan clamps to the keys available: a FEN root's halfmove clock can exceed `Game::history().len()` | D-23, D-30       | S4.5             | M      |
-| S4.9  | todo   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
+| S4.9  | done   | Staged move picker plus the byte-identical differential against the bulk sequence                                  | D-14             | S4.7             | M      |
 | S4.10 | done   | `bench` command - committed FENs, fixed depth, single-threaded, cleared TT                                         | D-39             | S3.1, S4.5       | S      |
 
 ## Stage 5 - the evaluation core
@@ -159,5 +159,6 @@ S1.11, S3.1 and S5.6 all read it. Their rows above say how.
 - **D-32 (no opening book) and D-34 (no persistent learning) are permanent rules**, not postponed
   work. They have no completion state.
 - The two items **parked on a D-44 profile** - D-6's packed `[u8; 64]` mailbox and D-14's staged
-  picker - are not schedulable. S4.9 builds the picker; whether it stays is a question a profile
-  answers, and no profile exists. D-10's PST accumulator and D-27's pawn hash were dropped by D-25.
+  picker - are not schedulable. S4.9 built the picker on 2026-11-28 and D-44's timing parked it:
+  1.008× against the bulk path, inside an A/A run's 0.993×. It waits, byte-identical and tested,
+  on the branch `s4.9-picker` (D-14's amendment). Time it again after stage 6's pruning. D-10's PST accumulator and D-27's pawn hash were dropped by D-25.
