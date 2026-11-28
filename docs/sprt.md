@@ -108,6 +108,7 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S6.0: the unpruned baseline vs itself (test 3) | `3ec6990` (`baseline-unpruned`) | gain `[0, 20]` | 1,354 | −3.8 ± 11.2 | −3.67 | **H0** (expected) | Spot c8a workers, nps ref 2.77M (calibrated) |
 | 2026-11-28 | S6.1 (1/2) `99cbf24`: mate-distance pruning (test 4) | `b07d5f4` | nonreg `[−20, 0]` | 1,036 | +4.7 ± 12.5 | +3.08 | **H1** (pass) | 4× c8a.8xlarge + 1× c8a.12xlarge, nps ref 2.77M |
 | 2026-11-28 | S6.2 (1/2) `f384c63`: null-move pruning, with verification (test 5) | `803c24c` | gain `[0, 20]` | 114 | +220.6 ± 64.6 | +3.30 | **H1** (pass) | Spot c8a workers (5), nps ref 2.77M |
+| 2026-11-28 | S6.3 (1/2) `a5984ef`: reverse futility pruning, off in null-move verification (test 6) | `8baaed9` | gain `[0, 20]` | 150 | +141.7 ± 48.5 | +3.59 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
