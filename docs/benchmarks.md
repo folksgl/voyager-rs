@@ -208,6 +208,55 @@ representative.
 | S4.8 | 0.1.0 | 6 | 6,592,973 | 4.024 s (5 runs, spread 4.4%, load 0.49) | Every in-engine draw (D-3) through `draw_score`: repetition from D-23's key stack (twofold inside the search, threefold with the game, checked before the table probe at every node below the root, quiescence included) and insufficient material (bare kings, one minor, same-coloured bishops). `bench` passes no history, so only repetitions inside the tree count. Nodes +0.35%; time per node unchanged within noise. |
 | S4.9 (1/2) | 0.1.0 | 6 | 6,554,590 | 2.618 s (7 runs, spread 1.1%, load 0.35) | The bulk path reads butterfly history when it first reaches the quiets, not at node entry (D-14's amendment). Nodes −0.58%. Passed its non-regression SPRT on OpenBench in 946 games (`docs/sprt.md`). The staged picker (2/2) gives the same count and no speedup: 1.008× against this (9 ABBA pairs, A/A 0.993×). Parked on `s4.9-picker`. |
 
+## The unpruned baseline (S6.0)
+
+D-22 measures an unpruned engine before any selectivity, because every pruning, reduction and
+extension in stage 6 is judged against it. The engine is frozen as the annotated tag
+**`baseline-unpruned`**, the commit that added this section. Its engine code is unchanged since
+S4.9 (1/2), and `bench` is still 6,554,590.
+
+- **What it has:** fail-soft PVS with iterative deepening and aspiration windows, the TT,
+  quiescence (D-20), D-21's move ordering (table move, captures, killers, butterfly history),
+  every in-engine draw (D-3), and NNUE `v1a-40` (D-25).
+- **What it lacks:** all eight of D-22's techniques. It has no mate-distance pruning, null move,
+  reverse futility, LMR, LMP, futility, IIR or singular extensions.
+- **How stage 6 uses it:** each S6.x patch's SPRT runs against its predecessor on `main`, one
+  technique at a time. This tag is the fixed point for the cumulative check at the end of stage
+  6: the finished stage against the unpruned engine. OpenBench builds the tag, because Voyager is
+  buildable there from 2026-11-28 on.
+
+Measured 2026-11-28 on the machine under "Measurement setup", rustc 1.100.1, release profile.
+
+**`bench`:** 6,554,590 nodes, median 2.489 s over 7 runs (`examples/timing.rs`, spread 3.1%,
+load 0.36), 2.63M nps. That is 5% faster than S4.9's 2.618 s with identical code, which is this
+machine's run-to-run noise.
+
+**Depth profile.** For each of the 50 `bench` positions: `ucinewgame`, then `go depth N`, driven
+over UCI. Depth 6 reproduces `bench`'s count exactly. EBF is the total nodes at N divided by the
+total at N − 1. It alternates between odd and even depths because of how alpha-beta works, so
+compare it against the same parity.
+
+| Depth | Nodes | Wall | Slowest position | EBF |
+| --- | --- | --- | --- | --- |
+| 1 | 2,959 | 0.01 s | < 0.01 s | — |
+| 2 | 14,927 | 0.02 s | < 0.01 s | 5.04 |
+| 3 | 88,414 | 0.05 s | < 0.01 s | 5.92 |
+| 4 | 344,857 | 0.15 s | 0.01 s | 3.90 |
+| 5 | 1,899,287 | 0.69 s | 0.05 s | 5.51 |
+| **6** | **6,554,590** | **2.59 s** | 0.16 s | 3.45 |
+| 7 | 35,875,715 | 13.30 s | 0.83 s | 5.47 |
+| 8 | 127,218,319 | 51.11 s | 3.12 s | 3.55 |
+
+Selectivity should cut these branching factors. The depth-to-depth growth averages about 4.4
+here, and later stages compare their profiles against this table. It is also the evidence for
+raising `bench::DEPTH` once depth 6 becomes too shallow (D-39).
+
+**Smoke suites (D-42).**
+- WAC: 233/300 at 200k nodes, from `tests/smoke_suites.rs`. Over UCI with `go nodes`: 219 at
+  100k and 242 at 400k, and 233 at 200k, which agrees with the test. These are the same figures
+  `WAC_FLOOR` records from 2026-11-27, so S4.9's reordering changed none of them.
+- Null-move positions: all five solved within their budgets.
+
 ## Results
 
 Throughput is criterion's own. "Median" is the middle estimate of criterion's confidence

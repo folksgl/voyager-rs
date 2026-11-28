@@ -98,7 +98,8 @@ rather than argued.
 
 ## Stage 6 - selectivity, one SPRT at a time
 
-D-22 fixes the order. The unpruned baseline is the reference point for all of it and cannot be
+D-22 fixes the order. The unpruned baseline, frozen as the tag `baseline-unpruned` and measured in
+`docs/benchmarks.md`, is the reference point for all of it and cannot be
 reconstructed later.
 
 | ID   | Status | Item                                                     | Decisions | Blockers    | Effort |
