@@ -66,6 +66,9 @@ itself is unchanged; the numbers are in CONSTANTS.
   equivalent: a legal table move is always generated, evasions included (INVARIANT 12).
 - **Ties go to generation order** through the stable selection pick, so the order is total
   (INVARIANT 11).
+- **Quiets read history late** (amended again 2026-11-27, S4.9): their keys come from history as
+  it stands when the search first reaches the band below the killers, not at node entry. This is
+  what lets D-14's staged picker match the bulk order exactly. D-14's amendment gives the reason.
 - **The root keeps its own list** and promotes the last iteration's best move (D-18). Quiescence
   keeps `tactical_key` alone (D-20). Neither reads history.
 

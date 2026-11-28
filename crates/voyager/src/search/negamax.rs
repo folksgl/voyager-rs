@@ -307,9 +307,17 @@ impl<'a> Searcher<'a> {
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
         let mut legal = 0;
+        let mut refreshed = false;
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal moves blanked out.
-            let m = pick(&mut moves[..count], &mut keys[..count], i);
+            let m = ordering::pick_bulk(
+                &self.pos,
+                &self.td.history,
+                &mut moves[..count],
+                &mut keys[..count],
+                i,
+                &mut refreshed,
+            );
             if !movegen::is_legal(&self.pos, &check_info, m) {
                 moves[i] = Move::NONE;
                 continue;

@@ -195,20 +195,63 @@ pub(crate) fn score_moves(
     generated.len()
 }
 
-/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. Of
-/// equal keys the earliest wins, and the moves it passes over shift up one place rather than
-/// being swapped, so they keep their relative order. The sequence is that of a stable sort by
-/// key: a total order (INVARIANT 11's rule). `moves[..i]` is left as the sequence so far.
-pub(crate) fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
+/// The index of the highest-keyed of `keys[i..]`, the earliest of equal keys. Moves nothing.
+pub(super) fn best_index(keys: &[i32], i: usize) -> usize {
     let mut best = i;
-    for j in i + 1..moves.len() {
+    for j in i + 1..keys.len() {
         if keys[j] > keys[best] {
             best = j;
         }
     }
+    best
+}
+
+/// Brings `moves[best]` to index `i` and returns it. The moves it passes over shift up one
+/// place rather than being swapped, so they keep their relative order.
+pub(super) fn take(moves: &mut [Move], keys: &mut [i32], i: usize, best: usize) -> Move {
     moves[i..=best].rotate_right(1);
     keys[i..=best].rotate_right(1);
     moves[i]
+}
+
+/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. Of
+/// equal keys the earliest wins, and the others keep their relative order ([`take`]). The
+/// sequence is that of a stable sort by key: a total order (INVARIANT 11's rule). `moves[..i]`
+/// is left as the sequence so far.
+pub(crate) fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
+    let best = best_index(keys, i);
+    take(moves, keys, i, best)
+}
+
+/// The main search's bulk pick (D-14, D-21): [`pick`], except that the quiets read history
+/// late. The first time the best remaining key falls below the killers, every quiet still in
+/// `moves[i..]` is keyed again from `history` as it stands now, and `refreshed` is set. The
+/// table move and the killers have all been taken by then, because their keys are higher, so
+/// every quiet left is in the history band.
+///
+/// The late read is what lets the staged picker match this sequence exactly (INVARIANT 11).
+/// The picker can't key a quiet before it generates it, and by then the moves searched first
+/// have trained history below this node.
+pub(super) fn pick_bulk(
+    position: &Position,
+    history: &ButterflyHistory,
+    moves: &mut [Move],
+    keys: &mut [i32],
+    i: usize,
+    refreshed: &mut bool,
+) -> Move {
+    let mut best = best_index(keys, i);
+    if !*refreshed && keys[best] < KILLER {
+        *refreshed = true;
+        let side = position.side_to_move();
+        for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
+            if is_quiet(m) {
+                *key = history.get(side, m);
+            }
+        }
+        best = best_index(keys, i);
+    }
+    take(moves, keys, i, best)
 }
 
 #[cfg(test)]
@@ -238,6 +281,47 @@ mod tests {
         let expected: Vec<Move> = [1, 3, 2, 0, 4].iter().map(|&i| generated[i]).collect();
         assert_eq!(order, expected);
         assert_eq!(moves, expected);
+    }
+
+    #[test]
+    fn the_bulk_pick_reads_history_once_when_it_reaches_the_quiets() {
+        let position = Position::startpos();
+        let mut list = MoveList::new();
+        movegen::generate(&position, &mut list);
+        let m = &list.as_slice()[..5];
+        let initial = [GOOD_TACTICAL, 0, 0, 0, KILLER];
+        let mut history = ButterflyHistory::new();
+        let mut moves = m.to_vec();
+        let mut keys = initial.to_vec();
+        let mut refreshed = false;
+        let mut order = Vec::new();
+        for i in 0..5 {
+            if i == 2 {
+                // What the searches of the first two moves taught history.
+                *history.entry_mut(Color::White, m[3]) = 5;
+                *history.entry_mut(Color::White, m[1]) = -5;
+            }
+            if i == 3 {
+                // Too late: the quiets were keyed when the first of them was picked.
+                *history.entry_mut(Color::White, m[1]) = 100;
+            }
+            order.push(pick_bulk(
+                &position,
+                &history,
+                &mut moves,
+                &mut keys,
+                i,
+                &mut refreshed,
+            ));
+        }
+        assert!(refreshed);
+        assert_eq!(order, [m[0], m[4], m[3], m[2], m[1]]);
+
+        // `pick` never reads history: the stable sort of the initial keys.
+        let mut moves = m.to_vec();
+        let mut keys = initial.to_vec();
+        let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
+        assert_eq!(order, [m[0], m[4], m[1], m[2], m[3]]);
     }
 
     #[test]

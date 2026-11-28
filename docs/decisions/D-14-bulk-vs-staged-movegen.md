@@ -40,6 +40,21 @@ differential test asserts the picker's sequence equals that filtered, sorted bul
 Incremental selection sort is not stable, so the ordering key must be a **total** order — ties
 broken by the move's own value or its generated index.
 
+## Amendment
+
+**Amended 2026-11-27: history is read when the quiets are reached, in both paths (S4.9).** As
+first built (S4.7), the bulk path keyed every move at node entry, quiets by butterfly history
+included. A staged picker can't key a quiet until it has generated it, which happens after the
+table move, the winning tacticals and the killers have been searched. By then the nodes two plies
+down, played by the same side, have trained history. So the two orders could differ, and `bench`
+with them, even though a differential test over frozen tables would pass. The bulk path now keys
+the remaining quiets again from history as it stands the first time the best remaining key falls
+below the killers (`search::ordering::pick_bulk`), which is the moment the picker generates them.
+That change came first, as its own functional commit with its own `Bench` and a non-regression
+SPRT. The picker then followed against it as a pure speedup, byte-identical as the decision
+requires. INVARIANT 11 now names the moment. The differential test also trains history between
+picks, so a picker that read it at any other point would fail.
+
 ## Why
 
 - The bulk generator is not optional — D-40's perft needs one, and perft comes before any search —
