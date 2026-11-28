@@ -613,6 +613,7 @@ dependencies = [
 [[package]]
 name = "voyager-nnue"
 version = "0.1.0"
+source = "git+https://github.com/folksgl/nnue?rev=1ead9cf9e606377b9871cc62692b2e38009a977f#1ead9cf9e606377b9871cc62692b2e38009a977f"
 
 [[package]]
 name = "walkdir"

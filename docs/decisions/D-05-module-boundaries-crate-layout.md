@@ -138,6 +138,12 @@ module, the answer this record gives for everything that isn't a package.
 publishing, so the workspace depends on it by path (`../nnue/crates/voyager-nnue`, pinned
 `=0.1.0`). Until it is published, `voyager` cannot be published either.
 
+**Note 2026-11-28.** The path became a git dependency pinned to one nnue commit
+(`rev = ...`, still `=0.1.0`). OpenBench's workers build each commit from a GitHub zipball, where
+`../nnue` doesn't exist (D-41's amendment). A pinned commit also makes every voyager commit
+name its net, which the path never did: a base worktree built against whatever nnue held that
+day. Publishing is still blocked the same way.
+
 D-29's tuner and D-40's perft differential harness are the two packages this layout
 anticipates; both link `voyager` and neither may put its dependencies into the engine. The
 in-engine `perft` command stays in `crates/voyager` — only the SQLite differential harness is

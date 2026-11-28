@@ -54,8 +54,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --check
 ```
 
-The net project's inference crate is a path dependency (D-25): the `nnue` repo must be checked
-out next to this one, so that `../nnue/crates/voyager-nnue` exists.
+The net project's inference crate (D-25) is a git dependency on the private `nnue` repo, pinned to
+one commit in `Cargo.toml`. Cargo fetches it with the system git (`net.git-fetch-with-cli`), so your
+GitHub credentials must reach that repo. To build against a local checkout of `nnue` while working
+on both, see the comment beside the dependency.
 
 ## Running
 

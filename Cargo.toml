@@ -15,9 +15,13 @@ authors = ["Garrett Folks <gfolks14@gmail.com>"]
 # allows, adds `voyager = { path = "crates/voyager", version = "0.1.0" }` here when it lands;
 # until then nothing uses it, and cargo warns about an unused workspace dependency.
 
-# The net project's inference crate (D-25), pinned exactly: a new version is a functional
-# change (D-39, D-41). Path-only until it is published, which blocks publishing voyager.
-voyager-nnue = { path = "../nnue/crates/voyager-nnue", version = "=0.1.0" }
+# The net project's inference crate (D-25), pinned to one commit of the private nnue repo, so
+# every voyager commit names its net and builds the same engine anywhere: CI, OpenBench's
+# workers (which build from a GitHub zipball, D-41), a base worktree. Moving `rev` is a
+# functional change (D-39, D-41). To build against a local nnue checkout while working on both,
+# pass `--config 'patch."https://github.com/folksgl/nnue".voyager-nnue.path="../nnue/crates/voyager-nnue"'`.
+# Git-only until the crate is published, which blocks publishing voyager.
+voyager-nnue = { git = "https://github.com/folksgl/nnue", rev = "1ead9cf9e606377b9871cc62692b2e38009a977f", version = "=0.1.0" }
 
 thiserror = "2"
 criterion = "0.8"

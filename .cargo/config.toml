@@ -8,3 +8,8 @@
 # setup, so this belongs in the repository rather than in a shell profile.
 [build]
 rustflags = ["-C", "target-cpu=x86-64-v3"]
+
+# nnue is private: fetch it with the system git, so its credentials apply (the gh credential
+# helper locally, a token or deploy key in CI and on OpenBench's workers).
+[net]
+git-fetch-with-cli = true

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    # voyager-rs and nnue are checked out side by side, so `../nnue` resolves as it does locally.
+    # voyager-rs is checked out into voyager-rs/; Cargo fetches nnue at the commit Cargo.toml pins.
     defaults:
       run:
         working-directory: voyager-rs
