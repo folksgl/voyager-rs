@@ -17,6 +17,10 @@
 //! positions take about 10 s in one release run (depth 6: 38.6M nodes in 10.0 s; depth 7 is
 //! about five times that). Once selectivity makes it too shallow, raise it with a version bump.
 //!
+//! Raised to 12 on 2026-11-28, with version 0.2.0, after S6.7. By then depth 6 searched 255k
+//! nodes in 0.2 s. Depth 12 searches 6.16M in about 3 s. Singular extensions (S6.8) start at
+//! depth 8, which a depth-6 bench never reaches, so they would have moved nothing.
+//!
 //! # How the list was chosen
 //!
 //! By a fixed count at a fixed stride over the real-game rows of D-43's position corpus, run
@@ -57,7 +61,7 @@ use crate::notation::fen;
 use crate::search::{self, Limits, Shared, Signals, ThreadData, TranspositionTable};
 
 /// The depth `bench` searches every position to. Part of the signature (INVARIANT 35).
-pub const DEPTH: u32 = 6;
+pub const DEPTH: u32 = 12;
 const _: () = assert!(DEPTH >= 1);
 
 /// The transposition table size `bench` searches with, in mebibytes. Part of the signature

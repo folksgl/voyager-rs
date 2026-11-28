@@ -951,7 +951,7 @@ mod tests {
         };
         let info = |info: Info| Response::Info(info);
         let responses = [
-            Response::IdName("Voyager 0.1.0".into()),
+            Response::IdName("Voyager 0.2.0".into()),
             Response::IdAuthor("Garrett Folks".into()),
             decl(OptionKind::Check { default: true }),
             decl(OptionKind::Spin {

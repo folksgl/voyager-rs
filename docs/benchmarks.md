@@ -200,6 +200,20 @@ Depth 7 would take about 50 s per run, too slow for an A/B of eight or more runs
 is 6. Raise it, with a version bump, once selectivity makes depth 6 too shallow to be
 representative.
 
+**Raised to depth 12 on 2026-11-28 (version 0.2.0).** After S6.7, depth 6 searched 255k nodes
+in 0.2 s, and singular extensions (S6.8, from depth 8) could never fire in it. The same engine,
+measured over UCI with `ucinewgame` before each position:
+
+| Depth | Nodes | Wall |
+| --- | --- | --- |
+| 6 | 254,980 | 0.23 s |
+| 8 | 843,020 | 0.48 s |
+| 10 | 2,386,961 | 1.27 s |
+| **12** | **6,161,672** | **3.20 s** |
+| 13 | 9,718,507 | 5.09 s |
+
+Rows before the resize are at depth 6 and version 0.1.0. They compare only with each other.
+
 | Commit | Version | Depth | Nodes searched | Median (timing.rs) | Notes |
 | --- | --- | --- | --- | --- | --- |
 | S4.10 | 0.1.0 | 6 | 38,629,331 | 9.650 s (3 runs, spread 2.1%, load 1.5) | First signature. Fail-soft PVS, aspiration, TT. Static-eval leaves, no quiescence, TT-move-only ordering. `voyager bench` matches the UCI-driven sum exactly. |
@@ -214,6 +228,7 @@ representative.
 | S6.5 | 0.1.0 | 6 | 305,122 | 0.198 s (5 runs, spread 3.3%, load 0.37) | Late move pruning (D-22): at a non-PV node out of check, at most `LmpMaxDepth` 6 deep, once `max(1, 4 + depth²)` legal moves have been searched (INVARIANT 17's count) and the best score so far isn't a forced loss, the remaining quiet moves are skipped before their legality test. Bad captures and under-promotions, ordered after the quiets, are still searched, and a skipped move is never charged in history. Nodes −56.4%. WAC 258/300 at 200k nodes (unchanged; `WAC_FLOOR` stays 250). All five null-move positions solved, zugzwang.004 at about 1.64M nodes. Passed its gain SPRT on OpenBench in 346 games, +41.4 ± 24.3 Elo (`docs/sprt.md`). |
 | S6.6 | 0.1.0 | 6 | 283,509 | 0.195 s (5 runs, spread 1.0%, load 0.39) | Futility pruning (D-22): at a non-PV node out of check, at most `FutMaxDepth` 6 deep, with alpha outside the mate bands, when static eval + `FutBase` 100 + `FutMargin` 100 × depth is still at or below alpha, the quiet moves are skipped once something searched isn't a forced loss, each raising the fail-soft score to that value, as D-20's delta pruning does. Nodes −7.1%. WAC 259/300 at 200k nodes (258 before; `WAC_FLOOR` stays 250). All five null-move positions solved: zugzwang.004 at about 2.17M nodes, and zugzwang.005 now needs depth 22 (4.76M nodes, depth 19 at 1.60M before), so it gets its own 10M budget in `NULL_MOVE_DEEP`. Passed its gain SPRT on OpenBench in 874 games, +18.7 ± 13.8 Elo (`docs/sprt.md`). |
 | S6.7 | 0.1.0 | 6 | 254,980 | 0.188 s (5 runs, spread 5.5%, load 0.38) | Internal iterative reductions (D-22): after reverse futility and null move, a node at least `IirMinDepth` 4 deep with no table move searches its moves one ply shallower, PV or not, in check or not, and stores at that depth. Nodes −10.1%. Fails both smoke gates: WAC 240/300 at 200k nodes (259 before; floor 250), and zugzwang.003 stays on Ke7. The cause found: a fail-low stores no move, so the trigger reduces every all-node at depth 4 or more, every iteration. WAC trails `main` at every budget (100k/200k/400k/800k: 225/240/261/275 vs 238/259/273/281). zugzwang.003 is no signal here: `main` misses it too with 256 MiB of hash (185M nodes) and finds it only at depth 32 with 64 MiB. Triggering only on a table miss matches `main` on WAC but cuts bench by just 0.3%. SPRT'd anyway, since D-42 puts the SPRT above the suites. It passed its gain SPRT on OpenBench in 622 games, +24.1 ± 14.9 Elo (`docs/sprt.md`), and the gates were amended: `WAC_FLOOR` 232, and zugzwang.003 exempt in `NULL_MOVE_EXEMPT`, its guard being covered by a unit test. |
+| Resize | 0.2.0 | 12 | 6,161,672 | 3.225 s (5 runs, spread 1.7%, load 0.37) | `bench::DEPTH` 6 → 12, with the version bump INVARIANT 35 requires. No functional change: the same engine as S6.7, whose depth-6 count was 254,980. OpenBench's nps reference moves with it, 2.77M → 3.39M (`docs/sprt.md`). |
 
 ## The unpruned baseline (S6.0)
 

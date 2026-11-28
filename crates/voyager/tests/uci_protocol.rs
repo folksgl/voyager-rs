@@ -45,7 +45,7 @@ fn the_handshake_renders_the_lines_a_gui_waits_on() {
     // either spelling wrong hangs the harness rather than failing it, which is why
     // this is checked as exact text.
     let rendered: Vec<String> = [
-        Response::IdName("Voyager 0.1.0".to_owned()),
+        Response::IdName("Voyager 0.2.0".to_owned()),
         Response::IdAuthor("Garrett Folks".to_owned()),
         Response::UciOk,
         Response::ReadyOk,
@@ -57,7 +57,7 @@ fn the_handshake_renders_the_lines_a_gui_waits_on() {
     assert_eq!(
         rendered,
         vec![
-            "id name Voyager 0.1.0",
+            "id name Voyager 0.2.0",
             "id author Garrett Folks",
             "uciok",
             "readyok",
@@ -111,7 +111,7 @@ fn drive(lines: &[&str]) -> Vec<String> {
     let (sink, out) = mpsc::channel();
     let net = Arc::new(voyager::eval::net::load().unwrap());
     let identity = Identity {
-        name: "Voyager 0.1.0".to_owned(),
+        name: "Voyager 0.2.0".to_owned(),
         author: "Garrett Folks".to_owned(),
     };
     let mut engine = Engine::new(identity, net, sink);

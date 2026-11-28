@@ -47,7 +47,7 @@ carry every setting below, and `tools/openbench-aws/README.md` has the rest.
 | Setting | Value |
 | --- | --- |
 | Tool | OpenBench at `8b53673` (its client builds fastchess `87bf681`, AndyGrant's fork); locally `examples/sprt.rs` drives fastchess alpha 1.8.3 (`20261125-07fc150`) |
-| Time control | 8 s + 0.08 s at the reference speed: a c8a's bench under full load, 2.77M nps. OpenBench scales each worker's clock by its own bench (plus its 250 ms time margin). 1 thread and 16 MiB hash per engine |
+| Time control | 8 s + 0.08 s at the reference speed: a c8a's bench under full load: 2.77M nps at bench depth 6, and 3.39M at depth 12 since 2026-11-28 (version 0.2.0). The depth-12 figure is 2.77M scaled by the local depth-12/depth-6 nps ratio, 1.224 (medians of seven runs), until the workers' own reports confirm it. OpenBench scales each worker's clock by its own bench (plus its 250 ms time margin). 1 thread and 16 MiB hash per engine |
 | Bounds | gain `[0, 20]`, non-regression `[-20, 0]`, **normalized** Elo, pentanomial (logistic `[0, 10]` until 2026-11-28; the same resolution) |
 | Error rates | α = β = 0.05 (LLR bounds ±2.94) |
 | Openings | `8moves_v3.pgn`, random order (`-srand` seed printed per test), each opening played twice with colours reversed |
