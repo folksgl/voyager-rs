@@ -38,7 +38,10 @@
 //! move that doesn't give check gets a null-window scout reduced by D-22's table
 //! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. At a shallow
 //! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
-//! moves are skipped (late move pruning). Not here yet: futility through singular extensions.
+//! moves are skipped (late move pruning). And when the node's static evaluation plus a margin
+//! per ply can't reach alpha, its quiet moves are skipped at once, each raising the fail-soft
+//! score to that bound, as D-20's delta pruning does (futility pruning). Not here yet: internal
+//! iterative reductions and singular extensions.
 
 use std::time::Instant;
 
@@ -434,6 +437,24 @@ impl<'a> Searcher<'a> {
         late_move_limit(depth, self.td.params)
     }
 
+    /// Futility pruning (D-22): [`futility`]'s value, if the node is futile: a non-PV node out of
+    /// check (`static_eval` is `Some`), shallow enough, whose static evaluation plus the margin
+    /// is still at or below `alpha`, with `alpha` outside the mate and tablebase bands, where a
+    /// static evaluation proves nothing. Asked once per node: at a non-PV node the window is
+    /// null, so alpha never moves before the loop ends.
+    fn futile(
+        &self,
+        depth: i32,
+        alpha: i32,
+        pv_node: bool,
+        static_eval: Option<i32>,
+    ) -> Option<i32> {
+        if !self.td.futility_pruning || pv_node || alpha.abs() >= TB_WIN_IN_MAX_PLY {
+            return None;
+        }
+        futility(static_eval?, depth, self.td.params).filter(|&value| value <= alpha)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -454,7 +475,8 @@ impl<'a> Searcher<'a> {
     /// ([`Self::reverse_futility_pruned`]) or by a null move ([`Self::null_move_pruned`]).
     /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]), and at a shallow
     /// non-PV node out of check, skipped once enough moves have been searched
-    /// ([`Self::late_move_pruning_limit`]).
+    /// ([`Self::late_move_pruning_limit`]), or skipped outright when the node is futile
+    /// ([`Self::futile`]).
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -537,6 +559,7 @@ impl<'a> Searcher<'a> {
         let mut legal: usize = 0;
         let mut refreshed = false;
         let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
+        let futile = self.futile(depth, alpha, pv_node, static_eval);
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
             let m = ordering::pick_bulk(
@@ -547,16 +570,23 @@ impl<'a> Searcher<'a> {
                 i,
                 &mut refreshed,
             );
-            // Late move pruning, before the legality test it would make unneeded. `legal`
-            // counts the moves searched here, all of which passed `is_legal` (INVARIANT 17).
-            // Only once something searched isn't a forced loss, which also means `legal > 0`.
-            if prune_limit.is_some_and(|limit| legal >= limit)
-                && best_score > -TB_WIN_IN_MAX_PLY
-                && ordering::is_quiet(m)
-            {
-                // Never searched, so not a quiet that failed to cut: history mustn't punish it.
-                moves[i] = Move::NONE;
-                continue;
+            // Futility and late move pruning skip quiet moves, before the legality test they
+            // would make unneeded, and only once something searched isn't a forced loss, which
+            // also means `legal > 0`. A skipped move is never searched, so it isn't a quiet that
+            // failed to cut: it is blanked, and history doesn't punish it.
+            if best_score > -TB_WIN_IN_MAX_PLY && ordering::is_quiet(m) {
+                if let Some(futility) = futile {
+                    // Fail-soft, as delta pruning (D-20): the move could reach at most this.
+                    best_score = best_score.max(futility);
+                    moves[i] = Move::NONE;
+                    continue;
+                }
+                // `legal` counts the moves searched here, all of which passed `is_legal`
+                // (INVARIANT 17).
+                if prune_limit.is_some_and(|limit| legal >= limit) {
+                    moves[i] = Move::NONE;
+                    continue;
+                }
             }
             if !movegen::is_legal(&self.pos, &check_info, m) {
                 moves[i] = Move::NONE;
@@ -847,6 +877,16 @@ fn reverse_futility(static_eval: i32, beta: i32, depth: i32, params: Params) -> 
     (bound >= beta).then_some(bound)
 }
 
+/// Futility (D-22): the most a quiet move at a node `depth` deep is assumed to gain over its
+/// static evaluation, `static_eval + FutBase + FutMargin × depth`, or `None` deeper than
+/// `FutMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
+fn futility(static_eval: i32, depth: i32, params: Params) -> Option<i32> {
+    if depth > params.fut_max_depth() {
+        return None;
+    }
+    Some(static_eval + params.fut_base() + params.fut_margin() * depth)
+}
+
 /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it skips
 /// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, or `None` deeper than
 /// `LmpMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
@@ -1039,6 +1079,23 @@ mod tests {
         for (fen, expected) in cases {
             assert_eq!(value(fen, 2), expected, "{fen}");
         }
+    }
+
+    #[test]
+    fn futility_needs_a_shallow_node() {
+        let params = Params::default();
+        let (base, margin) = (params.fut_base(), params.fut_margin());
+        for depth in 1..=params.fut_max_depth() {
+            for eval in [-300, 0, 120] {
+                let expected = eval + base + margin * depth;
+                assert_eq!(
+                    futility(eval, depth, params),
+                    Some(expected),
+                    "depth {depth}"
+                );
+            }
+        }
+        assert_eq!(futility(0, params.fut_max_depth() + 1, params), None);
     }
 
     #[test]

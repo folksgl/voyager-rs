@@ -73,7 +73,17 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 /// to Qxh4 at about 2.14M nodes. 5M leaves a margin over that. Reverse futility (S6.3) hid it
 /// again, at any budget, until it too was turned off inside the verification search. With
 /// that guard it switches at about 0.98M, and with late move reductions (S6.4) at 1.09M.
-const NULL_MOVE_DEEP: &[(&str, u64)] = &[("zugzwang.003", 40_000_000), ("zugzwang.004", 5_000_000)];
+///
+/// zugzwang.005 outgrew [`NULL_MOVE_NODES`] with futility pruning (S6.6). The pruned searches
+/// need depth for its Nxd5, not a guard: before futility it switches from Rd8 at depth 19
+/// (1.60M nodes), with futility at depth 22 (4.76M). Turning futility off inside the null-move
+/// verification (depth 20, 2.97M), exempting quiet checks (depth 20, 2.15M), or both (depth 22,
+/// 5.33M) moved it no further than the tree's shape does. 10M leaves a margin over 4.76M.
+const NULL_MOVE_DEEP: &[(&str, u64)] = &[
+    ("zugzwang.003", 40_000_000),
+    ("zugzwang.004", 5_000_000),
+    ("zugzwang.005", 10_000_000),
+];
 
 /// The transposition table size, in mebibytes, matching `bench`'s.
 const HASH_MB: usize = 16;

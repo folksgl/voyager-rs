@@ -128,6 +128,13 @@ params! {
     lmp_base: "LmpBase" = 4, 1..=20;
     /// Late move pruning's growth with depth, in hundredths of a move per depth squared (D-22).
     lmp_scale: "LmpScale" = 100, 25..=400;
+    /// The deepest depth futility pruning is tried at (D-22).
+    fut_max_depth: "FutMaxDepth" = 6, 1..=16;
+    /// Futility pruning's constant margin, in centipawns (D-22): a node's quiet moves are
+    /// skipped when its static evaluation plus `base + margin × depth` still can't reach alpha.
+    fut_base: "FutBase" = 100, 0..=500;
+    /// Futility pruning's margin per ply of depth, in centipawns (D-22).
+    fut_margin: "FutMargin" = 100, 10..=400;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

@@ -103,6 +103,10 @@ pub struct ThreadData {
     /// Whether the main search skips late quiet moves at shallow depth (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) late_move_pruning: bool,
+    /// Whether the main search skips quiet moves at a shallow node too far below alpha to
+    /// reach it (D-22). Always on in play. It can change a search's value, so the minimax test
+    /// turns it off.
+    pub(crate) futility_pruning: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -132,6 +136,7 @@ impl ThreadData {
             reverse_futility_pruning: true,
             late_move_reductions: true,
             late_move_pruning: true,
+            futility_pruning: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),
