@@ -252,9 +252,23 @@ impl<'a> Searcher<'a> {
         movegen::unmake_move(&mut self.pos, m, undo);
     }
 
+    /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
+    /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
+    /// the next move. When the window closes, the node's score is `alpha`, and it is returned
+    /// at once, without a store. It never changes the search's value, only its tree.
+    fn mate_distance_pruned(&self, ply: usize, alpha: &mut i32, beta: &mut i32) -> Option<i32> {
+        if !self.td.mate_distance_pruning {
+            return None;
+        }
+        *alpha = (*alpha).max(mated(ply));
+        *beta = (*beta).min(-mated(ply + 1));
+        (*alpha >= *beta).then_some(*alpha)
+    }
+
     /// The fail-soft value of the position at `ply`, searched to `depth` under the window
     /// `(alpha, beta)`. At the horizon, and at the ply cap, it is quiescence's value.
-    fn negamax(&mut self, ply: usize, depth: i32, mut alpha: i32, beta: i32) -> i32 {
+    /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`].
+    fn negamax(&mut self, ply: usize, depth: i32, mut alpha: i32, mut beta: i32) -> i32 {
         if depth <= 0 || ply >= MAX_PLY - 1 {
             return self.qsearch(ply, alpha, beta);
         }
@@ -271,7 +285,12 @@ impl<'a> Searcher<'a> {
             return draw_score(ply);
         }
 
+        // Before mate-distance pruning: a narrowed window doesn't make a PV node a scout.
         let pv_node = beta - alpha > 1;
+        if let Some(score) = self.mate_distance_pruned(ply, &mut alpha, &mut beta) {
+            return score;
+        }
+
         let key = self.pos.key();
         let mut tt_move = None;
         if let Some(hit) = self.shared.tt.probe(key, ply) {
@@ -303,6 +322,8 @@ impl<'a> Searcher<'a> {
             &mut keys,
         );
 
+        // The window as searched, after mate-distance pruning: a score is a bound only on the
+        // window it was searched under.
         let alpha_orig = alpha;
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;

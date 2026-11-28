@@ -43,6 +43,9 @@ move pruning → futility → internal iterative reductions → singular extensi
 Every selectivity feature ships with a UCI-exposed parameter (D-36) so it is SPSA-tunable later, and
 no selectivity feature enters without a passing SPRT (D-41).
 
+A feature with nothing to tune, mate-distance pruning first among them, registers nothing; the
+registry lands with null-move pruning (D-36, amended 2026-11-28).
+
 ## Why
 
 - Selectivity is where engines gain most of their strength and where they lose it silently. Every

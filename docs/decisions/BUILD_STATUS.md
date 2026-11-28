@@ -105,7 +105,7 @@ reconstructed later.
 | ID   | Status | Item                                                     | Decisions | Blockers    | Effort |
 | ---- | ------ | -------------------------------------------------------- | --------- | ----------- | ------ |
 | S6.0 | done   | Record the unpruned baseline                             | D-22      | S3.2, S4.6, S4.7, S4.8, S4.10 | S      |
-| S6.1 | todo   | Mate-distance pruning                                    | D-22      | S6.0        | S      |
+| S6.1 | wip    | Mate-distance pruning                                    | D-22      | S6.0        | S      |
 | S6.2 | todo   | Null-move pruning                                        | D-22      | S6.1        | M      |
 | S6.3 | todo   | Reverse futility                                         | D-22      | S6.2        | S      |
 | S6.4 | todo   | Late move reductions                                     | D-22      | S6.3        | M      |
@@ -113,7 +113,7 @@ reconstructed later.
 | S6.6 | todo   | Futility                                                 | D-22      | S6.5        | S      |
 | S6.7 | todo   | Internal iterative reductions                            | D-22      | S6.6        | S      |
 | S6.8 | todo   | Singular extensions                                      | D-22      | S6.7        | M      |
-| S6.9 | todo   | `tune` parameter registry, landing with S6.1             | D-36      | S6.0        | M      |
+| S6.9 | todo   | `tune` parameter registry, landing with S6.2             | D-36      | S6.0        | M      |
 
 ## Stage 7 - scale out
 

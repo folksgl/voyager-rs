@@ -62,8 +62,9 @@ place is the point: prose describing current state drifts the moment work starts
    D-29's first Texel pass. None of them remain.
 6. **Selectivity, one SPRT at a time** (D-22's order): mate-distance pruning → null-move pruning →
    reverse futility → late move reductions → late move pruning → futility → internal iterative
-   reductions → singular extensions. D-36's `tune` registry lands with the first of them. The unpruned
-   baseline from stage 4 is the reference point and cannot be reconstructed later.
+   reductions → singular extensions. D-36's `tune` registry lands with null-move pruning, the first
+   of them with a parameter to tune (D-36, amended 2026-11-28). The unpruned baseline from stage 4
+   is the reference point and cannot be reconstructed later.
 7. **Scale out** — Lazy SMP (D-24, now an implementation task rather than a question, since v1 owns no
    global mutable state), SPSA tuning over D-36's registry (search parameters only), and D-33's
    Syzygy.

@@ -81,6 +81,9 @@ pub struct ThreadData {
     /// longer depends on its window, which is what lets a test compare the search against a
     /// full-width reference. S6.9's `tune` registry takes over the margin itself.
     pub(crate) delta_pruning: bool,
+    /// Whether the main search prunes by mate distance (D-22). Always on in play. It never
+    /// changes a search's value, only its tree, and a test turns it off to check exactly that.
+    pub(crate) mate_distance_pruning: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Two killer moves per ply (D-21), forgotten at every new search.
@@ -100,6 +103,7 @@ impl ThreadData {
             nodes: 0,
             seldepth: 0,
             delta_pruning: true,
+            mate_distance_pruning: true,
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),

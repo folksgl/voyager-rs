@@ -496,6 +496,34 @@ mod tests {
         }
     }
 
+    #[test]
+    fn mate_distance_pruning_keeps_the_score_and_shrinks_the_tree() {
+        // (fen, depth): mates the search finds well inside its depth, so the rest of the
+        // tree is searched under a window MDP can close, and one where no mate is in reach.
+        let cases = [
+            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 6),
+            ("7k/R7/8/8/8/8/8/1R4K1 b - - 0 1", 5),
+            ("6k1/5ppp/8/8/8/8/8/R5K1 w - - 0 1", 5),
+            ("8/7K/8/8/8/8/R7/7k w - - 0 1", 6),
+            (crate::bench::POSITIONS[0], 4),
+        ];
+        let mut shrank = false;
+        for (fen, depth) in cases {
+            let root = fen::parse(fen).unwrap();
+            let search = |pruning| {
+                let mut td = ThreadData::new();
+                td.mate_distance_pruning = pruning;
+                run_with(&root, &to_depth(depth), &Signals::new(), td)
+            };
+            let (with, without) = (search(true), search(false));
+            assert_eq!(with.scores, without.scores, "{fen}");
+            assert_eq!(with.result.best, without.result.best, "{fen}");
+            assert!(with.nodes <= without.nodes, "{fen}");
+            shrank |= with.nodes < without.nodes;
+        }
+        assert!(shrank, "mate-distance pruning cut nothing");
+    }
+
     /// The position after playing `tokens` from `fen`, and the keys of every position before
     /// it: what `control::Game` hands the search.
     fn played(fen: &str, tokens: &[&str]) -> (Position, Vec<Key>) {

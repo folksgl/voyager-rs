@@ -41,6 +41,16 @@ One constraint the options never stated: **`tune` options must not appear in a r
 output** (see INVARIANTS) — two builds that advertise different option sets are two different engines
 to a harness, and `bench` comparability depends on there being one release surface.
 
+## Amendment
+
+**Amended 2026-11-28: a selectivity feature with nothing to tune registers nothing, and the
+registry lands with null-move pruning (S6.2).** Mate-distance pruning, the first of D-22's eight,
+has no margin, depth threshold or other parameter: its bounds are the mate scores themselves. A
+0/1 switch would satisfy "every selectivity feature ships with a registered parameter" to the
+letter and give SPSA nothing to search over. So the rule reads "every margin and threshold a
+selectivity feature introduces is registered". The registry (S6.9) is built with the first feature
+that has one, null move (its reduction and minimum depth), instead of with S6.1.
+
 ## Why
 
 - Deciding the registry now means new pruning margins are automatically tunable rather than hardcoded
