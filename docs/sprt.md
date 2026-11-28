@@ -25,42 +25,46 @@ wrong ones. `--dry-run` prints the exact fastchess command. Each test runs in
 `games.pgn`. The exit status is 0 for a pass (H1 accepted), 1 for a fail (H0), an
 inconclusive run or a fastchess error, and 2 for a usage error.
 
-## Running one on AWS
+## Running one: OpenBench on AWS
 
-A test can run for hours, so it normally runs on a rented Spot instance rather than this machine:
-`tools/sprt-aws/` (D-41's amendment). The instance runs this same driver, with D-41's settings
-fixed in it. It resumes from fastchess's saved state (`sprt --resume`) after an interruption,
-and costs about $1–3 for a typical test, about $5 for one that runs to the 40,000-game cap. The instance types are limited to one CPU family so a resume
-never changes the per-core speed.
+Tests run on Voyager's self-hosted OpenBench (D-41's amendment, `tools/openbench-aws/`), not on
+this machine. While a test is active, up to five c8a Spot workers (240 cores) play it, so a
+typical SPRT takes minutes.
 
 ```sh
-tools/sprt-aws/sprt-aws stage --run NAME --base BASE_COMMIT --bounds nonreg   # new = working tree
-tools/sprt-aws/sprt-aws launch --run NAME
-tools/sprt-aws/sprt-aws status --run NAME --watch 600
-tools/sprt-aws/sprt-aws pull --run NAME                                    # prints the Results row
+git push origin my-patch                                    # OpenBench builds from GitHub
+tools/openbench-aws/ob up                                   # start the server if it stopped
+tools/openbench-aws/ob test --dev my-patch --preset nonreg  # or default (gain); base is main
+tools/openbench-aws/ob ui                                   # watch at http://localhost:8000
 ```
 
-`tools/sprt-aws/README.md` has the setup, the S3 layout and what to do when a run fails.
+Both branch heads need a `Bench:` line. The presets in `tools/openbench-aws/openbench/Voyager.json`
+carry every setting below, and `tools/openbench-aws/README.md` has the rest.
+`examples/sprt.rs` runs the same settings locally for short checks.
 
 ## The settings (CONSTANTS, D-41)
 
 | Setting | Value |
 | --- | --- |
-| Tool | fastchess alpha 1.8.3 (`20261125-07fc150`): `/usr/local/bin/fastchess` locally; on AWS a static release build of the same commit (`sprt-aws build-fastchess`) |
-| Time control | 8 s + 0.08 s; 1 thread and 16 MiB hash per engine |
-| Bounds | gain `[0, 10]`, non-regression `[-10, 0]`, **logistic** Elo |
+| Tool | OpenBench at `8b53673` (its client builds fastchess `87bf681`, AndyGrant's fork); locally `examples/sprt.rs` drives fastchess alpha 1.8.3 (`20261125-07fc150`) |
+| Time control | 8 s + 0.08 s at the reference speed: a c8a's bench under full load, 2.77M nps. OpenBench scales each worker's clock by its own bench (plus its 250 ms time margin). 1 thread and 16 MiB hash per engine |
+| Bounds | gain `[0, 20]`, non-regression `[-20, 0]`, **normalized** Elo, pentanomial (logistic `[0, 10]` until 2026-11-28; the same resolution) |
 | Error rates | α = β = 0.05 (LLR bounds ±2.94) |
 | Openings | `8moves_v3.pgn`, random order (`-srand` seed printed per test), each opening played twice with colours reversed |
 | Adjudication | draw after move 40 once 8 consecutive moves score within 10 cp; resign once 3 consecutive moves score ≥ 600 cp for both engines |
-| Concurrency | about one game per physical core: half the hardware threads by default locally (6 on this machine); on AWS's c8a (no SMT) the core count minus 2, e.g. 62 on a c8a.16xlarge |
-| Hardware | where the test ran: local, or a c8a (AMD Zen 5) Spot instance via `tools/sprt-aws/`. Both engines always share it. The Results table records it |
-| Cap | 20,000 pairs (40,000 games); hitting it is reported as inconclusive |
+| Concurrency | one game per physical core: 48 on each c8a.12xlarge worker (no SMT), up to 5 workers; locally, half the hardware threads |
+| Hardware | c8a (AMD EPYC 9R45, Zen 5) Spot workers. Both engines always share a machine. The Results table records it |
+| Cap | 20,000 pairs (40,000 games), enforced by the OpenBench scaler; hitting it is reported as inconclusive |
 
 **The Elo model was settled on 2026-11-27.** CONSTANTS gave the bounds without a unit, and
 fastchess defaults to normalized Elo. Read in nElo, `[0, 10]` would detect only very large
 changes; Fishtest's bounds are about `[0, 2]` nElo. The bounds mean plain (logistic) Elo, the
 reading CONSTANTS appears to intend and the right coarseness for an engine whose early patches
 gain a lot.
+
+**Amended 2026-11-28: normalized Elo after all.** OpenBench's SPRT has only the normalized model,
+and nElo doesn't move with the draw rate. One logistic Elo is about 2.2 nElo at Voyager's draw
+rate, so the bounds became `[0, 20]` / `[-20, 0]` nElo, the same resolution.
 
 ## The opening book
 
@@ -95,7 +99,14 @@ second, by adjudication on the stub's static-eval scores.
 
 ## Results
 
-None yet. The first entry is S6.0's unpruned baseline (D-22).
+Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bounds are nElo.
 
 | Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict | Hardware |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-28 | Calibration: main vs itself (OpenBench test 1) | `c61e1bc` | gain `[0, 20]` | 948 | −5.1 ± 12.7 | −2.98 | **H0** (expected) | 5× c8a/c7a.12xlarge, nps ref 2.4M; one worker terminated mid-test |
+| 2026-11-28 | S4.9 (1/2) `8e2cfb5`: the bulk path reads history late (test 2) | `c61e1bc` | nonreg `[−20, 0]` | 946 | +5.9 ± 13.0 | +3.14 | **H1** (pass) | 5× c8a/c7a.12xlarge, nps ref 2.4M |
+
+Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
+8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
+the same search effort on both. Since then the reference has been the c8a itself, which plays
+exactly 8+0.08.

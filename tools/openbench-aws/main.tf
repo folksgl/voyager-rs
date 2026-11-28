@@ -219,6 +219,12 @@ resource "aws_iam_role_policy" "server" {
     Statement = [
       { Effect = "Allow", Action = ["ssm:GetParameter"], Resource = "arn:aws:ssm:${var.region}:${data.aws_caller_identity.me.account_id}:parameter${local.params}/*" },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.ob.arn}/config/*" },
+      {
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = aws_s3_bucket.ob.arn
+        Condition = { StringLike = { "s3:prefix" = ["config/*"] } }
+      },
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.ob.arn}/backups/*" },
       { Effect = "Allow", Action = ["autoscaling:DescribeAutoScalingGroups"], Resource = "*" },
       {

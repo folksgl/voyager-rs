@@ -145,17 +145,17 @@ header of each file in `crates/voyager/tests/data/*.epd`.
 ## Strength testing (SPRT)
 
 D-41: no functional patch merges without a passing SPRT. `examples/sprt.rs` drives `fastchess`
-with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book, logistic
-Elo bounds `[0, 10]` (or `[-10, 0]` with `--bounds nonreg`), adjudication on. How to build the
+with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book,
+normalized-Elo bounds `[0, 20]` (or `[-20, 0]` with `--bounds nonreg`), adjudication on. How to build the
 base engine, where the book comes from and the results log are in `docs/sprt.md`.
 
 ```sh
 cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
 ```
 
-A test takes hours, so it normally runs on one AWS Spot instance, resuming after interruptions:
-`tools/sprt-aws/sprt-aws stage --run NAME --base COMMIT --bounds nonreg`, then `launch`,
-`status` and `pull`. See `tools/sprt-aws/README.md`.
+Tests normally run on Voyager's self-hosted OpenBench on AWS Spot, where 240 cores finish a
+typical SPRT in minutes: push the branch, then `tools/openbench-aws/ob test --dev BRANCH --preset
+nonreg`. See `tools/openbench-aws/README.md` and `docs/sprt.md`.
 
 ## Bench
 

@@ -112,8 +112,9 @@ Two examples answer the questions criterion can't. `examples/timing.rs` is D-44'
 protocol: median of repeated runs, node count checked first, A/B in ABBA order. Any change
 claimed as a speedup goes through it. `examples/sprt.rs` drives fastchess with D-41's
 settings fixed, and every functional patch needs a pass; results go in `docs/sprt.md`. Both
-are documented in README.md. **Never run an SPRT on this machine**: it takes hours. Run it on
-AWS Spot with `tools/sprt-aws/sprt-aws` (stage, launch, status, pull; see its README.md).
+are documented in README.md. **Never run an SPRT on this machine.** Run it on the self-hosted
+OpenBench: push the branch, then `tools/openbench-aws/ob test --dev BRANCH --preset nonreg|default`
+(see its README.md). Creating billable AWS resources still needs the user's go-ahead.
 
 `target/release/voyager bench` is D-39's functional signature: one `Nodes searched` total over
 the committed positions at `bench::DEPTH`. A functional commit puts its new count in the

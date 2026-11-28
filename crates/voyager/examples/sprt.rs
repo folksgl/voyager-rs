@@ -12,9 +12,13 @@
 //! - Time control 8 s + 0.08 s, one thread and 16 MiB hash for each engine.
 //! - The harness supplies the 8-move balanced book `8moves_v3.pgn`, in random order and played
 //!   in colour-reversed pairs. The engine never has a book (D-32).
-//! - SPRT in logistic Elo with alpha = beta = 0.05:
-//!   - `gain` bounds [0, 10], for a patch claiming strength (the default);
-//!   - `nonreg` bounds [-10, 0], for a patch that only has to do no harm.
+//! - SPRT in normalized Elo, `OpenBench`'s model, with alpha = beta = 0.05 (D-41, amended
+//!   2026-11-28):
+//!   - `gain` bounds [0, 20], for a patch claiming strength (the default);
+//!   - `nonreg` bounds [-20, 0], for a patch that only has to do no harm.
+//!
+//!   Tests normally run on `tools/openbench-aws/`. This driver is for short local runs, with
+//!   the same settings, so its results mean the same thing.
 //! - Adjudication on:
 //!   - a draw after move 40, once 8 consecutive moves score within 10 cp;
 //!   - a resignation once 3 consecutive moves score 600 cp or more, as seen by both engines.
@@ -71,18 +75,18 @@ const AUTOSAVE_GAMES: &str = "10";
 /// Which of D-41's SPRT hypotheses pairs is being tested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Bounds {
-    /// [0, 10]: the patch gains strength.
+    /// [0, 20] nElo: the patch gains strength.
     Gain,
-    /// [-10, 0]: the patch loses none.
+    /// [-20, 0] nElo: the patch loses none.
     NonRegression,
 }
 
 impl Bounds {
-    /// `(elo0, elo1)` in logistic Elo.
+    /// `(elo0, elo1)` in normalized Elo.
     fn elo(self) -> (&'static str, &'static str) {
         match self {
-            Self::Gain => ("0", "10"),
-            Self::NonRegression => ("-10", "0"),
+            Self::Gain => ("0", "20"),
+            Self::NonRegression => ("-20", "0"),
         }
     }
 }
@@ -231,7 +235,7 @@ fn fastchess_args(options: &Options, new: &Path, base: &Path, book: &Path) -> Ve
         format!("elo1={elo1}"),
         format!("alpha={ALPHA}"),
         format!("beta={BETA}"),
-        "model=logistic".to_owned(),
+        "model=normalized".to_owned(),
         "-draw".to_owned(),
         "movenumber=40".to_owned(),
         "movecount=8".to_owned(),
@@ -347,7 +351,7 @@ fn run(options: &Options) -> Result<bool, String> {
 
     let (elo0, elo1) = options.bounds.elo();
     println!(
-        "sprt: D-41, [{elo0}, {elo1}] logistic Elo, alpha {ALPHA}, beta {BETA}, tc {TIME_CONTROL}"
+        "sprt: D-41, [{elo0}, {elo1}] normalized Elo, alpha {ALPHA}, beta {BETA}, tc {TIME_CONTROL}"
     );
     println!("  new   {}", new.display());
     println!("  base  {}", base.display());
@@ -508,8 +512,8 @@ mod tests {
     #[test]
     fn the_command_carries_d41s_settings() {
         for (bounds, flag, elo0, elo1) in [
-            ("gain", "gain", "elo0=0", "elo1=10"),
-            ("nonreg", "nonreg", "elo0=-10", "elo1=0"),
+            ("gain", "gain", "elo0=0", "elo1=20"),
+            ("nonreg", "nonreg", "elo0=-20", "elo1=0"),
         ] {
             let options = parse(&["--bounds", flag, "b", "n"]).expect("valid");
             let args = fastchess_args(
@@ -528,7 +532,7 @@ mod tests {
                 "-repeat",
                 elo0,
                 elo1,
-                "alpha=0.05 beta=0.05 model=logistic",
+                "alpha=0.05 beta=0.05 model=normalized",
                 "-draw movenumber=40 movecount=8 score=10",
                 "-resign movecount=3 score=600 twosided=true",
                 "-autosaveinterval 10",

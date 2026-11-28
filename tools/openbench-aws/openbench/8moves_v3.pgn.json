@@ -1,4 +1,5 @@
 {
-    "sha": "5835239f88cc2c7511b177c32392a69f3ede21819cf0616f80a7f907cd21d17e",
+    "_comment": "OpenBench's client hashes the book after reading it in text mode, which turns this file's CRLF line endings into LF. So this is the sha256 of the LF-normalized text. The same file's raw-bytes sha256, the one docs/sprt.md records, is 5835239f88cc2c7511b177c32392a69f3ede21819cf0616f80a7f907cd21d17e.",
+    "sha": "04fcce1488a94f3b7795cef6f74d89016eb278328897c1018e6162c5967273f5",
     "source": "https://raw.githubusercontent.com/official-stockfish/books/master/8moves_v3.pgn.zip"
 }

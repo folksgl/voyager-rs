@@ -45,14 +45,40 @@ like any other functional change.
 
 ## Amendment
 
-**Amended 2026-11-28: the harness also runs on rented Spot hardware.** The settings above are
-unchanged. Only the machine is. A test takes hours, and the local machine can't be given up for
-that long. `tools/sprt-aws/` runs the same `examples/sprt.rs` on one c8a Spot instance: AMD
-Zen 5, one core per vCPU, the core count minus 2 games at a time. It resumes from fastchess's
-saved state after a Spot interruption and keeps to one CPU family, so per-core speed doesn't
-change mid-test. Both engines always share the hardware, which is what an SPRT compares.
-`docs/sprt.md` records the hardware of each result. The self-hosted OpenBench this decision
-plans for, once more than one machine is available, is still the later step.
+**Amended 2026-11-28: the harness is the self-hosted OpenBench, on AWS Spot, with bounds in
+normalized Elo.** "More than one machine" arrived as rented Spot capacity. A test takes hours on
+the development machine, which can't be given up for that long. `tools/openbench-aws/` runs
+upstream OpenBench, pinned to a commit:
+- a private server that stops itself when idle;
+- 0–5 c8a.12xlarge Spot workers (Zen 5, one core per vCPU, 240 cores), started only while a
+  test is active.
+
+A typical SPRT now takes minutes, at about $0.012 a core-hour.
+
+- **Bounds are normalized Elo**, the only model OpenBench's SPRT has (its `stats.py`
+  `PentanomialSPRT`): gain `[0, 20]`, non-regression `[-20, 0]`.
+  - The 2026-11-27 settlement had read CONSTANTS' unitless `[0, 10]` as logistic Elo. At
+    Voyager's draw rate one logistic Elo is about 2.2 nElo (smoke run: −10.4 Elo = −22.8 nElo),
+    so `[0, 20]` nElo keeps the resolution the logistic bounds gave.
+  - nElo doesn't depend on the draw rate, which logistic Elo does.
+  - `examples/sprt.rs` uses the same bounds with fastchess's `model=normalized`, so a local
+    test means the same thing.
+- **Time control.** 8+0.08 is defined on the reference speed, a c8a's bench under full load
+  (`nps` 2,770,000 in `openbench/Voyager.json`). OpenBench scales each machine's clock by its
+  own bench, so every worker spends the same search effort. Because a slower core then plays
+  longer games, the workers are c8a only: a c7a cost about 1.9× as much per game.
+- **The cap** (20,000 pairs) is enforced by `tools/openbench-aws`'s scaler. OpenBench caps
+  only fixed-game tests.
+- **The rest is unchanged:**
+  - the book (`8moves_v3.pgn`, the same file);
+  - adjudication;
+  - Threads=1, Hash=16;
+  - α = β = 0.05;
+  - "no functional patch merges without a passing SPRT".
+
+The calibration on 2026-11-28 was an identical-engine test, which accepted H0 in 948 games
+while one worker was terminated mid-test. Then S4.9's first commit passed its non-regression
+test in 946 games. `docs/sprt.md` records both.
 
 ## Why
 

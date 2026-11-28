@@ -72,8 +72,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 
 | Value | Meaning | Owner |
 | --- | --- | --- |
-| `[0, 10]` / `[-10, 0]` | SPRT bounds for gainers / non-regressions, in **logistic** Elo (fastchess `model=logistic`; settled 2026-11-27), α = β = 0.05 | D-41 |
-| `[0, 5]` / `[-5, 0]`, then `[0, 3]` / `[-3, 1]` | Tightened bounds inside the top 200, then the top 30 | D-41 |
+| `[0, 20]` / `[-20, 0]` | SPRT bounds for gainers / non-regressions, in **normalized** Elo (OpenBench's pentanomial SPRT; fastchess `model=normalized` locally), α = β = 0.05. Amended 2026-11-28 from logistic `[0, 10]` / `[-10, 0]`, the same resolution at Voyager's draw rate | D-41 |
+| `[0, 10]` / `[-10, 0]`, then `[0, 6]` / `[-6, 2]` (nElo) | Tightened bounds inside the top 200, then the top 30 (the logistic `[0, 5]`, `[0, 3]` rescaled by about 2.2) | D-41 |
 | ~8s + 0.08s | STC self-play time control, adjudication on | D-41 |
 | 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
 | draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |

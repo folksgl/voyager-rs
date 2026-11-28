@@ -12,6 +12,9 @@ USAGE="usage: ob COMMAND
   ui              open the web UI at http://localhost:8000 (an SSM port-forward; Ctrl-C ends it)
   password        print the admin account's password
   status          the server, the workers and this month's cost
+  test --dev BRANCH [--base BRANCH] [--preset default|nonreg] [--info TEXT]
+                  create and approve an SPRT from a Voyager.json preset (base defaults to main);
+                  both branches must be pushed, and each bench comes from its Bench: line
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
   logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
   down            stop the workers and the server now"
@@ -149,6 +152,66 @@ status() {
     awk '{printf "this month: $%.2f (Cost Explorer lags by up to a day)\n", $1}'
 }
 
+# The bench a pushed branch's head commit records in its message (D-39).
+branch_bench() {
+  git -C "$HERE/../.." fetch -q origin "$1" || die "can't fetch $1 from origin: is it pushed?"
+  git -C "$HERE/../.." log -1 --format=%B FETCH_HEAD | sed -n 's/^Bench: *//p' | tail -1
+}
+
+test_create() {
+  local dev= base=main preset=default info=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dev) dev=$2 ;;
+      --base) base=$2 ;;
+      --preset) preset=$2 ;;
+      --info) info=$2 ;;
+      *) die "test: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [ -n "$dev" ] || die "test: --dev is required"
+  load
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  local engine=$HERE/openbench/Voyager.json dev_bench base_bench form
+  jq -e --arg p "$preset" '.test_presets[$p]' "$engine" >/dev/null || die "no preset $preset in Voyager.json"
+  dev_bench=$(branch_bench "$dev")
+  base_bench=$(branch_bench "$base")
+  [ -n "$dev_bench" ] && [ -n "$base_bench" ] || die "both branch heads need a Bench: line"
+  echo "ob: dev $dev (bench $dev_bench) vs base $base (bench $base_bench), preset $preset"
+  # Every setting comes from the preset, so D-41's settings live in one file.
+  form=$(jq -c --arg p "$preset" --arg dev "$dev" --arg base "$base" --arg db "$dev_bench" \
+    --arg bb "$base_bench" --arg info "$info" '
+    .test_presets[$p] as $t | .nps as $nps | .source as $repo | {
+      dev_engine: "Voyager", dev_repo: $repo, dev_branch: $dev, dev_bench: $db, dev_network: "",
+      dev_options: $t.both_options, dev_time_control: $t.both_time_control,
+      base_engine: "Voyager", base_repo: $repo, base_branch: $base, base_bench: $bb, base_network: "",
+      base_options: $t.both_options, base_time_control: $t.both_time_control,
+      test_mode: "SPRT", test_bounds: $t.test_bounds, test_confidence: $t.test_confidence,
+      test_max_games: "", book_name: $t.book_name, upload_pgns: $t.upload_pgns,
+      priority: "0", throughput: "1000", workload_size: ($t.workload_size | tostring),
+      syzygy_wdl: $t.syzygy_wdl, syzygy_adj: $t.syzygy_adj, win_adj: $t.win_adj, draw_adj: $t.draw_adj,
+      scale_method: "BASE", scale_nps: ($nps | tostring), isa_regex: ".", uarch_regex: ".",
+      info: $info}' "$engine")
+  on_server "echo $(base64 -w0 <<<"$form") | base64 -d >/tmp/ob-test.json
+export AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION
+OB_PW=\$(aws ssm get-parameter --name $PARAMS/admin-password --with-decryption --query Parameter.Value --output text) \\
+/opt/openbench/venv/bin/python - <<'PY'
+import json, os, re, requests
+form = json.load(open('/tmp/ob-test.json'))
+form.update(username='admin', password=os.environ['OB_PW'], action='CREATE_TEST')
+session = requests.Session()
+reply = session.post('http://127.0.0.1:8000/scripts/', data=form)
+if reply.url.rstrip('/').endswith('/index'):
+    print('created and approved')
+else:
+    found = re.search(r'class=\"error-message\">\\s*<pre>(.*?)</pre>', reply.text, re.S)
+    print('rejected: ' + (found.group(1).strip() if found else reply.url))
+    raise SystemExit(1)
+PY"
+  echo "ob: the scaler starts the workers within about 2 minutes. Watch it in ob ui, or ob status."
+}
+
 reconfigure() {
   load
   [ "$(server_state)" = running ] || die "the server is stopped: ob up"
@@ -183,6 +246,7 @@ case $command in
   password) password ;;
   status) status ;;
   reconfigure) reconfigure ;;
+  test) test_create "$@" ;;
   logs) logs "$@" ;;
   down) down ;;
   help | -h | --help) echo "$USAGE" ;;

@@ -1,6 +1,6 @@
 {
     "private": true,
-    "nps": 2400000,
+    "nps": 2770000,
     "source": "https://github.com/folksgl/voyager-rs",
     "build": {
         "compilers": ["cargo"],
