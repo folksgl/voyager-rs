@@ -36,8 +36,9 @@
 //!
 //! Late quiet moves are searched shallower: past the first few legal moves at a node, a quiet
 //! move that doesn't give check gets a null-window scout reduced by D-22's table
-//! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. Not here
-//! yet: late move pruning through singular extensions.
+//! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. At a shallow
+//! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
+//! moves are skipped (late move pruning). Not here yet: futility through singular extensions.
 
 use std::time::Instant;
 
@@ -423,6 +424,16 @@ impl<'a> Searcher<'a> {
         reduction.min(depth - 2).max(0)
     }
 
+    /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it
+    /// skips its remaining quiet moves ([`late_move_limit`]), or `None` if it never does: with
+    /// the switch off, at a PV node, or in check.
+    fn late_move_pruning_limit(&self, depth: i32, pv_node: bool, in_check: bool) -> Option<usize> {
+        if !self.td.late_move_pruning || pv_node || in_check {
+            return None;
+        }
+        late_move_limit(depth, self.td.params)
+    }
+
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
     /// `ply`. Nothing is worse than being mated here, and nothing is better than mating with
     /// the next move. When the window closes, the node's score is `alpha`, and it is returned
@@ -441,7 +452,9 @@ impl<'a> Searcher<'a> {
     /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`]. After
     /// the table probe, a non-PV node out of check may be cut by reverse futility
     /// ([`Self::reverse_futility_pruned`]) or by a null move ([`Self::null_move_pruned`]).
-    /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]).
+    /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]), and at a shallow
+    /// non-PV node out of check, skipped once enough moves have been searched
+    /// ([`Self::late_move_pruning_limit`]).
     #[allow(
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
@@ -523,8 +536,9 @@ impl<'a> Searcher<'a> {
         let mut best_move = Move::NONE;
         let mut legal: usize = 0;
         let mut refreshed = false;
+        let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
         for i in 0..count {
-            // `moves[..i]` is the order searched so far, with illegal moves blanked out.
+            // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
             let m = ordering::pick_bulk(
                 &self.pos,
                 &self.td.history,
@@ -533,6 +547,17 @@ impl<'a> Searcher<'a> {
                 i,
                 &mut refreshed,
             );
+            // Late move pruning, before the legality test it would make unneeded. `legal`
+            // counts the moves searched here, all of which passed `is_legal` (INVARIANT 17).
+            // Only once something searched isn't a forced loss, which also means `legal > 0`.
+            if prune_limit.is_some_and(|limit| legal >= limit)
+                && best_score > -TB_WIN_IN_MAX_PLY
+                && ordering::is_quiet(m)
+            {
+                // Never searched, so not a quiet that failed to cut: history mustn't punish it.
+                moves[i] = Move::NONE;
+                continue;
+            }
             if !movegen::is_legal(&self.pos, &check_info, m) {
                 moves[i] = Move::NONE;
                 continue;
@@ -822,6 +847,17 @@ fn reverse_futility(static_eval: i32, beta: i32, depth: i32, params: Params) -> 
     (bound >= beta).then_some(bound)
 }
 
+/// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it skips
+/// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, or `None` deeper than
+/// `LmpMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
+fn late_move_limit(depth: i32, params: Params) -> Option<usize> {
+    if depth > params.lmp_max_depth() {
+        return None;
+    }
+    let limit = params.lmp_base() + params.lmp_scale() * depth * depth / 100;
+    usize::try_from(limit.max(1)).ok()
+}
+
 /// Whether the side to move has a piece other than pawns and the king: null-move pruning's
 /// zugzwang guard (D-22), read from D-10's incremental counts.
 fn has_non_pawn_material(position: &Position) -> bool {
@@ -1003,6 +1039,30 @@ mod tests {
         for (fen, expected) in cases {
             assert_eq!(value(fen, 2), expected, "{fen}");
         }
+    }
+
+    #[test]
+    fn late_move_limit_grows_with_depth() {
+        let params = Params::default();
+        for (depth, expected) in [(1, Some(5)), (2, Some(8)), (3, Some(13)), (6, Some(40))] {
+            assert_eq!(late_move_limit(depth, params), expected, "depth {depth}");
+        }
+        assert_eq!(late_move_limit(params.lmp_max_depth() + 1, params), None);
+    }
+
+    #[cfg(feature = "tune")]
+    #[test]
+    fn late_move_limit_is_at_least_one() {
+        let index = |name: &str| {
+            crate::search::REGISTRY
+                .iter()
+                .position(|p| p.name == name)
+                .unwrap()
+        };
+        let mut params = Params::default();
+        params.set(index("LmpBase"), 1);
+        params.set(index("LmpScale"), 25);
+        assert_eq!(late_move_limit(1, params), Some(1));
     }
 
     #[test]

@@ -121,6 +121,13 @@ params! {
     lmr_min_depth: "LmrMinDepth" = 3, 1..=8;
     /// How many legal moves a node searches in full before it reduces any (D-22).
     lmr_min_moves: "LmrMinMoves" = 3, 1..=16;
+    /// The deepest depth late move pruning is tried at (D-22).
+    lmp_max_depth: "LmpMaxDepth" = 6, 1..=16;
+    /// Late move pruning's constant term (D-22): a node searches `base + scale × depth² / 100`
+    /// legal moves before it skips its remaining quiet moves.
+    lmp_base: "LmpBase" = 4, 1..=20;
+    /// Late move pruning's growth with depth, in hundredths of a move per depth squared (D-22).
+    lmp_scale: "LmpScale" = 100, 25..=400;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

@@ -57,6 +57,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | trunc(0.50 + ln(depth) × ln(moves) / 2.00) | Late move reduction table, by depth and legal-move number (both capped at 63): `LmrBase` (50 hundredths, `tune` 0–300) and `LmrDivisor` (200 hundredths, `tune` 100–600); one ply less at PV nodes, clamped so the scout stays at depth ≥ 1 (S6.4) | D-22 |
 | 3 | `LmrMinDepth`: the shallowest depth late quiet moves are reduced at (S6.4); `tune`, 1–8 | D-22 |
 | 3 | `LmrMinMoves`: legal moves searched in full at a node before any is reduced; captures, promotions, checks and evasions are never reduced (S6.4); `tune`, 1–16 | D-22 |
+| max(1, 4 + 1.00 × depth²) | Late move pruning: legal moves searched at a non-PV node out of check before its remaining quiet moves are skipped, and only once something searched isn't a forced loss: `LmpBase` (4, `tune` 1–20) and `LmpScale` (100 hundredths, `tune` 25–400); 5, 8, 13, 20, 29, 40 at depths 1–6 (S6.5) | D-22 |
+| 6 | `LmpMaxDepth`: the deepest depth late move pruning is tried at (S6.5); `tune`, 1–16 | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |
