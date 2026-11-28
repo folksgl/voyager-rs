@@ -25,7 +25,7 @@ refs:
 
 ## Decision
 
-v1 exposes `Hash`, `Threads` (capped at 1 until D-24's Lazy SMP ships), `Move Overhead`, and `Ponder`
+v1 exposes `Hash`, `Threads` (capped at 1 until D-24's Lazy SMP shipped, amended below), `Move Overhead`, and `Ponder`
 (defaults and ranges in CONSTANTS). `MultiPV` and `SyzygyPath` appear when those features land.
 `UCI_Chess960` never appears, per D-3. **There is no `EvalFile` option** (amended 2026-10-02 by
 D-25): the net is embedded, and a runtime-loaded net would make `bench` depend on a file outside the
@@ -50,6 +50,11 @@ has no margin, depth threshold or other parameter: its bounds are the mate score
 letter and give SPSA nothing to search over. So the rule reads "every margin and threshold a
 selectivity feature introduces is registered". The registry (S6.9) is built with the first feature
 that has one, null move (its reduction and minimum depth), instead of with S6.1.
+
+**Amended 2026-11-28: `Threads` goes up to 1024 (S7.1).** D-24's Lazy SMP has shipped, so the cap
+is lifted, and the option surface is otherwise unchanged, as this record intended. The upper bound
+is a choice, not a measurement: it matches Stockfish's, and each thread's `ThreadData` is under a
+megabyte.
 
 ## Why
 

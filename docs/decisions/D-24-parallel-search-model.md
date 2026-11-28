@@ -57,6 +57,28 @@ When Lazy SMP arrives it is spawning threads and adding a `Threads` UCI option. 
 SMP: threads search the same root at varied depths and orderings, communicating only through the
 shared table.
 
+## Amendment
+
+**Amended 2026-11-28: Lazy SMP ships (S7.1), and each helper publishes its node count.** `info
+nodes`, `nps` and `go nodes` count every thread's nodes, as GUIs expect and as Stockfish does. The
+main thread can't read another thread's `ThreadData`, so each helper also writes its count to its
+own `AtomicU64` at every 1024-node poll. That makes these counters a third piece of shared state,
+next to the table and the stop flag. They are control state, not search data:
+- a thread writes only its own counter, with `Relaxed` stores;
+- only the main thread reads them, for reporting and the node limit;
+- nothing the search decides depends on them.
+
+The shipped scheme (`search::smp`):
+- The thread that runs `go` is the **main** thread. It alone keeps the clock, sends `info` and
+  chooses `bestmove` (its own result: there is no voting).
+- **Helpers** run the same iterative-deepening loop over their own `ThreadData`, with no clock
+  and no node limit. Nothing varies their depths or move order on purpose: their timing and the
+  shared table do that. Depth skipping and voting are left to later SPRTs.
+- When the main thread finishes, it raises the stop flag, and every helper is joined before the
+  `bestmove` goes out. A drop guard raises the flag even if the main thread panics, and a
+  helper that panics is joined and dropped without losing the main thread's result.
+- `Threads=1` takes the single-threaded path unchanged, so D-39's `bench` doesn't move.
+
 ## Why
 
 - Single-threaded v1 is measurement, not conservatism: SPRT results (D-41) come faster per core from

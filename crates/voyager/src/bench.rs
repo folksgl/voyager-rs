@@ -55,10 +55,9 @@
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::control::SEARCH_STACK;
 use crate::eval::Network;
 use crate::notation::fen;
-use crate::search::{self, Limits, Shared, Signals, ThreadData, TranspositionTable};
+use crate::search::{self, Limits, SEARCH_STACK, Shared, Signals, ThreadData, TranspositionTable};
 
 /// The depth `bench` searches every position to. Part of the signature (INVARIANT 35).
 pub const DEPTH: u32 = 12;

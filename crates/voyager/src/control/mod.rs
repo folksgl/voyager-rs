@@ -4,7 +4,7 @@
 //! the binary target. It owns:
 //! - the [`Game`] (root, moves and repetition keys)
 //! - the [`Options`]
-//! - the transposition table and the per-thread state
+//! - the transposition table and the per-thread state of every search thread
 //! - the search (and perft) worker thread
 //!
 //! It owns no I/O. Commands arrive as typed values on an [`Input`] channel, and every line it
@@ -15,9 +15,10 @@
 //! - the control loop, [`Engine::run`], receives them
 //! - the writer in `main.rs` is the only receiver of the [`Sink`]
 //!
-//! `go` spawns a worker with an explicit stack size (INVARIANT 21). The worker sends the
-//! `info` lines and exactly one `bestmove` (INVARIANT 32), then hands its [`ThreadData`] back
-//! when joined. The control loop never waits on a search except to stop one, so `stop`,
+//! `go` spawns a worker with an explicit stack size (INVARIANT 21). The worker is the search's
+//! main thread: with `Threads` above 1 it spawns the helpers and joins them before it returns
+//! (Lazy SMP, D-24). It sends the `info` lines and exactly one `bestmove` (INVARIANT 32), then
+//! hands the [`ThreadSet`] back when joined. The control loop never waits on a search except to stop one, so `stop`,
 //! `ponderhit` and `quit` are handled the moment they arrive, however deep the search is.
 //! `stop`, `quit`, `ucinewgame`, a closed input channel and dropping the [`Engine`] all raise
 //! the shared stop flag and join, so none of them can deadlock against a running search.
@@ -36,7 +37,9 @@ pub use options::{Changed, OptionError, Options};
 use crate::board::Color;
 use crate::eval::{Network, score};
 use crate::movegen::{self, Move};
-use crate::search::{self, Limits, Report, Shared, Signals, ThreadData, TranspositionTable};
+use crate::search::{
+    self, Limits, Report, SEARCH_STACK, Shared, Signals, ThreadSet, TranspositionTable,
+};
 use crate::uci::{self, Command, Go, Info, Response, Score, UciParseError};
 
 /// Where the engine's output goes: one [`Response`] per wire line. The control loop and the
@@ -51,9 +54,6 @@ pub type Sink = Sender<Response>;
 /// drops blank lines and passes everything else on, so the control loop, which knows whether
 /// `debug` is on, decides what to report.
 pub type Input = Result<Command, UciParseError>;
-
-/// The worker's stack: 8 MiB rather than Rust's 2 MiB default (D-24, CONSTANTS).
-pub(crate) const SEARCH_STACK: usize = 8 * 1024 * 1024;
 
 /// What `id` reports.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,9 +91,9 @@ pub struct Engine {
     tt: Arc<TranspositionTable>,
     /// The stop and ponder flags, shared with the search thread (D-37).
     signals: Arc<Signals>,
-    /// The worker's private state while no worker runs. A running worker owns it, and it
-    /// comes back when the worker is joined.
-    td: Option<Box<ThreadData>>,
+    /// Every search thread's private state while no worker runs. A running worker owns it,
+    /// and it comes back when the worker is joined.
+    threads: Option<ThreadSet>,
     /// The running (or finished but not yet joined) search or perft.
     search: Option<Worker>,
 }
@@ -111,8 +111,8 @@ enum Work {
 struct Worker {
     /// What it is doing.
     work: Work,
-    /// The thread, which hands its [`ThreadData`] back when joined.
-    handle: JoinHandle<Box<ThreadData>>,
+    /// The thread, which hands the [`ThreadSet`] back when joined.
+    handle: JoinHandle<ThreadSet>,
 }
 
 impl Engine {
@@ -129,7 +129,7 @@ impl Engine {
             options,
             debug: false,
             signals: Arc::new(Signals::new()),
-            td: Some(ThreadData::new()),
+            threads: Some(ThreadSet::new(1)),
             search: None,
         }
     }
@@ -176,8 +176,8 @@ impl Engine {
                 self.stop_search();
                 // INVARIANT 30: bench reproducibility and SPRT independence rest on this.
                 self.tt.clear();
-                if let Some(td) = &mut self.td {
-                    td.clear();
+                if let Some(threads) = &mut self.threads {
+                    threads.clear();
                 }
                 self.game = Game::new();
             }
@@ -276,15 +276,19 @@ impl Engine {
         let net = Arc::clone(&self.net);
         let out = self.out.clone();
         let params = self.options.params();
+        let count = self.options.threads();
 
-        let spawned = self.spawn_worker(Work::Search, move |td| {
-            td.params = params;
+        let spawned = self.spawn_worker(Work::Search, move |threads| {
+            // On the worker, so that allocating new threads' state never holds up the
+            // control loop.
+            threads.resize(count);
+            threads.set_params(params);
             let shared = Shared {
                 signals: &signals,
                 tt: &tt,
                 net: &net,
             };
-            let result = search::search(&root, &history, &limits, shared, td, |r| {
+            let result = search::search_threads(&root, &history, &limits, shared, threads, |r| {
                 let _ = out.send(Response::Info(info(r)));
             });
             let _ = out.send(Response::BestMove {
@@ -369,20 +373,20 @@ impl Engine {
     }
 
     /// Spawns the worker with its explicit stack size (INVARIANT 21), lending it the
-    /// [`ThreadData`] until it is joined. There must be no worker running.
+    /// [`ThreadSet`] until it is joined. There must be no worker running.
     fn spawn_worker(
         &mut self,
         work: Work,
-        job: impl FnOnce(&mut ThreadData) + Send + 'static,
+        job: impl FnOnce(&mut ThreadSet) + Send + 'static,
     ) -> Result<(), String> {
         debug_assert!(self.search.is_none(), "a worker is already running");
-        let mut td = self.td.take().unwrap_or_else(ThreadData::new);
+        let mut threads = self.threads.take().unwrap_or_else(|| ThreadSet::new(1));
         let spawned = thread::Builder::new()
             .name("search".to_owned())
             .stack_size(SEARCH_STACK)
             .spawn(move || {
-                job(&mut td);
-                td
+                job(&mut threads);
+                threads
             });
         match spawned {
             Ok(handle) => {
@@ -390,7 +394,7 @@ impl Engine {
                 Ok(())
             }
             Err(error) => {
-                self.td = Some(ThreadData::new());
+                self.threads = Some(ThreadSet::new(1));
                 Err(error.to_string())
             }
         }
@@ -405,13 +409,13 @@ impl Engine {
         }
     }
 
-    /// Joins the worker and takes its [`ThreadData`] back.
+    /// Joins the worker and takes the [`ThreadSet`] back.
     ///
     /// A search that panicked never sent its `bestmove`, so it is sent here instead: the GUI
     /// is owed exactly one for its `go` (INVARIANT 32), and without it the GUI waits forever.
     fn join(&mut self) {
         if let Some(Worker { work, handle }) = self.search.take() {
-            self.td = Some(handle.join().unwrap_or_else(|_| {
+            self.threads = Some(handle.join().unwrap_or_else(|_| {
                 self.emit(Response::info_string("the search thread panicked"));
                 if work == Work::Search {
                     self.emit(Response::BestMove {
@@ -419,7 +423,7 @@ impl Engine {
                         ponder: None,
                     });
                 }
-                ThreadData::new()
+                ThreadSet::new(1)
             }));
         }
     }
@@ -743,6 +747,9 @@ mod tests {
         assert_eq!(engine.tt.megabytes(), 64);
         assert_eq!(engine.options().hash(), 64);
         send(&mut engine, "setoption name Threads value 8");
+        assert_eq!(engine.options().threads(), 8);
+        send(&mut engine, "setoption name Threads value 1025");
+        assert_eq!(engine.options().threads(), 8);
         send(&mut engine, "setoption name Nullmove value true");
         assert_eq!(lines.count("info string option `Threads`"), 1);
         assert_eq!(lines.count("info string no such option"), 1);

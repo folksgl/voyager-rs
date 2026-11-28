@@ -5,6 +5,7 @@
 //! on stdout, a prompt exit on `quit` while stdin is still open, a clean exit on EOF with the
 //! last `bestmove` drained, and no crash on malformed bytes.
 
+use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver};
@@ -138,6 +139,57 @@ fn every_line_of_a_busy_session_is_whole() {
     assert_eq!(count(&lines, "uciok"), 1);
     assert_eq!(count(&lines, "readyok"), 1 + ROUNDS);
     assert_eq!(count(&lines, "bestmove "), 4 * ROUNDS, "{lines:#?}");
+}
+
+#[test]
+fn a_multithreaded_session_gets_one_legal_bestmove_per_go() {
+    // Lazy SMP (D-24): the thread count changes between searches, and every kind of `go`
+    // still ends in exactly one `bestmove`, with `isready` answered mid-search.
+    const ROUNDS: usize = 10;
+    let mut engine = Engine::start();
+    let mut script = String::from("uci\nisready\n");
+    for round in 0..ROUNDS {
+        let threads = [4, 1, 3][round % 3];
+        write!(
+            script,
+            "setoption name Threads value {threads}\nposition startpos moves e2e4\n\
+             go movetime 30\ngo infinite\nisready\nstop\ngo ponder\nponderhit\ngo depth 6\n\
+             ucinewgame\n"
+        )
+        .unwrap();
+    }
+    script.push_str("quit\n");
+    engine.send_bytes(script.as_bytes());
+    let (status, lines) = engine.exit_within(PATIENCE);
+
+    assert!(status.success(), "{status}");
+    assert_eq!(count(&lines, "readyok"), 1 + ROUNDS);
+    let bestmoves: Vec<_> = lines
+        .iter()
+        .filter_map(|l| match l.parse::<Response>() {
+            Ok(Response::BestMove { best, .. }) => Some(best),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bestmoves.len(), 4 * ROUNDS, "{lines:#?}");
+    let after_e4 =
+        voyager::notation::fen::parse("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1")
+            .unwrap();
+    for best in bestmoves {
+        assert!(voyager::uci::resolve(&after_e4, best).is_some(), "{best}");
+    }
+}
+
+#[test]
+fn quit_during_a_multithreaded_search_exits_promptly() {
+    let mut engine = Engine::start();
+    engine.send("setoption name Threads value 4");
+    engine.send("go infinite");
+    engine.wait_for("info depth");
+    engine.send("quit");
+    let (status, lines) = engine.exit_within(Duration::from_secs(2));
+    assert!(status.success(), "{status}");
+    assert_eq!(count(&lines, "bestmove "), 1, "{lines:#?}");
 }
 
 #[test]

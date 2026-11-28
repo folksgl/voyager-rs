@@ -20,9 +20,12 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - Mate scores are ply-adjusted on store *and* probe; the tablebase band is exempt (D-19, D-26, D-33).
 - The abort flag is checked **before a TT store**, not only at the return (D-31).
 - Every draw return goes through `draw_score(ply)`, whose v1 value is exactly 0 (D-23, D-30).
-- No global mutable state: the TT is the only shared search data, the stop flag the only shared control
-  state, everything else is per-thread heap `ThreadData` — including the PV table, which never sits on
-  the search stack (D-24, D-18).
+- No global mutable state: the TT is the only shared search data, the stop flag and the helpers'
+  published node counts the only shared control state, everything else is per-thread heap
+  `ThreadData` — including the PV table, which never sits on the search stack (D-24, D-18).
+- Lazy SMP (`search::smp`): only the main thread keeps time, reports and picks `bestmove`;
+  helpers stop on the stop flag. `Threads=1` must stay the single-threaded `search` path, so
+  `bench` (single-threaded by definition, D-39) is untouched by anything SMP does.
 - The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
   it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).

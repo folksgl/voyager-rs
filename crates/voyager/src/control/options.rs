@@ -31,13 +31,13 @@ const HASH: Spin = Spin {
 };
 const _: () = assert!(HASH.default == 16 && TranspositionTable::DEFAULT_MEGABYTES == 16);
 
-/// `Threads`: declared now and capped at 1 until Lazy SMP ships (D-24, D-36), so the option
-/// surface doesn't change when it does.
+/// `Threads`: how many threads a search runs, Lazy SMP (D-24, D-36). The default of 1 is
+/// CONSTANTS', and the upper bound of 1024 is this module's choice.
 const THREADS: Spin = Spin {
     name: "Threads",
     default: 1,
     min: 1,
-    max: 1,
+    max: 1024,
 };
 
 /// `Move Overhead`, in milliseconds, subtracted from the hard time limit (D-31). CONSTANTS
@@ -290,7 +290,7 @@ mod tests {
             lines,
             [
                 "option name Hash type spin default 16 min 1 max 65536",
-                "option name Threads type spin default 1 min 1 max 1",
+                "option name Threads type spin default 1 min 1 max 1024",
                 "option name Move Overhead type spin default 10 min 0 max 5000",
                 "option name Ponder type check default false",
             ]
@@ -302,7 +302,7 @@ mod tests {
         let mut options = Options::new();
         let cases = [
             ("hash", Some("32"), Changed::Hash(32)),
-            ("THREADS", Some("1"), Changed::Threads),
+            ("THREADS", Some("4"), Changed::Threads),
             ("move overhead", Some(" 50 "), Changed::MoveOverhead),
             ("Ponder", Some("TRUE"), Changed::Ponder),
         ];
@@ -310,7 +310,7 @@ mod tests {
             assert_eq!(options.set(name, value), Ok(changed), "{name}");
         }
         assert_eq!(options.hash(), 32);
-        assert_eq!(options.threads(), 1);
+        assert_eq!(options.threads(), 4);
         assert_eq!(options.move_overhead(), 50);
         assert!(options.ponder());
     }
@@ -323,7 +323,8 @@ mod tests {
             ("Hash", Some("65537")),
             ("Hash", Some("lots")),
             ("Hash", None),
-            ("Threads", Some("4")),
+            ("Threads", Some("0")),
+            ("Threads", Some("1025")),
             ("Move Overhead", Some("-1")),
             ("Ponder", Some("maybe")),
             ("Ponder", None),

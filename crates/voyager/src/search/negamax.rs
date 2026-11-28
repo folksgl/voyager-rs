@@ -57,6 +57,7 @@ use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::ordering::{self, pick};
+use super::smp::{self, Role};
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -104,7 +105,13 @@ pub(super) struct Searcher<'a> {
     pos: Position,
     shared: Shared<'a>,
     td: &'a mut ThreadData,
-    limits: &'a Limits,
+    /// What this thread does in the search (Lazy SMP, D-24).
+    role: Role<'a>,
+    /// The node limit this thread enforces: the `go`'s, except in a helper, which has none.
+    node_limit: Option<u64>,
+    /// The helpers' published node counts as of the last poll. Always 0 unless this is the
+    /// main thread of several.
+    others: u64,
     /// The clock, owned so that a `ponderhit` seen mid-iteration can restart it.
     clock: TimeManager,
     /// Whether the search is still pondering, as last seen.
@@ -130,25 +137,34 @@ pub(super) struct Searcher<'a> {
 impl<'a> Searcher<'a> {
     /// A searcher over `root`, reached after the positions keyed by `history` (oldest first),
     /// with its clock starting now. Refreshes the root's accumulators and resets the repetition
-    /// key stack.
+    /// key stack. A helper keeps only `limits`' depth and root moves: it has no clock and no
+    /// node limit, and stops when the main thread raises the stop flag.
     pub(super) fn new(
         root: &Position,
         history: &[Key],
-        limits: &'a Limits,
+        limits: &Limits,
         shared: Shared<'a>,
         td: &'a mut ThreadData,
+        role: Role<'a>,
     ) -> Self {
+        let helper = matches!(role, Role::Helper(_));
         // The flag is read before the clock starts, so a `ponderhit` landing in between is
         // still seen as one, and restarts the clock.
         let pondering = shared.signals.is_pondering();
-        let clock = TimeManager::new(limits, Instant::now());
+        let clock = if helper {
+            TimeManager::new(&Limits::default(), Instant::now())
+        } else {
+            TimeManager::new(limits, Instant::now())
+        };
         td.accumulators[0].refresh(shared.net, root);
         td.keys.reset(history, root);
         Self {
             pos: root.clone(),
             shared,
             td,
-            limits,
+            role,
+            node_limit: if helper { None } else { limits.nodes },
+            others: 0,
             clock,
             pondering,
             abort_allowed: false,
@@ -163,6 +179,20 @@ impl<'a> Searcher<'a> {
     /// The thread's state: the PV table and the counters.
     pub(super) fn td(&self) -> &ThreadData {
         self.td
+    }
+
+    /// Nodes searched so far: this thread's, and in the main thread of several, the helpers'
+    /// as they last published them.
+    pub(super) fn nodes(&self) -> u64 {
+        match self.role {
+            Role::Main(helpers) => self.td.nodes.saturating_add(smp::published(helpers)),
+            Role::Single | Role::Helper(_) => self.td.nodes,
+        }
+    }
+
+    /// Whether the node limit, if this thread has one, has been reached.
+    pub(super) fn out_of_nodes(&self) -> bool {
+        self.node_limit.is_some_and(|n| self.nodes() >= n)
     }
 
     /// The clock.
@@ -901,8 +931,18 @@ impl<'a> Searcher<'a> {
             return true;
         }
         let nodes = self.td.nodes;
-        let mut abort = self.limits.nodes.is_some_and(|n| nodes >= n);
-        if due_to_poll(nodes) {
+        let polled = due_to_poll(nodes);
+        if polled {
+            match self.role {
+                Role::Single => {}
+                Role::Main(helpers) => self.others = smp::published(helpers),
+                Role::Helper(counter) => counter.publish(nodes),
+            }
+        }
+        let mut abort = self
+            .node_limit
+            .is_some_and(|n| nodes.saturating_add(self.others) >= n);
+        if polled {
             let pondering = self.pondering();
             abort |= self.shared.signals.is_stopped() || (!pondering && self.clock.hard_expired());
         }
@@ -1086,7 +1126,7 @@ mod tests {
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
-        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
         searcher.negamax(1, depth, -INFINITE, INFINITE)
     }
 
@@ -1109,7 +1149,7 @@ mod tests {
         td.accumulators[1].refresh(&NET, &position);
         let static_eval = eval::evaluate(&NET, &position, &td.accumulators[1]);
         let (alpha, beta) = window.map_or((-INFINITE, INFINITE), |w| w(static_eval));
-        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
         let score = searcher.qsearch(1, alpha, beta);
         (score, static_eval, searcher.td().nodes)
     }
@@ -1261,7 +1301,8 @@ mod tests {
             let mut td = ThreadData::new();
             td.internal_iterative_reductions = reducing;
             td.accumulators[1].refresh(&NET, &position);
-            let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+            let mut searcher =
+                Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
             let depth = Params::default().iir_min_depth();
             [(); 2].map(|()| {
                 searcher.negamax(1, depth, -INFINITE, INFINITE);
@@ -1298,7 +1339,7 @@ mod tests {
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
-        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td);
+        let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
         let depth = Params::default().se_min_depth();
         searcher.root_depth = depth;
         searcher.negamax(1, depth, -INFINITE, INFINITE);

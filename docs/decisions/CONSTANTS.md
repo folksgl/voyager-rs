@@ -78,7 +78,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | Option | Default | Range / note |
 | --- | --- | --- |
 | `Hash` | 16 MiB | 1 – 65536 |
-| `Threads` | 1 | capped at 1 until Lazy SMP ships (D-24) |
+| `Threads` | 1 | 1 – 1024: Lazy SMP (D-24, S7.1) |
 | `Move Overhead` | 10 ms | subtracted from the hard limit (D-31) |
 | `Ponder` | — | |
 | `MultiPV`, `SyzygyPath` | — | appear only when those features land |

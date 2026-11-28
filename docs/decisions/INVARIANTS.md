@@ -87,8 +87,9 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     single `draw_score(ply)` function, never a hardcoded zero. Its v1 value is exactly 0, which
     `bench` reproducibility requires. (D-23, D-30, D-39)
 19. **No global mutable state anywhere.** The transposition table is the only *search data* shared
-    between threads; D-37's `AtomicBool` stop flag is the only shared *control* state. Everything else
-    lives in per-thread, heap-allocated `ThreadData`. (D-24)
+    between threads. The only shared *control* state is D-37's `AtomicBool` stop flag and the helpers'
+    published node counts, which each thread writes only for itself and only the main thread reads.
+    Everything else lives in per-thread, heap-allocated `ThreadData`. (D-24)
 20. No allocation anywhere in the search. Move lists are fixed-size arrays, one per ply, on the stack.
     (D-15)
 21. Spawned search threads set `stack_size` explicitly â€” Rust's 2 MiB default is not a budget to

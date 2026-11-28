@@ -23,4 +23,4 @@ bench).
 - `voyager bench` (in `main.rs`, the only I/O) must print exactly one `Nodes searched: <N>`
   line. D-44's timing harness, `examples/timing.rs`, reads it.
 - The module sits at the top of the layering: `run` drives `search` on a worker with
-  `control::SEARCH_STACK`, and nothing in the library depends on it.
+  `search::SEARCH_STACK`, and nothing in the library depends on it.

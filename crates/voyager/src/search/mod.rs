@@ -21,6 +21,8 @@
 //! - D-36's parameter registry in `params`: every pruning margin and threshold, constant in a
 //!   release build and a UCI spin option in a `tune` build
 //! - late move reductions' table in `reductions` (D-22), built from those parameters
+//! - Lazy SMP in `smp` (D-24): [`search_threads`] runs the same search on every thread of a
+//!   [`ThreadSet`], and the threads share only the table
 
 mod draw;
 mod limits;
@@ -30,6 +32,7 @@ mod params;
 mod reductions;
 mod repetition;
 mod signals;
+mod smp;
 mod thread_data;
 mod time;
 mod tt;
@@ -40,6 +43,8 @@ pub use draw::draw_score;
 pub use limits::Limits;
 pub(crate) use params::{Param, Params, REGISTRY};
 pub use signals::{POLL_INTERVAL, Signals, due_to_poll};
+pub(crate) use smp::SEARCH_STACK;
+pub use smp::{ThreadSet, search_threads};
 pub use thread_data::ThreadData;
 pub use time::TimeManager;
 pub use tt::{Bound, TranspositionTable, TtHit};
@@ -48,6 +53,7 @@ use crate::board::{Key, Position};
 use crate::eval::{self, Accumulators, Network, score};
 use crate::movegen::{self, Move, MoveList};
 use negamax::{Iteration, Searcher};
+use smp::Role;
 
 /// The deepest a search goes, in plies. It matches D-26's `MAX_PLY` and sizes every per-ply
 /// array.
@@ -116,10 +122,33 @@ pub fn search(
     limits: &Limits,
     shared: Shared<'_>,
     td: &mut ThreadData,
+    report: impl FnMut(&Report<'_>),
+) -> SearchResult {
+    iterative_deepening(root, history, limits, shared, td, Role::Single, report)
+}
+
+/// [`search`] as one thread of a search plays `role` in it. Only [`Role::Single`] starts a new
+/// table generation: [`search_threads`] does that once for all of its threads. A helper never
+/// calls `report`.
+fn iterative_deepening(
+    root: &Position,
+    history: &[Key],
+    limits: &Limits,
+    shared: Shared<'_>,
+    td: &mut ThreadData,
+    role: Role<'_>,
     mut report: impl FnMut(&Report<'_>),
 ) -> SearchResult {
     td.new_search();
-    shared.tt.new_search();
+    if matches!(role, Role::Single) {
+        shared.tt.new_search();
+    }
+    let helper = matches!(role, Role::Helper(_));
+    let mut report = |r: &Report<'_>| {
+        if !helper {
+            report(r);
+        }
+    };
 
     let mut root_moves = root_moves(root, &limits.searchmoves);
     let mut result = SearchResult {
@@ -127,7 +156,7 @@ pub fn search(
         ponder: None,
     };
 
-    let mut searcher = Searcher::new(root, history, limits, shared, td);
+    let mut searcher = Searcher::new(root, history, limits, shared, td, role);
     let max_depth = limits.depth.map_or(MAX_DEPTH, |d| d.clamp(1, MAX_DEPTH));
     let mut previous = None;
     let mut reported = false;
@@ -148,6 +177,7 @@ pub fn search(
             }
         };
         previous = Some(score);
+        let nodes = searcher.nodes();
         let td = searcher.td();
         let pv = td.pv.line(0);
         if let Some(&best) = pv.first() {
@@ -161,14 +191,14 @@ pub fn search(
             depth,
             seldepth: td.seldepth,
             score,
-            nodes: td.nodes,
+            nodes,
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
             pv,
         });
         reported = true;
 
-        let out_of_nodes = limits.nodes.is_some_and(|n| searcher.td().nodes >= n);
+        let out_of_nodes = searcher.out_of_nodes();
         let pondering = searcher.pondering();
         if shared.signals.is_stopped()
             || out_of_nodes
@@ -183,13 +213,18 @@ pub fn search(
             depth: 0,
             seldepth: 0,
             score: unsearched_score(root, shared.net),
-            nodes: searcher.td().nodes,
+            nodes: searcher.nodes(),
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
             pv: &[],
         });
     }
 
+    if let Role::Helper(counter) = role {
+        // A helper has nothing to wait for, and the main thread stops it in any case.
+        counter.publish(searcher.td().nodes);
+        return result;
+    }
     // Nothing more to search, but the GUI hasn't released us yet.
     while !shared.signals.is_stopped() && (limits.infinite || shared.signals.is_pondering()) {
         std::thread::sleep(WAIT_SLICE);

@@ -99,7 +99,7 @@ const NULL_MOVE_EXEMPT: &[&str] = &["zugzwang.003"];
 /// The transposition table size, in mebibytes, matching `bench`'s.
 const HASH_MB: usize = 16;
 
-/// The search thread's stack size: `control::SEARCH_STACK`, which isn't public (INVARIANT 21).
+/// The search thread's stack size: `search::SEARCH_STACK`, which isn't public (INVARIANT 21).
 const SEARCH_STACK: usize = 8 * 1024 * 1024;
 
 /// One suite record.
