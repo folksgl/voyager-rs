@@ -250,7 +250,7 @@ impl Engine {
     fn set_option(&mut self, name: &str, value: Option<&str>) {
         match self.options.set(name, value) {
             Ok(Changed::Hash(mb)) => self.tt = Arc::new(TranspositionTable::new(mb)),
-            Ok(Changed::Threads | Changed::MoveOverhead | Changed::Ponder) => {}
+            Ok(Changed::Threads | Changed::MoveOverhead | Changed::Ponder | Changed::Param) => {}
             Err(error) => self.emit(Response::info_string(error.to_string())),
         }
     }
@@ -275,8 +275,10 @@ impl Engine {
         let tt = Arc::clone(&self.tt);
         let net = Arc::clone(&self.net);
         let out = self.out.clone();
+        let params = self.options.params();
 
         let spawned = self.spawn_worker(Work::Search, move |td| {
+            td.params = params;
             let shared = Shared {
                 signals: &signals,
                 tt: &tt,
@@ -598,7 +600,12 @@ mod tests {
         let lines = lines.drain();
         assert_eq!(lines.first().unwrap(), "id name Voyager test");
         assert_eq!(lines[1], "id author nobody");
-        assert_eq!(lines.iter().filter(|l| l.starts_with("option ")).count(), 4);
+        // The four D-36 options, plus the registry in a `tune` build (INVARIANT 31).
+        let options = 4 + crate::search::REGISTRY.len();
+        assert_eq!(
+            lines.iter().filter(|l| l.starts_with("option ")).count(),
+            options
+        );
         assert_eq!(lines.last().unwrap(), "uciok");
     }
 

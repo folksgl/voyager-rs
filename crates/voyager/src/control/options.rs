@@ -1,12 +1,13 @@
-//! The UCI option surface (D-36): `Hash`, `Threads`, `Move Overhead`, `Ponder`.
+//! The UCI option surface (D-36): `Hash`, `Threads`, `Move Overhead`, `Ponder`, and in a
+//! `tune` build one spin option per search parameter in the registry.
 //!
 //! Defaults come from CONSTANTS. Names are matched case-insensitively (`docs/uci.md` §2.4
-//! rule 11). The `tune` parameter registry lands with S6.9 and never appears in a release
-//! build's option list (INVARIANT 31).
+//! rule 11). A release build's registry is empty, so its option list is the four fixed options
+//! and nothing else (INVARIANT 31).
 
 use thiserror::Error;
 
-use crate::search::TranspositionTable;
+use crate::search::{Param, Params, REGISTRY, TranspositionTable};
 use crate::uci::{OptionDecl, OptionKind};
 
 /// A spin option's name and range.
@@ -94,6 +95,8 @@ pub enum Changed {
     MoveOverhead,
     /// `Ponder`.
     Ponder,
+    /// A search parameter, in a `tune` build. It takes effect at the next search.
+    Param,
 }
 
 /// The current option values.
@@ -107,6 +110,8 @@ pub struct Options {
     move_overhead: u64,
     /// `Ponder`.
     ponder: bool,
+    /// The search parameters: their defaults, unless a `tune` build set them.
+    params: Params,
 }
 
 impl Options {
@@ -118,6 +123,7 @@ impl Options {
             threads: 1,
             move_overhead: 10,
             ponder: false,
+            params: Params::DEFAULT,
         }
     }
 
@@ -132,7 +138,7 @@ impl Options {
                 max: s.max,
             },
         };
-        vec![
+        let mut declarations = vec![
             spin(&HASH),
             spin(&THREADS),
             spin(&MOVE_OVERHEAD),
@@ -140,7 +146,9 @@ impl Options {
                 name: PONDER.to_owned(),
                 kind: OptionKind::Check { default: false },
             },
-        ]
+        ];
+        declarations.extend(REGISTRY.iter().map(|p| spin(&Spin::from(p))));
+        declarations
     }
 
     /// Applies `setoption name <name> [value <value>]`.
@@ -173,9 +181,33 @@ impl Options {
                 }
             };
             Ok(Changed::Ponder)
+        } else if let Some(index) = REGISTRY
+            .iter()
+            .position(|p| name.eq_ignore_ascii_case(p.name))
+        {
+            self.set_param(index, value)
         } else {
             Err(OptionError::Unknown(name.to_owned()))
         }
+    }
+
+    /// Sets the search parameter at `index` in the registry.
+    #[cfg(feature = "tune")]
+    fn set_param(&mut self, index: usize, value: Option<&str>) -> Result<Changed, OptionError> {
+        let value = spin_value(&Spin::from(&REGISTRY[index]), value)?;
+        self.params.set(index, value);
+        Ok(Changed::Param)
+    }
+
+    /// A release build's registry is empty, so there is never a parameter to set.
+    #[cfg(not(feature = "tune"))]
+    #[allow(
+        clippy::unused_self,
+        clippy::unnecessary_wraps,
+        reason = "the `tune` build's signature; unreachable with an empty registry"
+    )]
+    fn set_param(&mut self, index: usize, _value: Option<&str>) -> Result<Changed, OptionError> {
+        Err(OptionError::Unknown(REGISTRY[index].name.to_owned()))
     }
 
     /// `Hash`, in mebibytes.
@@ -201,11 +233,27 @@ impl Options {
     pub const fn ponder(&self) -> bool {
         self.ponder
     }
+
+    /// The search parameters.
+    pub(crate) const fn params(&self) -> Params {
+        self.params
+    }
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+impl From<&Param> for Spin {
+    fn from(param: &Param) -> Self {
+        Self {
+            name: param.name,
+            default: i64::from(param.default),
+            min: i64::from(param.min),
+            max: i64::from(param.max),
+        }
     }
 }
 
@@ -230,6 +278,8 @@ fn spin_value<T: TryFrom<i64>>(spin: &Spin, value: Option<&str>) -> Result<T, Op
 mod tests {
     use super::*;
 
+    /// INVARIANT 31: a release build declares the four fixed options and nothing else.
+    #[cfg(not(feature = "tune"))]
     #[test]
     fn declares_the_d36_surface() {
         let lines: Vec<String> = Options::declarations()
@@ -283,5 +333,35 @@ mod tests {
             assert!(options.set(name, value).is_err(), "{name} {value:?}");
         }
         assert_eq!(options, Options::new());
+    }
+
+    #[cfg(feature = "tune")]
+    #[test]
+    fn a_tune_build_declares_and_sets_the_registry() {
+        let declarations = Options::declarations();
+        let names: Vec<&str> = declarations.iter().map(|d| d.name.as_str()).collect();
+        let registered: Vec<&str> = REGISTRY.iter().map(|p| p.name).collect();
+        assert_eq!(names[..4], ["Hash", "Threads", "Move Overhead", "Ponder"]);
+        assert_eq!(names[4..], registered[..]);
+
+        let mut options = Options::new();
+        let param = REGISTRY[0];
+        let lowered = param.name.to_ascii_lowercase();
+        for bad in [param.min - 1, param.max + 1] {
+            let value = bad.to_string();
+            assert!(options.set(&lowered, Some(&value)).is_err(), "{value}");
+        }
+        assert_eq!(options, Options::new());
+
+        let value = if param.default == param.max {
+            param.min
+        } else {
+            param.max
+        };
+        assert_eq!(
+            options.set(&lowered, Some(&value.to_string())),
+            Ok(Changed::Param)
+        );
+        assert_ne!(options.params(), Params::DEFAULT);
     }
 }

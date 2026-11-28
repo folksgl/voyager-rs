@@ -9,6 +9,7 @@
 //! game's history at the start of every search.
 
 use super::MAX_PLY;
+use super::Params;
 use super::ordering::{ButterflyHistory, Killers};
 use super::repetition::KeyStack;
 use crate::eval::Accumulators;
@@ -79,7 +80,7 @@ pub struct ThreadData {
     pub(crate) seldepth: u32,
     /// Whether quiescence delta-prunes (D-20). Always on in play. Off, quiescence's value no
     /// longer depends on its window, which is what lets a test compare the search against a
-    /// full-width reference. S6.9's `tune` registry takes over the margin itself.
+    /// full-width reference. The margin itself is a registered parameter.
     pub(crate) delta_pruning: bool,
     /// Whether the main search prunes by mate distance (D-22). Always on in play. It never
     /// changes a search's value, only its tree, and a test turns it off to check exactly that.
@@ -91,6 +92,9 @@ pub struct ThreadData {
     /// The game's keys before the root and the search path's below it (D-23). Each search
     /// resets it from the game, so neither a new search nor `ucinewgame` needs to clear it.
     pub(crate) keys: KeyStack,
+    /// The search parameters (D-36): the defaults, unless a `tune` build's `setoption`
+    /// changed them. `control` sets them before every search.
+    pub(crate) params: Params,
 }
 
 impl ThreadData {
@@ -107,6 +111,7 @@ impl ThreadData {
             history: ButterflyHistory::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),
+            params: Params::DEFAULT,
         })
     }
 

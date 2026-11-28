@@ -18,11 +18,14 @@
 //! - the [`TranspositionTable`] (D-19)
 //! - repetition detection in `repetition` (D-23): one key stack over the game's history and the
 //!   search path, twofold inside the search and threefold with the game
+//! - D-36's parameter registry in `params`: every pruning margin and threshold, constant in a
+//!   release build and a UCI spin option in a `tune` build
 
 mod draw;
 mod limits;
 mod negamax;
 mod ordering;
+mod params;
 mod repetition;
 mod signals;
 mod thread_data;
@@ -33,6 +36,7 @@ use std::time::Duration;
 
 pub use draw::draw_score;
 pub use limits::Limits;
+pub(crate) use params::{Param, Params, REGISTRY};
 pub use signals::{POLL_INTERVAL, Signals, due_to_poll};
 pub use thread_data::ThreadData;
 pub use time::TimeManager;

@@ -43,11 +43,6 @@ use crate::search::tt::{Bound, TtHit};
 /// on each failure.
 const ASPIRATION_WINDOW: i32 = 25;
 
-/// Quiescence's per-move delta-pruning margin, in centipawns (CONSTANTS, D-20). A capture is
-/// skipped when the stand-pat plus the victim's [`SEE_VALUES`] value plus this margin still
-/// can't reach alpha. A `tune` parameter from stage 6.
-const DELTA_MARGIN: i32 = 200;
-
 /// The depth quiescence stores in the table (D-19's offset storage keeps 0 and −1 for it). A
 /// main-search probe needs depth ≥ 1, so a quiescence entry never cuts a main-search node.
 const QSEARCH_DEPTH: i32 = 0;
@@ -393,7 +388,7 @@ impl<'a> Searcher<'a> {
     /// Out of check, the static evaluation stands pat as a lower bound, and only captures and
     /// queen promotions are tried, by [`movegen::tactical_key`], ties in generation order.
     /// Under-promotions are never tried. A capture is skipped when even winning its victim
-    /// with [`DELTA_MARGIN`] to spare can't reach alpha (delta pruning), and any move with
+    /// with the delta margin to spare can't reach alpha (delta pruning), and any move with
     /// SEE < 0 is skipped. In check there is no stand-pat: every evasion is searched, and with
     /// none the side to move is mated. No checks are generated (D-20's v1).
     ///
@@ -452,7 +447,10 @@ impl<'a> Searcher<'a> {
                     if let Some(futility) = self
                         .td
                         .delta_pruning
-                        .then(|| delta_pruned(&self.pos, m, stand_pat, alpha))
+                        .then(|| {
+                            let margin = self.td.params.delta_margin();
+                            delta_pruned(&self.pos, m, stand_pat, alpha, margin)
+                        })
                         .flatten()
                     {
                         // Fail-soft: the move could have reached at most this.
@@ -582,14 +580,20 @@ fn qsearch_moves(
 }
 
 /// Delta pruning (D-20): the futility value of the capture `m` if even winning its victim with
-/// [`DELTA_MARGIN`] to spare leaves it at or below `alpha`, so it needn't be searched.
-/// Promotions are never pruned this way.
-fn delta_pruned(position: &Position, m: Move, stand_pat: i32, alpha: i32) -> Option<i32> {
+/// `margin` to spare (the `DeltaMargin` parameter) leaves it at or below `alpha`, so it needn't
+/// be searched. Promotions are never pruned this way.
+fn delta_pruned(
+    position: &Position,
+    m: Move,
+    stand_pat: i32,
+    alpha: i32,
+    margin: i32,
+) -> Option<i32> {
     if m.is_promotion() {
         return None;
     }
     let victim = movegen::captured_kind(position, m).map_or(0, |kind| SEE_VALUES[kind.index()]);
-    let futility = stand_pat + victim + DELTA_MARGIN;
+    let futility = stand_pat + victim + margin;
     (futility <= alpha).then_some(futility)
 }
 
@@ -624,7 +628,7 @@ mod tests {
     use super::*;
     use crate::eval::Network;
     use crate::notation::fen;
-    use crate::search::{Signals, TranspositionTable};
+    use crate::search::{Params, Signals, TranspositionTable};
 
     static NET: LazyLock<Network> = LazyLock::new(|| eval::net::load().unwrap());
 
@@ -699,7 +703,7 @@ mod tests {
         // is the fail-soft futility bound, not the stand-pat.
         let (score, static_eval, nodes) = quiesce(fen, Some(|e| (e + 500, e + 501)));
         assert_eq!(nodes, 0);
-        assert_eq!(score, static_eval + 100 + DELTA_MARGIN);
+        assert_eq!(score, static_eval + 100 + Params::DEFAULT.delta_margin());
         // Under the full window the capture is searched.
         assert_eq!(quiesce(fen, None).2, 1);
     }
