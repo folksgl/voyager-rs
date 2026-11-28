@@ -106,6 +106,7 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | Calibration: main vs itself (OpenBench test 1) | `c61e1bc` | gain `[0, 20]` | 948 | −5.1 ± 12.7 | −2.98 | **H0** (expected) | 5× c8a/c7a.12xlarge, nps ref 2.4M; one worker terminated mid-test |
 | 2026-11-28 | S4.9 (1/2) `8e2cfb5`: the bulk path reads history late (test 2) | `c61e1bc` | nonreg `[−20, 0]` | 946 | +5.9 ± 13.0 | +3.14 | **H1** (pass) | 5× c8a/c7a.12xlarge, nps ref 2.4M |
 | 2026-11-28 | S6.0: the unpruned baseline vs itself (test 3) | `3ec6990` (`baseline-unpruned`) | gain `[0, 20]` | 1,354 | −3.8 ± 11.2 | −3.67 | **H0** (expected) | Spot c8a workers, nps ref 2.77M (calibrated) |
+| 2026-11-28 | S6.1 (1/2) `99cbf24`: mate-distance pruning (test 4) | `b07d5f4` | nonreg `[−20, 0]` | 1,036 | +4.7 ± 12.5 | +3.08 | **H1** (pass) | 4× c8a.8xlarge + 1× c8a.12xlarge, nps ref 2.77M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
@@ -127,3 +128,11 @@ At this test's pentanomial variance, one logistic Elo is about **1.65** nElo, no
 the bounds' 2026-11-28 amendment assumed. So `[0, 20]` nElo is about `[0, 12]` Elo here. That
 is finer than the intended `[0, 10]` logistic, and SPRTs cost a little more because of it. The
 bounds are unchanged: changing them needs an amendment to D-41.
+
+**Test 4: mate-distance pruning (S6.1).** The first stage-6 test, against `main` at `b07d5f4`.
+Both sides have the same `bench`, because the pruning never fires on the bench positions.
+- **Counts:** W/D/L 360/330/346; the pentanomial LL/LD/DD/DW/WW is 22/75/320/69/32.
+- **Bounds:** non-regression, not gain. The pruning keeps the search's value and is worth
+  about 0–2 Elo, so a `[0, 20]` gain test would most likely have been rejected.
+- **Workers:** the Spot group also launched c8a.8xlarge, which OpenBench's per-machine
+  scaling of the clock allows for.
