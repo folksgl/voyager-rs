@@ -257,6 +257,10 @@ raising `bench::DEPTH` once depth 6 becomes too shallow (D-39).
   `WAC_FLOOR` records from 2026-11-27, so S4.9's reordering changed none of them.
 - Null-move positions: all five solved within their budgets.
 
+**Playing strength.** OpenBench test 3 played the baseline against itself at D-41's 8+0.08:
+H0 after 1,354 games, −3.8 ± 11.2 Elo, 30.6% draws, and a median depth of 7 per move.
+`docs/sprt.md` has the details.
+
 ## Results
 
 Throughput is criterion's own. "Median" is the middle estimate of criterion's confidence
