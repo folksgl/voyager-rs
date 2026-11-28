@@ -26,6 +26,10 @@ tools/openbench-aws/ob ui        # http://localhost:8000, user admin, password: 
 - `8moves_v3.pgn`;
 - adjudication as D-41 has it.
 
+A third preset, `smp`, is the Lazy SMP scaling test (S7.1): the dev branch at Threads=4 against
+the base at Threads=1, with everything else as in `default`. OpenBench lowers a worker's game
+concurrency to fit the 4-thread engine.
+
 Set the dev branch (it must be pushed to GitHub) and the base branch (`main`). The bench autofills
 from each commit's `Bench:` line. Approve the test, and within about 2 minutes the scaler starts
 the workers. When the test ends, they go, and the server stops after 2 idle hours.

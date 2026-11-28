@@ -12,7 +12,7 @@ USAGE="usage: ob COMMAND
   ui              open the web UI at http://localhost:8000 (an SSM port-forward; Ctrl-C ends it)
   password        print the admin account's password
   status          the server, the workers and this month's cost
-  test --dev BRANCH [--base BRANCH] [--preset default|nonreg] [--info TEXT]
+  test --dev BRANCH [--base BRANCH] [--preset default|nonreg|smp] [--info TEXT]
                   create and approve an SPRT from a Voyager.json preset (base defaults to main);
                   both branches must be pushed, and each bench comes from its Bench: line
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
@@ -188,9 +188,9 @@ test_create() {
     --arg bb "$base_bench" --arg info "$info" '
     .test_presets[$p] as $t | .nps as $nps | .source as $repo | {
       dev_engine: "Voyager", dev_repo: $repo, dev_branch: $dev, dev_bench: $db, dev_network: "",
-      dev_options: $t.both_options, dev_time_control: $t.both_time_control,
+      dev_options: ($t.dev_options // $t.both_options), dev_time_control: $t.both_time_control,
       base_engine: "Voyager", base_repo: $repo, base_branch: $base, base_bench: $bb, base_network: "",
-      base_options: $t.both_options, base_time_control: $t.both_time_control,
+      base_options: ($t.base_options // $t.both_options), base_time_control: $t.both_time_control,
       test_mode: "SPRT", test_bounds: $t.test_bounds, test_confidence: $t.test_confidence,
       test_max_games: "", book_name: $t.book_name, upload_pgns: $t.upload_pgns,
       priority: "0", throughput: "1000", workload_size: ($t.workload_size | tostring),
