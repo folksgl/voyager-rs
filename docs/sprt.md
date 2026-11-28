@@ -112,6 +112,7 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S6.4 (1/2) `283273e`: late move reductions (test 7) | `277abdc` | gain `[0, 20]` | 142 | +147.8 ± 43.1 | +3.45 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 | 2026-11-28 | S6.5 (1/2) `cdeb189`: late move pruning (test 8) | `7c10e6e` | gain `[0, 20]` | 346 | +41.4 ± 24.3 | +2.97 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
 | 2026-11-28 | S6.6 (1/2) `c43da6a`: futility pruning (test 9) | `0017a52` | gain `[0, 20]` | 874 | +18.7 ± 13.8 | +3.02 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
+| 2026-11-28 | S6.7 (1/2) `4f199ef`: internal iterative reductions (test 10) | `d00fd31` | gain `[0, 20]` | 622 | +24.1 ± 14.9 | +3.47 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.77M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
@@ -141,3 +142,12 @@ Both sides have the same `bench`, because the pruning never fires on the bench p
   about 0–2 Elo, so a `[0, 20]` gain test would most likely have been rejected.
 - **Workers:** the Spot group also launched c8a.8xlarge, which OpenBench's per-machine
   scaling of the clock allows for.
+
+**Test 10: internal iterative reductions (S6.7).** The first patch tested against both smoke
+gates failing: WAC 240 against a floor of 250, and zugzwang.003 unsolved. It was run anyway,
+because D-42 subordinates the suites to the SPRT.
+- **Counts:** W/D/L 129/407/86; the pentanomial LL/LD/DD/DW/WW is 4/52/160/87/8.
+- **Result:** it passed. The gates were amended in the same change, with the measurements
+  behind each, in `tests/smoke_suites.rs`.
+- **Why WAC fell:** a fail-low stores no move, so IIR reduces every all-node at depth 4 or
+  more. That costs tactics per node and wins games.

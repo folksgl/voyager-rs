@@ -9,7 +9,8 @@
 //!   within [`WAC_NODES`] each. The floor is a regression gate, set just under the count
 //!   measured when it was last raised.
 //! - **Null-move positions** (`data/null-move.epd`, 5 zugzwang positions) must all be solved,
-//!   each within [`NULL_MOVE_NODES`] or its own budget in [`NULL_MOVE_DEEP`]. They exist as the zugzwang check on D-22's null-move
+//!   each within [`NULL_MOVE_NODES`] or its own budget in [`NULL_MOVE_DEEP`], except those
+//!   [`NULL_MOVE_EXEMPT`] names. They exist as the zugzwang check on D-22's null-move
 //!   guard: a null move in a zugzwang position "passes" into a position the side to move
 //!   could never reach, and the search prunes away the only winning line.
 //!
@@ -19,7 +20,7 @@
 //! depend on the machine.
 //!
 //! The searches are slow in a debug build, so both tests are `#[ignore]`d. CI runs them on
-//! every push, in release (about 45 s together):
+//! every push, in release (about 30 s together):
 //!
 //! ```sh
 //! cargo test --release -p voyager --test smoke_suites -- --ignored --nocapture
@@ -51,7 +52,14 @@ const WAC_NODES: u64 = 200_000;
 /// measurement, so ordinary search changes don't trip it and a broken search does.
 /// Re-measure and raise it as the engine improves. Never lower it to let a patch through:
 /// find out what broke.
-const WAC_FLOOR: usize = 250;
+///
+/// Lowered once, 2026-11-28, under D-42's rule that no suite overrides an SPRT. Late move
+/// pruning (S6.5) and futility (S6.6) each solved 259. Internal iterative reductions (S6.7)
+/// solve 240, and passed their gain SPRT at +24.1 ± 14.9 Elo. The cause is known, not a broken
+/// search: a fail-low stores no move, so IIR reduces every all-node, which costs tactics per
+/// node at every budget (100k–800k: 225/240/261/275 against 238/259/273/281) and wins games.
+/// The floor sits 8 below 240 again.
+const WAC_FLOOR: usize = 232;
 
 /// Nodes each null-move position is searched for, unless [`NULL_MOVE_DEEP`] names it.
 ///
@@ -60,12 +68,6 @@ const WAC_FLOOR: usize = 250;
 const NULL_MOVE_NODES: u64 = 2_000_000;
 
 /// Null-move positions that need a larger budget than [`NULL_MOVE_NODES`].
-///
-/// zugzwang.003 is a deep pawn ending: the unpruned engine first prefers g5 at depth 19 (24M
-/// nodes) and still does at depth 20 (46M). Ke7 holds the PV through depth 18. 40M lands
-/// inside depth 20, past the switch, at about 17 s in release. Both sides have only pawns, so
-/// D-22's material guard keeps null-move pruning out of this search entirely. If it plays Ke7
-/// instead, the guard has broken.
 ///
 /// zugzwang.004 is the one the material guard can't protect: White has a queen and a bishop,
 /// and the winning Qxh4 needs a zugzwang that a null move skips. Plain null-move pruning never
@@ -79,11 +81,20 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 /// (1.60M nodes), with futility at depth 22 (4.76M). Turning futility off inside the null-move
 /// verification (depth 20, 2.97M), exempting quiet checks (depth 20, 2.15M), or both (depth 22,
 /// 5.33M) moved it no further than the tree's shape does. 10M leaves a margin over 4.76M.
-const NULL_MOVE_DEEP: &[(&str, u64)] = &[
-    ("zugzwang.003", 40_000_000),
-    ("zugzwang.004", 5_000_000),
-    ("zugzwang.005", 10_000_000),
-];
+const NULL_MOVE_DEEP: &[(&str, u64)] = &[("zugzwang.004", 5_000_000), ("zugzwang.005", 10_000_000)];
+
+/// Null-move positions that aren't searched: their result no longer says anything about the
+/// null-move guard.
+///
+/// zugzwang.003 is a deep pawn ending. Both sides have only pawns, so D-22's material guard
+/// keeps null move out of its search entirely. The unpruned engine switched to g5 at depth 19
+/// (24M nodes), and through S6.6 it was solved within 40M. Since the selectivity, the switch
+/// depends on the table's replacements, not on the guard: on 2026-11-28 `main` (S6.6) found g5
+/// at depth 30 with 16 MiB and at depth 32 with 64 MiB, and never with 256 MiB (185M nodes,
+/// depth 40). With internal iterative reductions (S6.7) it stays on Ke7 through depth 44. The
+/// guard itself is checked exactly, on this position among others, by the unit test
+/// `the_zugzwang_guard_never_passes_with_only_pawns` in `search`.
+const NULL_MOVE_EXEMPT: &[&str] = &["zugzwang.003"];
 
 /// The transposition table size, in mebibytes, matching `bench`'s.
 const HASH_MB: usize = 16;
@@ -266,7 +277,14 @@ fn wac_stays_above_its_floor() {
 #[test]
 #[ignore = "slow in debug; CI runs it in release"]
 fn every_null_move_position_is_solved() {
-    let records = parse_suite(include_str!("data/null-move.epd"));
+    let mut records = parse_suite(include_str!("data/null-move.epd"));
+    for id in NULL_MOVE_EXEMPT {
+        assert!(
+            records.iter().any(|r| r.id == *id),
+            "{id} isn't in the suite"
+        );
+    }
+    records.retain(|r| !NULL_MOVE_EXEMPT.contains(&r.id.as_str()));
     for (id, _) in NULL_MOVE_DEEP {
         assert!(
             records.iter().any(|r| r.id == *id),
