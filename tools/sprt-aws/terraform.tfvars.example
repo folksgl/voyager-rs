@@ -1,3 +1,0 @@
-# Copy to terraform.tfvars (gitignored).
-budget_email = "you@example.com"
-# budget_usd = 30

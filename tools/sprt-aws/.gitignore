@@ -1,5 +1,0 @@
-.terraform/
-.terraform.lock.hcl.bak
-terraform.tfstate
-terraform.tfstate.*
-terraform.tfvars
