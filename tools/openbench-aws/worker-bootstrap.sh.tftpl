@@ -1,0 +1,103 @@
+#!/bin/bash
+# OpenBench Spot worker bootstrap: a Terraform template, run once by cloud-init. The worker
+# lives until the scaler shrinks the Auto Scaling group or Spot reclaims it.
+# (Template note: Terraform interpolates dollar-brace, so shell uses $VAR or doubles the dollar.)
+set -uo pipefail
+exec > >(tee -a /var/log/ob-worker.log) 2>&1
+
+export AWS_DEFAULT_REGION=${region}
+HOME_DIR=/home/ob
+CLIENT=$HOME_DIR/client
+
+TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 21600')
+md() { curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
+IID=$(md instance-id)
+param() { aws ssm get-parameter --name "${params}/$1" --with-decryption --query Parameter.Value --output text; }
+
+# OpenBench's client needs make and a C++ compiler even for a Rust engine: it builds fastchess
+# itself and checks for one at start-up.
+dnf -y -q install gcc-c++ make git python3-pip tar gzip
+pip3 install -q requests psutil py-cpuinfo zstandard
+id ob >/dev/null 2>&1 || useradd -m ob
+
+GITHUB_TOKEN=$(param github-token)
+WORKER_PW=$(param worker-password)
+if [ "$GITHUB_TOKEN" = unset ]; then
+  echo "ob-worker: no GitHub token in Parameter Store (ob set-token)"
+  shutdown -h now
+  exit 0
+fi
+
+# rustup with the stable toolchain voyager-rs's rust-toolchain.toml names. Cargo fetches nnue
+# with the system git (voyager-rs's .cargo/config.toml), which reads the stored credential.
+runuser -u ob -- bash -c '
+  set -e
+  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable >/dev/null
+  git config --global credential.helper store
+'
+printf 'https://x-access-token:%s@github.com\n' "$GITHUB_TOKEN" >"$HOME_DIR/.git-credentials"
+chown ob:ob "$HOME_DIR/.git-credentials"
+chmod 600 "$HOME_DIR/.git-credentials"
+
+# client.py at the pinned commit downloads the rest of the client from the same commit (the
+# server's client_repo_ref). credentials.voyager lets it download voyager-rs zipballs.
+mkdir -p "$CLIENT"
+curl -fsSL "https://raw.githubusercontent.com/AndyGrant/OpenBench/${openbench_ref}/Client/client.py" -o "$CLIENT/client.py"
+printf '%s\n' "$GITHUB_TOKEN" >"$CLIENT/credentials.voyager"
+chmod 600 "$CLIENT/credentials.voyager"
+chown -R ob:ob "$CLIENT"
+
+umask 077
+cat >/etc/ob-client.env <<EOF
+OPENBENCH_USERNAME=worker
+OPENBENCH_PASSWORD=$WORKER_PW
+OPENBENCH_SERVER=${server}
+EOF
+
+# One game per core: OpenBench's threads are cores, and every engine plays with Threads=1.
+cat >/etc/systemd/system/ob-client.service <<EOF
+[Unit]
+Description=OpenBench client
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ob
+WorkingDirectory=$CLIENT
+EnvironmentFile=/etc/ob-client.env
+Environment=PATH=$HOME_DIR/.cargo/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_AUTO_INSTALL=1
+ExecStart=/usr/bin/python3 client.py --threads $(nproc) --nsockets 1 --identity $IID
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# A Spot interruption notice gives two minutes. openbench.exit asks the client to stop between
+# workloads; anything it hasn't reported in its last 30 seconds is lost either way.
+cat >/usr/local/bin/ob-spot-watch <<EOF
+#!/bin/bash
+while sleep 5; do
+  t=\$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
+  if curl -sf -H "X-aws-ec2-metadata-token: \$t" http://169.254.169.254/latest/meta-data/spot/instance-action >/dev/null; then
+    touch $CLIENT/openbench.exit
+    exit 0
+  fi
+done
+EOF
+chmod 755 /usr/local/bin/ob-spot-watch
+cat >/etc/systemd/system/ob-spot-watch.service <<'EOF'
+[Unit]
+Description=Watch for a Spot interruption notice
+
+[Service]
+ExecStart=/usr/local/bin/ob-spot-watch
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable --now ob-spot-watch.service ob-client.service
+echo "ob-worker: $IID started its client"

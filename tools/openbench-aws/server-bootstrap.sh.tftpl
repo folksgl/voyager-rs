@@ -1,0 +1,168 @@
+#!/bin/bash
+# OpenBench server bootstrap: a Terraform template, run once by cloud-init on the first boot.
+# Everything it installs survives a stop and start; the units it writes run on every boot.
+# (Template note: Terraform interpolates dollar-brace, so shell uses $VAR or doubles the dollar.)
+set -euo pipefail
+exec > >(tee -a /var/log/ob-bootstrap.log) 2>&1
+
+export AWS_DEFAULT_REGION=${region}
+OB=/opt/openbench
+
+dnf -y -q install python3.11 python3.11-pip sqlite tar gzip
+id openbench >/dev/null 2>&1 || useradd --system --home-dir "$OB" --shell /sbin/nologin openbench
+mkdir -p "$OB" /var/lib/openbench /var/log/openbench
+
+# Upstream OpenBench at the pinned commit (D-41), unmodified apart from the secret key.
+curl -fsSL "https://github.com/AndyGrant/OpenBench/archive/${openbench_ref}.tar.gz" |
+  tar -xz --strip-components=1 -C "$OB"
+python3.11 -m venv "$OB/venv"
+"$OB/venv/bin/pip" install -q -r "$OB/requirements.txt" gunicorn boto3
+KEY=$(python3.11 -c 'import secrets; print(secrets.token_urlsafe(50))')
+sed -i "s|^SECRET_KEY = .*|SECRET_KEY = '$KEY'|" "$OB/OpenSite/settings.py"
+
+# ob-reconfigure: fetch Voyager's configuration from S3, migrate, import the engine and the book,
+# and make sure the admin and worker accounts exist with their Parameter Store passwords.
+# The bootstrap runs it once; `ob reconfigure` runs it again after a change.
+cat >/usr/local/bin/ob-reconfigure <<'EOF'
+#!/bin/bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=${region}
+OB=/opt/openbench
+mkdir -p "$OB/voyager"
+aws s3 cp "s3://${bucket}/config/" "$OB/voyager/" --recursive --only-show-errors
+cp "$OB/voyager/config.json" "$OB/Config/config.json"
+param() { aws ssm get-parameter --name "${params}/$1" --with-decryption --query Parameter.Value --output text; }
+export OB_ADMIN_PW=$(param admin-password) OB_WORKER_PW=$(param worker-password)
+chown -R openbench:openbench "$OB" /var/lib/openbench /var/log/openbench
+cd "$OB"
+run() { runuser -u openbench --preserve-environment -- "$OB/venv/bin/python" manage.py "$@"; }
+run migrate -v 0
+run import_books voyager/8moves_v3.pgn.json
+run import_engines voyager/Voyager.json
+run shell -c '
+import os
+from django.contrib.auth.models import User
+from OpenBench.models import Profile
+def ensure(name, password, admin):
+    user, _ = User.objects.get_or_create(username=name)
+    user.set_password(password)
+    user.is_staff = user.is_superuser = admin
+    user.save()
+    profile, _ = Profile.objects.get_or_create(user=user)
+    profile.enabled, profile.approver, profile.superuser = True, admin, admin
+    profile.save()
+ensure("admin", os.environ["OB_ADMIN_PW"], True)
+ensure("worker", os.environ["OB_WORKER_PW"], False)
+'
+systemctl restart openbench
+echo "ob-reconfigure: done"
+EOF
+
+# Before every start: the GitHub token (it may have been set since the last boot), and a fresh
+# activity mark, so a server just started by `ob up` doesn't count as idle.
+cat >/usr/local/bin/ob-prestart <<'EOF'
+#!/bin/bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=${region}
+aws ssm get-parameter --name "${params}/github-token" --with-decryption --query Parameter.Value \
+  --output text >/opt/openbench/Config/credentials.voyager
+chown openbench:openbench /opt/openbench/Config/credentials.voyager
+chmod 600 /opt/openbench/Config/credentials.voyager
+date +%s >/var/lib/openbench/last-active
+chown openbench:openbench /var/lib/openbench/last-active
+EOF
+
+# The scaler runs as the database's owner. Exit status 3 means "idle: stop the server".
+cat >/usr/local/bin/ob-scale <<'EOF'
+#!/bin/bash
+cd /opt/openbench
+runuser -u openbench --preserve-environment -- /opt/openbench/venv/bin/python voyager/scaler.py
+status=$?
+if [ "$status" -eq 3 ]; then
+  echo "ob-scale: stopping the server"
+  shutdown -h now
+  exit 0
+fi
+exit "$status"
+EOF
+
+cat >/usr/local/bin/ob-backup <<'EOF'
+#!/bin/bash
+set -euo pipefail
+export AWS_DEFAULT_REGION=${region}
+sqlite3 /opt/openbench/db.sqlite3 ".backup /var/lib/openbench/backup.sqlite3"
+aws s3 cp /var/lib/openbench/backup.sqlite3 "s3://${bucket}/backups/$(date -u +%F).sqlite3" --only-show-errors
+EOF
+chmod 755 /usr/local/bin/ob-reconfigure /usr/local/bin/ob-prestart /usr/local/bin/ob-scale /usr/local/bin/ob-backup
+
+cat >/etc/systemd/system/openbench.service <<'EOF'
+[Unit]
+Description=OpenBench (gunicorn)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=openbench
+WorkingDirectory=/opt/openbench
+ExecStartPre=+/usr/local/bin/ob-prestart
+ExecStart=/opt/openbench/venv/bin/gunicorn OpenSite.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120 --access-logfile /var/log/openbench/access.log
+# SIGTERM, never SIGKILL: OpenBench's docs warn a killed server can corrupt PGN archives.
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat >/etc/systemd/system/ob-scaler.service <<'EOF'
+[Unit]
+Description=OpenBench worker scaler and server idler
+After=openbench.service
+
+[Service]
+Type=oneshot
+Environment=AWS_DEFAULT_REGION=${region} OB_ASG=${asg} OB_WORKERS=${workers} OB_MAX_GAMES=40000
+Environment=OB_IDLE_MINUTES=${idle_minutes} OB_STATE=/var/lib/openbench/last-active
+Environment=OB_ACCESS_LOG=/var/log/openbench/access.log
+ExecStart=/usr/local/bin/ob-scale
+EOF
+
+cat >/etc/systemd/system/ob-scaler.timer <<'EOF'
+[Unit]
+Description=Run the OpenBench scaler every two minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
+EOF
+
+cat >/etc/systemd/system/ob-backup.service <<'EOF'
+[Unit]
+Description=Back up OpenBench's database to S3
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/ob-backup
+EOF
+
+cat >/etc/systemd/system/ob-backup.timer <<'EOF'
+[Unit]
+Description=Back up OpenBench's database daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
+systemctl daemon-reload
+systemctl enable openbench.service ob-scaler.timer ob-backup.timer
+/usr/local/bin/ob-reconfigure
+systemctl start ob-scaler.timer ob-backup.timer
+echo "ob-bootstrap: done"

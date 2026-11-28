@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# ob: drive Voyager's self-hosted OpenBench on AWS (D-41). README.md explains the design.
+set -euo pipefail
+
+HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+
+USAGE="usage: ob COMMAND
+
+  setup           install the AWS Session Manager plugin into ~/.local/bin (once)
+  set-token       store the GitHub token (read from stdin) the server and workers use
+  up              start the server and wait until it serves
+  ui              open the web UI at http://localhost:8000 (an SSM port-forward; Ctrl-C ends it)
+  password        print the admin account's password
+  status          the server, the workers and this month's cost
+  reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
+  logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
+  down            stop the workers and the server now"
+
+die() {
+  echo "ob: $*" >&2
+  exit 1
+}
+
+load() {
+  command -v aws >/dev/null || die "needs the aws CLI"
+  command -v jq >/dev/null || die "needs jq"
+  local out
+  out=$(terraform -chdir="$HERE" output -json) || die "no Terraform outputs: run terraform apply in $HERE"
+  AWS_DEFAULT_REGION=$(jq -r .region.value <<<"$out")
+  export AWS_DEFAULT_REGION
+  SERVER=$(jq -r .server_id.value <<<"$out")
+  ASG=$(jq -r .asg.value <<<"$out")
+  PARAMS=$(jq -r .params.value <<<"$out")
+}
+
+server_state() {
+  aws ec2 describe-instances --instance-ids "$SERVER" --query 'Reservations[0].Instances[0].State.Name' --output text
+}
+
+# Runs a shell command on the server through SSM and prints its output.
+on_server() {
+  local id status
+  id=$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
+    --parameters "$(jq -nc --arg c "$1" '{commands: [$c]}')" --query Command.CommandId --output text)
+  for _ in $(seq 1 120); do
+    status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+      --query Status --output text 2>/dev/null || echo Pending)
+    case $status in Pending | InProgress | Delayed) sleep 2 ;; *) break ;; esac
+  done
+  aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+    --query '[StandardOutputContent, StandardErrorContent]' --output text
+  [ "$status" = Success ] || die "the command ended $status"
+}
+
+wait_for_ssm() {
+  for _ in $(seq 1 60); do
+    [ "$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$SERVER" \
+      --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null)" = Online ] && return
+    sleep 5
+  done
+  die "the server's SSM agent never came online"
+}
+
+setup() {
+  if command -v session-manager-plugin >/dev/null; then
+    echo "ob: session-manager-plugin is already installed"
+    return
+  fi
+  local dir
+  dir=$(mktemp -d)
+  curl -fsSL https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb -o "$dir/smp.deb"
+  dpkg-deb -x "$dir/smp.deb" "$dir/x"
+  mkdir -p "$HOME/.local/bin"
+  cp "$dir/x/usr/local/sessionmanagerplugin/bin/session-manager-plugin" "$HOME/.local/bin/"
+  rm -rf "$dir"
+  echo "ob: installed ~/.local/bin/session-manager-plugin"
+}
+
+set_token() {
+  load
+  local token
+  if [ -t 0 ]; then
+    read -r -s -p "GitHub token (fine-grained, read-only contents of voyager-rs and nnue): " token
+    echo
+  else
+    read -r token
+  fi
+  [ -n "$token" ] || die "empty token"
+  aws ssm put-parameter --name "$PARAMS/github-token" --type SecureString --value "$token" --overwrite >/dev/null
+  echo "ob: token stored"
+  if [ "$(server_state)" = running ]; then
+    on_server "systemctl restart openbench" >/dev/null
+    echo "ob: the server reloaded it. New workers read it at boot."
+  fi
+}
+
+up() {
+  load
+  local state
+  state=$(server_state)
+  if [ "$state" = stopped ]; then
+    aws ec2 start-instances --instance-ids "$SERVER" >/dev/null
+    echo "ob: starting the server"
+  elif [ "$state" != running ]; then
+    echo "ob: the server is $state; waiting"
+  fi
+  aws ec2 wait instance-running --instance-ids "$SERVER"
+  wait_for_ssm
+  for _ in $(seq 1 60); do
+    if on_server "curl -sf -o /dev/null http://127.0.0.1:8000/login/" >/dev/null 2>&1; then
+      echo "ob: the server is up. Next: ob ui"
+      return
+    fi
+    sleep 5
+  done
+  die "the server runs but OpenBench doesn't answer (ob logs, or ob logs bootstrap)"
+}
+
+ui() {
+  load
+  command -v session-manager-plugin >/dev/null || die "run ob setup first"
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  echo "ob: http://localhost:8000  (user admin, password: ob password). Ctrl-C to close."
+  aws ssm start-session --target "$SERVER" --document-name AWS-StartPortForwardingSession \
+    --parameters '{"portNumber":["8000"],"localPortNumber":["8000"]}'
+}
+
+password() {
+  load
+  aws ssm get-parameter --name "$PARAMS/admin-password" --with-decryption --query Parameter.Value --output text
+}
+
+status() {
+  load
+  echo "server: $(server_state)"
+  aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
+    --query 'AutoScalingGroups[0].[DesiredCapacity, length(Instances)]' --output text |
+    awk '{printf "workers: %s wanted, %s running\n", $1, $2}'
+  aws ec2 describe-instances --filters "Name=tag:aws:autoscaling:groupName,Values=$ASG" \
+    "Name=instance-state-name,Values=pending,running" \
+    --query 'Reservations[].Instances[].[InstanceId, InstanceType, Placement.AvailabilityZone, LaunchTime]' \
+    --output text | sed 's/^/  /'
+  local start
+  start=$(date -u +%Y-%m-01)
+  aws ce get-cost-and-usage --region us-east-1 --time-period "Start=$start,End=$(date -u -d tomorrow +%F)" \
+    --granularity MONTHLY --metrics UnblendedCost \
+    --filter '{"Tags": {"Key": "project", "Values": ["voyager-ob"]}}' \
+    --query 'ResultsByTime[0].Total.UnblendedCost.Amount' --output text 2>/dev/null |
+    awk '{printf "this month: $%.2f (Cost Explorer lags by up to a day)\n", $1}'
+}
+
+reconfigure() {
+  load
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  on_server "/usr/local/bin/ob-reconfigure"
+}
+
+logs() {
+  load
+  local unit=${1:-openbench}
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  if [ "$unit" = bootstrap ]; then
+    on_server "tail -n 80 /var/log/ob-bootstrap.log"
+  else
+    on_server "journalctl -u $unit -n 80 --no-pager"
+  fi
+}
+
+down() {
+  load
+  aws autoscaling set-desired-capacity --auto-scaling-group-name "$ASG" --desired-capacity 0
+  aws ec2 stop-instances --instance-ids "$SERVER" >/dev/null
+  echo "ob: workers going to 0, server stopping"
+}
+
+command=${1:-help}
+[ $# -gt 0 ] && shift
+case $command in
+  setup) setup ;;
+  set-token) set_token ;;
+  up) up ;;
+  ui) ui ;;
+  password) password ;;
+  status) status ;;
+  reconfigure) reconfigure ;;
+  logs) logs "$@" ;;
+  down) down ;;
+  help | -h | --help) echo "$USAGE" ;;
+  *) die "unknown command $command (ob help)" ;;
+esac

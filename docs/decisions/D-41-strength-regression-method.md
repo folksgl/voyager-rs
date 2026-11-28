@@ -43,6 +43,17 @@ fix proved correct by perft or a mirror test. A new net, or a new version of the
 carries no exemption (amended 2026-10-02 by D-25). The net is embedded in the binary and moves `bench`
 like any other functional change.
 
+## Amendment
+
+**Amended 2026-11-28: the harness also runs on rented Spot hardware.** The settings above are
+unchanged. Only the machine is. A test takes hours, and the local machine can't be given up for
+that long. `tools/sprt-aws/` runs the same `examples/sprt.rs` on one c8a Spot instance: AMD
+Zen 5, one core per vCPU, the core count minus 2 games at a time. It resumes from fastchess's
+saved state after a Spot interruption and keeps to one CPU family, so per-core speed doesn't
+change mid-test. Both engines always share the hardware, which is what an SPRT compares.
+`docs/sprt.md` records the hardware of each result. The self-hosted OpenBench this decision
+plans for, once more than one machine is available, is still the later step.
+
 ## Why
 
 - SPRT guarantees statistical significance without a pre-chosen sample size, which is why virtually

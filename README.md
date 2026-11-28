@@ -153,6 +153,10 @@ base engine, where the book comes from and the results log are in `docs/sprt.md`
 cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
 ```
 
+A test takes hours, so it normally runs on one AWS Spot instance, resuming after interruptions:
+`tools/sprt-aws/sprt-aws stage --run NAME --base COMMIT --bounds nonreg`, then `launch`,
+`status` and `pull`. See `tools/sprt-aws/README.md`.
+
 ## Bench
 
 `voyager bench` is D-39's functional signature: the 50 positions in `src/bench.rs`, searched

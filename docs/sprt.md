@@ -25,17 +25,35 @@ wrong ones. `--dry-run` prints the exact fastchess command. Each test runs in
 `games.pgn`. The exit status is 0 for a pass (H1 accepted), 1 for a fail (H0), an
 inconclusive run or a fastchess error, and 2 for a usage error.
 
+## Running one on AWS
+
+A test can run for hours, so it normally runs on a rented Spot instance rather than this machine:
+`tools/sprt-aws/` (D-41's amendment). The instance runs this same driver, with D-41's settings
+fixed in it. It resumes from fastchess's saved state (`sprt --resume`) after an interruption,
+and costs about $1–3 for a typical test, about $5 for one that runs to the 40,000-game cap. The instance types are limited to one CPU family so a resume
+never changes the per-core speed.
+
+```sh
+tools/sprt-aws/sprt-aws stage --run NAME --base BASE_COMMIT --bounds nonreg   # new = working tree
+tools/sprt-aws/sprt-aws launch --run NAME
+tools/sprt-aws/sprt-aws status --run NAME --watch 600
+tools/sprt-aws/sprt-aws pull --run NAME                                    # prints the Results row
+```
+
+`tools/sprt-aws/README.md` has the setup, the S3 layout and what to do when a run fails.
+
 ## The settings (CONSTANTS, D-41)
 
 | Setting | Value |
 | --- | --- |
-| Tool | fastchess alpha 1.8.3 (`20261125-07fc150`), `/usr/local/bin/fastchess` |
+| Tool | fastchess alpha 1.8.3 (`20261125-07fc150`): `/usr/local/bin/fastchess` locally; on AWS a static release build of the same commit (`sprt-aws build-fastchess`) |
 | Time control | 8 s + 0.08 s; 1 thread and 16 MiB hash per engine |
 | Bounds | gain `[0, 10]`, non-regression `[-10, 0]`, **logistic** Elo |
 | Error rates | α = β = 0.05 (LLR bounds ±2.94) |
 | Openings | `8moves_v3.pgn`, random order (`-srand` seed printed per test), each opening played twice with colours reversed |
 | Adjudication | draw after move 40 once 8 consecutive moves score within 10 cp; resign once 3 consecutive moves score ≥ 600 cp for both engines |
-| Concurrency | half the hardware threads by default (6 on this machine, about one game per physical core) |
+| Concurrency | about one game per physical core: half the hardware threads by default locally (6 on this machine); on AWS's c8a (no SMT) the core count minus 2, e.g. 62 on a c8a.16xlarge |
+| Hardware | where the test ran: local, or a c8a (AMD Zen 5) Spot instance via `tools/sprt-aws/`. Both engines always share it. The Results table records it |
 | Cap | 20,000 pairs (40,000 games); hitting it is reported as inconclusive |
 
 **The Elo model was settled on 2026-11-27.** CONSTANTS gave the bounds without a unit, and
@@ -79,5 +97,5 @@ second, by adjudication on the stub's static-eval scores.
 
 None yet. The first entry is S6.0's unpruned baseline (D-22).
 
-| Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict |
-| --- | --- | --- | --- | --- | --- | --- | --- |
+| Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict | Hardware |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |

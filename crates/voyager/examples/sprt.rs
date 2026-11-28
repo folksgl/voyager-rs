@@ -30,9 +30,16 @@
 //! working directory (the workspace's `books/` beside `voyager-rs/`). It is never committed:
 //! harness data, not engine data. `docs/sprt.md` records its source and hash.
 //!
-//! **Output.** Each test runs in its own directory, `target/sprt/<seed>/`. fastchess writes its
-//! `config.json` (resume state) there, and this driver writes the games as `games.pgn`.
-//! fastchess's report streams through unchanged.
+//! **Output.** Each test runs in its own directory, `target/sprt/<seed>/` unless `--output`
+//! names another. fastchess writes its `config.json` (resume state) there, and this driver
+//! writes the games as `games.pgn`. fastchess's report streams through unchanged.
+//!
+//! **Resuming.** `--resume DIR` continues an interrupted test from DIR's `config.json`, which
+//! holds the settings, both engines (by absolute path) and the results so far. fastchess loads
+//! the stats and appends to `games.pgn`. Only `--concurrency` may change, for a resume on a
+//! machine of another size. fastchess saves `config.json` every 10 games and when it gets
+//! SIGINT, so an interrupted test loses at most the games in flight and nine finished ones.
+//! `tools/sprt-aws/` uses this to carry a test across Spot interruptions.
 //!
 //! The exit status is 0 when H1 was accepted (the patch passes), 1 when H0 was accepted, the
 //! test ended inconclusive or fastchess failed, and 2 on a usage error. It lives in
@@ -45,7 +52,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const USAGE: &str = "usage: sprt [--bounds gain|nonreg] [--concurrency N] [--seed N] [--rounds N]
-            [--book PATH] [--fastchess PATH] [--dry-run] BASE_ENGINE NEW_ENGINE";
+            [--book PATH] [--fastchess PATH] [--output DIR] [--dry-run] BASE_ENGINE NEW_ENGINE
+       sprt [--concurrency N] [--fastchess PATH] [--dry-run] --resume DIR";
 
 /// D-41's short time control, in fastchess's `seconds+increment` form.
 const TIME_CONTROL: &str = "8+0.08";
@@ -57,6 +65,8 @@ const DEFAULT_BOOK: &str = "../books/8moves_v3.pgn";
 const BOOK_ENV: &str = "VOYAGER_SPRT_BOOK";
 /// The cap on game pairs: 40,000 games.
 const DEFAULT_ROUNDS: u32 = 20_000;
+/// How many games pass between fastchess's saves of `config.json`, the resume state.
+const AUTOSAVE_GAMES: &str = "10";
 
 /// Which of D-41's SPRT hypotheses pairs is being tested.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,8 +97,23 @@ struct Options {
     book: PathBuf,
     fastchess: String,
     dry_run: bool,
-    base: PathBuf,
-    new: PathBuf,
+    /// The test directory; `target/sprt/<seed>` when not given.
+    output: Option<PathBuf>,
+    /// A new test, or the one in a directory to resume.
+    mode: Mode,
+}
+
+/// Whether the test starts afresh or continues.
+#[derive(Debug, PartialEq, Eq)]
+enum Mode {
+    /// A new test between these engines.
+    Start { base: PathBuf, new: PathBuf },
+    /// Continue the test whose `config.json` is in this directory, with a new concurrency
+    /// if one was given.
+    Resume {
+        dir: PathBuf,
+        concurrency: Option<usize>,
+    },
 }
 
 fn parse_args(
@@ -104,11 +129,20 @@ fn parse_args(
     let mut book = PathBuf::from(book_env.unwrap_or_else(|| DEFAULT_BOOK.to_owned()));
     let mut fastchess = "fastchess".to_owned();
     let mut dry_run = false;
+    let mut output = None;
+    let mut resume = None;
+    let mut test_options = false;
+    let mut concurrency_given = false;
     let mut engines = Vec::new();
 
     let mut args = args.peekable();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+        test_options |= matches!(
+            arg.as_str(),
+            "--bounds" | "--seed" | "--rounds" | "--book" | "--output"
+        );
+        concurrency_given |= arg == "--concurrency";
         match arg.as_str() {
             "--bounds" => {
                 bounds = match value("--bounds")?.as_str() {
@@ -121,6 +155,8 @@ fn parse_args(
             "--seed" => seed = number(&value("--seed")?)?,
             "--rounds" => rounds = number(&value("--rounds")?)?,
             "--book" => book = PathBuf::from(value("--book")?),
+            "--output" => output = Some(PathBuf::from(value("--output")?)),
+            "--resume" => resume = Some(PathBuf::from(value("--resume")?)),
             "--fastchess" => fastchess = value("--fastchess")?,
             "--dry-run" => dry_run = true,
             "--help" | "-h" => return Err(String::new()),
@@ -128,8 +164,20 @@ fn parse_args(
             engine => engines.push(PathBuf::from(engine)),
         }
     }
-    let [base, new] = <[PathBuf; 2]>::try_from(engines)
-        .map_err(|_| "give exactly two engines: BASE_ENGINE NEW_ENGINE".to_owned())?;
+    let mode = if let Some(dir) = resume {
+        // The saved configuration is the whole test: nothing on the command line may differ.
+        if test_options || !engines.is_empty() {
+            return Err("--resume takes only --concurrency, --fastchess and --dry-run".to_owned());
+        }
+        Mode::Resume {
+            dir,
+            concurrency: concurrency_given.then_some(concurrency),
+        }
+    } else {
+        let [base, new] = <[PathBuf; 2]>::try_from(engines)
+            .map_err(|_| "give exactly two engines: BASE_ENGINE NEW_ENGINE".to_owned())?;
+        Mode::Start { base, new }
+    };
     if concurrency == 0 || rounds == 0 {
         return Err("--concurrency and --rounds must be at least 1".to_owned());
     }
@@ -141,8 +189,8 @@ fn parse_args(
         book,
         fastchess,
         dry_run,
-        base,
-        new,
+        output,
+        mode,
     })
 }
 
@@ -193,6 +241,8 @@ fn fastchess_args(options: &Options, new: &Path, base: &Path, book: &Path) -> Ve
         "score=600".to_owned(),
         "twosided=true".to_owned(),
         "-recover".to_owned(),
+        "-autosaveinterval".to_owned(),
+        AUTOSAVE_GAMES.to_owned(),
         "-pgnout".to_owned(),
         "file=games.pgn".to_owned(),
         "notation=uci".to_owned(),
@@ -253,6 +303,16 @@ fn main() -> ExitCode {
     }
 }
 
+/// fastchess's arguments to continue the test saved in its working directory. Options after
+/// `-config` override the saved ones.
+fn resume_args(concurrency: Option<usize>) -> Vec<String> {
+    let mut args = vec!["-config".to_owned(), "file=config.json".to_owned()];
+    if let Some(n) = concurrency {
+        args.extend(["-concurrency".to_owned(), n.to_string()]);
+    }
+    args
+}
+
 /// Runs the test. `Ok(true)` is H1 accepted.
 fn run(options: &Options) -> Result<bool, String> {
     // fastchess runs in the output directory, so every path it gets must be absolute.
@@ -260,10 +320,29 @@ fn run(options: &Options) -> Result<bool, String> {
         path.canonicalize()
             .map_err(|error| format!("{what} `{}`: {error}", path.display()))
     };
-    let new = absolute(&options.new, "new engine")?;
-    let base = absolute(&options.base, "base engine")?;
+    let (base, new) = match &options.mode {
+        Mode::Resume { dir, concurrency } => {
+            let config = dir.join("config.json");
+            if !config.is_file() {
+                return Err(format!("nothing to resume: no `{}`", config.display()));
+            }
+            println!("sprt: resuming the test in {}", dir.display());
+            let args = resume_args(*concurrency);
+            if options.dry_run {
+                println!("{} {}", options.fastchess, args.join(" "));
+                return Ok(true);
+            }
+            return drive(&options.fastchess, &args, dir);
+        }
+        Mode::Start { base, new } => (base, new),
+    };
+    let new = absolute(new, "new engine")?;
+    let base = absolute(base, "base engine")?;
     let book = absolute(&options.book, &format!("book (set ${BOOK_ENV} or --book)"))?;
-    let out_dir = PathBuf::from("target/sprt").join(options.seed.to_string());
+    let out_dir = options
+        .output
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("target/sprt").join(options.seed.to_string()));
     let args = fastchess_args(options, &new, &base, &book);
 
     let (elo0, elo1) = options.bounds.elo();
@@ -287,12 +366,18 @@ fn run(options: &Options) -> Result<bool, String> {
 
     std::fs::create_dir_all(&out_dir)
         .map_err(|error| format!("cannot create `{}`: {error}", out_dir.display()))?;
-    let mut child = Command::new(&options.fastchess)
-        .args(&args)
-        .current_dir(&out_dir)
+    drive(&options.fastchess, &args, &out_dir)
+}
+
+/// Runs fastchess with `args` in `dir`, streams its report, and reads the verdict.
+/// `Ok(true)` is H1 accepted.
+fn drive(fastchess: &str, args: &[String], dir: &Path) -> Result<bool, String> {
+    let mut child = Command::new(fastchess)
+        .args(args)
+        .current_dir(dir)
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|error| format!("cannot run `{}`: {error}", options.fastchess))?;
+        .map_err(|error| format!("cannot run `{fastchess}`: {error}"))?;
     let stdout = child.stdout.take().ok_or("fastchess has no stdout")?;
     let mut verdict = None;
     for line in BufReader::new(stdout).lines() {
@@ -338,10 +423,53 @@ mod tests {
         assert_eq!(options.seed, 99);
         assert_eq!(options.rounds, DEFAULT_ROUNDS);
         assert_eq!(options.book, PathBuf::from(DEFAULT_BOOK));
+        assert_eq!(options.output, None);
         assert_eq!(
-            (options.base, options.new),
-            (PathBuf::from("base"), PathBuf::from("new"))
+            options.mode,
+            Mode::Start {
+                base: PathBuf::from("base"),
+                new: PathBuf::from("new")
+            }
         );
+    }
+
+    #[test]
+    fn a_test_resumes_from_its_directory_alone() {
+        let options = parse(&["--output", "/runs/x", "a", "b"]).expect("valid");
+        assert_eq!(options.output, Some(PathBuf::from("/runs/x")));
+        let options = parse(&["--fastchess", "/fc", "--resume", "/runs/x"]).expect("valid");
+        let dir = PathBuf::from("/runs/x");
+        assert_eq!(
+            options.mode,
+            Mode::Resume {
+                dir: dir.clone(),
+                concurrency: None
+            }
+        );
+        assert_eq!(options.fastchess, "/fc");
+        assert_eq!(resume_args(None).join(" "), "-config file=config.json");
+        // A resume on a machine of another size changes the concurrency, and only that.
+        let options = parse(&["--resume", "/runs/x", "--concurrency", "46"]).expect("valid");
+        assert_eq!(
+            options.mode,
+            Mode::Resume {
+                dir,
+                concurrency: Some(46)
+            }
+        );
+        assert_eq!(
+            resume_args(Some(46)).join(" "),
+            "-config file=config.json -concurrency 46"
+        );
+        // The saved configuration is the test: nothing may contradict it.
+        for bad in [
+            &["--resume", "/runs/x", "a", "b"][..],
+            &["--resume", "/runs/x", "--bounds", "nonreg"],
+            &["--resume", "/runs/x", "--seed", "3"],
+            &["--resume"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
@@ -403,6 +531,7 @@ mod tests {
                 "alpha=0.05 beta=0.05 model=logistic",
                 "-draw movenumber=40 movecount=8 score=10",
                 "-resign movecount=3 score=600 twosided=true",
+                "-autosaveinterval 10",
                 "-pgnout file=games.pgn",
             ] {
                 assert!(
