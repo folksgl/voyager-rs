@@ -33,10 +33,10 @@ main.rs -> control
 Every placeholder is marked in the source with the item that replaces it. `grep -rn 'STUB(S'
 crates/voyager/src` lists them, and BUILD_STATUS.md has the same list as a table.
 
-Separate **packages** exist only for tools carrying dependencies the engine must not link. The one
-planned is `crates/voyager-tuner` (D-29's SPSA driver), and it doesn't exist yet. Perft, its CLI and
-D-40's differentials all live in `crates/voyager` (the SQLite harness once planned for them was
-dropped with `derived.db`; D-5, amended 2026-11-26).
+Separate **packages** exist only for tools carrying dependencies the engine must not link, and none
+is planned. Perft, its CLI and D-40's differentials all live in `crates/voyager` (the SQLite harness
+once planned for them was dropped with `derived.db`), and D-29's SPSA runs on OpenBench rather than
+in a tuner package (D-5, amended 2026-11-26 and 2026-11-28).
 
 ## Features
 

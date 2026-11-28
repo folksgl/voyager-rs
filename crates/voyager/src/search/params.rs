@@ -1,5 +1,8 @@
 //! D-36's search-parameter registry: every margin and threshold a selectivity feature
 //! introduces, declared once with its default and range, so SPSA can tune it (D-29, S7.2).
+//! `OpenBench` runs the SPSA on a tune build; `tools/openbench-aws/ob tune` reads this table
+//! from that build's `uci` output, so the table is the only list of what gets tuned, and a
+//! run's final values come back here as the new defaults.
 //!
 //! One table, [`params!`], generates everything:
 //! - [`Params`], the live values the search reads through one getter per parameter. Without

@@ -15,7 +15,13 @@ USAGE="usage: ob COMMAND
   test --dev BRANCH [--base BRANCH] [--preset default|nonreg|smp] [--info TEXT]
                   create and approve an SPRT from a Voyager.json preset (base defaults to main);
                   both branches must be pushed, and each bench comes from its Bench: line
-  results [N]     the last N tests (default 5): verdict, LLR, games, pentanomial and Elo
+  tune --dev BRANCH [--preset default] [--info TEXT]
+                  create and approve an SPSA tune of every search parameter BRANCH's tune build
+                  lists; BRANCH must be pushed, with FEATURES ?= tune in its Makefile
+  spsa-inputs BRANCH
+                  print the parameter lines ob tune would send (builds the tune engine; no AWS)
+  results [N]     the last N tests (default 5): verdict, LLR, games, pentanomial and Elo, or a
+                  tune's progress and current parameter values
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
   logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
   prices [--days N] [--types T1,T2]
@@ -217,6 +223,98 @@ PY"
   echo "ob: the scaler starts the workers within about 2 minutes. Watch it in ob ui, or ob status."
 }
 
+# SPSA's per-parameter step settings (D-29): each parameter starts its final perturbation c_end
+# at a tenth of its default (at least 0.5, OpenBench's floor for an integer), and its final
+# learning rate r_end at 0.002. The SF/OpenBench convention.
+SPSA_C_DIVISOR=10
+SPSA_R_END=0.002
+
+# Prints OpenBench's spsa_inputs for a pushed branch: `name, int, default, min, max, c_end, r_end`
+# for every search parameter the branch's own tune build lists in its `uci` output, so D-36's
+# registry is the only list of what gets tuned. Builds that tune engine here, in a throwaway
+# worktree, with a target directory of its own that later runs reuse.
+spsa_inputs() {
+  local branch=${1:?spsa-inputs: BRANCH is required} repo=$HERE/../.. dir inputs
+  git -C "$repo" fetch -q origin "$branch" || die "can't fetch $branch from origin: is it pushed?"
+  dir=$(mktemp -d)
+  # shellcheck disable=SC2064 # expand now: $dir is local
+  trap "git -C '$repo' worktree remove --force '$dir/src' 2>/dev/null; rm -rf '$dir'" RETURN
+  git -C "$repo" worktree add -q --detach "$dir/src" FETCH_HEAD
+  CARGO_TARGET_DIR=$(cd "$repo" && pwd)/target/ob-tune make -s -C "$dir/src" EXE="$dir/voyager" \
+    FEATURES=tune >"$dir/build.log" 2>&1 || { tail -20 "$dir/build.log" >&2; die "the tune build of $branch failed"; }
+  inputs=$(printf 'uci\nquit\n' | "$dir/voyager" | awk -v div="$SPSA_C_DIVISOR" -v r="$SPSA_R_END" '
+    /^option name .* type spin / {
+      name = $0; sub(/^option name /, "", name); sub(/ type spin .*/, "", name)
+      if (name == "Hash" || name == "Threads" || name == "Move Overhead") next
+      for (i = 1; i < NF; i++) value[$i] = $(i + 1)
+      c = (value["default"] < 0 ? -value["default"] : value["default"]) / div
+      if (c < 0.5) c = 0.5
+      printf "%s, int, %d, %d, %d, %g, %s\n", name, value["default"], value["min"], value["max"], c, r
+    }')
+  [ -n "$inputs" ] || die "$branch's tune build lists no search parameter: does its Makefile set FEATURES ?= tune?"
+  echo "$inputs"
+}
+
+tune_create() {
+  local dev= preset=default info=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dev) dev=$2 ;;
+      --preset) preset=$2 ;;
+      --info) info=$2 ;;
+      *) die "tune: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  [ -n "$dev" ] || die "tune: --dev is required"
+  load
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  local engine=$HERE/openbench/Voyager.json bench inputs form
+  jq -e --arg p "$preset" '.tune_presets[$p]' "$engine" >/dev/null || die "no tune preset $preset in Voyager.json"
+  bench=$(branch_bench "$dev")
+  [ -n "$bench" ] || die "the branch head needs a Bench: line"
+  echo "ob: building $dev's tune engine for its parameter list"
+  inputs=$(spsa_inputs "$dev")
+  echo "ob: SPSA over $(wc -l <<<"$inputs") parameters of $dev (bench $bench), preset $preset"
+  # Every setting but the parameter list comes from the preset, as for an SPRT.
+  form=$(jq -c --arg p "$preset" --arg dev "$dev" --arg bench "$bench" --arg info "$info" \
+    --arg inputs "$inputs" '
+    .tune_presets[$p] as $t | .nps as $nps | .source as $repo | {
+      dev_engine: "Voyager", dev_repo: $repo, dev_branch: $dev, dev_bench: $bench, dev_network: "",
+      dev_options: $t.both_options, dev_time_control: $t.both_time_control,
+      book_name: $t.book_name, upload_pgns: $t.upload_pgns,
+      priority: "0", throughput: "1000",
+      syzygy_wdl: $t.syzygy_wdl, syzygy_adj: $t.syzygy_adj, win_adj: $t.win_adj, draw_adj: $t.draw_adj,
+      scale_method: "BASE", scale_nps: ($nps | tostring), isa_regex: ".", uarch_regex: ".",
+      spsa_inputs: $inputs, spsa_reporting_type: $t.spsa_reporting_type,
+      spsa_distribution_type: $t.spsa_distribution_type, spsa_alpha: $t.spsa_alpha,
+      spsa_gamma: $t.spsa_gamma, spsa_A_ratio: $t.spsa_A_ratio,
+      spsa_iterations: $t.spsa_iterations, spsa_pairs_per: $t.spsa_pairs_per,
+      info: $info}' "$engine")
+  # /scripts/ creates only SPRTs, so log in as the browser does and post the tune form.
+  on_server "echo $(base64 -w0 <<<"$form") | base64 -d >/tmp/ob-tune.json
+export AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION
+OB_PW=\$(aws ssm get-parameter --name $PARAMS/admin-password --with-decryption --query Parameter.Value --output text) \\
+/opt/openbench/venv/bin/python - <<'PY'
+import json, os, re, requests
+site = 'http://127.0.0.1:8000'
+session = requests.Session()
+def post(path, data):
+    session.get(site + path)
+    data = dict(data, csrfmiddlewaretoken=session.cookies['csrftoken'])
+    return session.post(site + path, data=data, headers={'Referer': site + path})
+post('/login/', {'username': 'admin', 'password': os.environ['OB_PW']})
+reply = post('/tune/new/', json.load(open('/tmp/ob-tune.json')))
+if reply.url.rstrip('/').endswith('/index'):
+    print('created and approved')
+else:
+    found = re.search(r'class=\"error-message\">\\s*<pre>(.*?)</pre>', reply.text, re.S)
+    print('rejected: ' + (found.group(1).strip() if found else reply.url))
+    raise SystemExit(1)
+PY"
+  echo "ob: the scaler starts the workers within about 2 minutes. Follow it with ob results."
+}
+
 results() {
   local count=${1:-5}
   case $count in '' | *[!0-9]*) die "results: N must be a number" ;; esac
@@ -233,6 +331,7 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'OpenSite.settings')
 import django
 django.setup()
 from OpenBench.models import Test
+from OpenBench.spsa_utils import spsa_optimal_values
 
 def elo(score):
     score = min(max(score, 1e-6), 1 - 1e-6)
@@ -258,6 +357,17 @@ for t in Test.objects.filter(deleted=False).order_by('-id')[:int(sys.argv[1])]:
     found = interval(t)
     print('test %d: %s' % (t.id, verdict))
     print('  dev  %s (%s, bench %s) [%s]' % (t.dev.name, t.dev.sha[:7], t.dev.bench, t.dev_options))
+    if t.test_mode == 'SPSA':
+        # A tune has no LLR or Elo: its result is where each parameter has got to.
+        run = t.spsa_run
+        print('  SPSA games %d of %d (%d iterations of %d pairs): W %d L %d D %d' % (
+            t.games, 2 * run.pairs_per * run.iterations, run.iterations, run.pairs_per,
+            t.wins, t.losses, t.draws))
+        for line in spsa_optimal_values(t).splitlines():
+            print('    ' + line)
+        print('  info: %s; created %s, updated %s' % (
+            (t.info.strip().splitlines() or ['-'])[0], t.creation.strftime('%Y-%m-%d %H:%M'), t.updated.strftime('%Y-%m-%d %H:%M')))
+        continue
     print('  base %s (%s, bench %s) [%s]' % (t.base.name, t.base.sha[:7], t.base.bench, t.base_options))
     print('  %s bounds [%s, %s], LLR %.2f (%.2f, %.2f)' % (
         t.test_mode, t.elolower, t.eloupper, t.currentllr, t.lowerllr, t.upperllr))
@@ -409,6 +519,8 @@ case $command in
   status) status ;;
   reconfigure) reconfigure ;;
   test) test_create "$@" ;;
+  tune) tune_create "$@" ;;
+  spsa-inputs) spsa_inputs "$@" ;;
   results) results "$@" ;;
   logs) logs "$@" ;;
   prices) prices "$@" ;;

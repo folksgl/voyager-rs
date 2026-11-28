@@ -38,7 +38,6 @@ crates/voyager/          lib + bin
   src/uci/               command, response, options
   src/bench.rs           D-39 functional signature
   src/main.rs            the only I/O
-crates/voyager-tuner/    later (D-29) — SPSA, rayon/serde/clap
 ```
 
 **That tree is illustrative, not normative.** What it fixes is the layering and the package
@@ -157,3 +156,9 @@ nothing the engine must not. This record's own rule therefore gives the harness 
 the package for symmetry with the plan would have been adherence to a reason that no longer exists.
 **D-29's tuner is now the only package this layout anticipates.** The rule itself is unchanged:
 packages only for dependencies the engine must not link.
+
+**Amended 2026-11-28: no tuner package either.** D-29's SPSA runs as OpenBench's tune workload on
+D-41's harness (D-29, amended the same day), driven by `tools/openbench-aws/ob tune`. Its line is
+gone from the layout above. **This layout now anticipates no package beyond `crates/voyager`.** The
+rule stands: a tool whose dependencies the engine must not link still gets a package, and a tool
+that links nothing forbidden is an example.

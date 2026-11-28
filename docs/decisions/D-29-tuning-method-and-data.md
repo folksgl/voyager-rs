@@ -47,6 +47,27 @@ evaluation weights, emitted as generated `const` Rust source, with its first pas
 gradient training with a Voyager-owned trainer after v1. NNUE in v1, trained elsewhere, removes all
 of that. What remains is SPSA, and D-5's tuner package shrinks to an SPSA driver.
 
+**Amended 2026-11-28: the SPSA driver is OpenBench's, so there is no tuner package (S7.2).** D-41's
+harness, the self-hosted OpenBench on AWS Spot, already runs SPSA as a "tune" workload on the same
+workers, cores and time control that judge the SPRTs. Writing `crates/voyager-tuner` around
+fastchess would have rebuilt that, and would still have needed remote cores to finish in hours.
+How a tune runs:
+- **The engine.** The branch is a tune build. One unmerged commit sets `FEATURES ?= tune` in the
+  Makefile, because OpenBench's workers run a plain `make`. Its bench equals the release bench,
+  since the registry's defaults are the release constants.
+- **What gets tuned.** `ob tune` reads the parameter list from that build's own `uci` output, so
+  D-36's registry is the only list. Each parameter starts from its default and keeps its registry
+  range.
+- **Settings.** `c_end` is a tenth of the default, at least 0.5. `r_end` is 0.002. α 0.602, γ 0.101,
+  A 0.1 of the iterations. 2,500 iterations of 8 pairs, so 40,000 games, at D-41's 8+0.08, Threads=1,
+  Hash=16, on its book. These are the SF/OpenBench conventions.
+- **Landing the result.** The run's final values, rounded, become the registry's defaults in a
+  normal functional commit. That commit changes `bench` and is judged by a gain SPRT against
+  `main`, like any other patch.
+
+The margins are tuned in v1a-40's centipawns. A later net gets its own SPRT first, then a re-tune
+if its evaluation scale differs.
+
 ## Why
 
 - Search parameters have no offline objective and must be measured over games, which is what SPSA is

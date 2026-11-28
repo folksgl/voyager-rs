@@ -53,7 +53,23 @@
         }
     },
     "tune_presets": {
-        "default": {}
+        "default": {
+            "both_options": "Threads=1 Hash=16",
+            "both_time_control": "8.0+0.08",
+            "book_name": "8moves_v3.pgn",
+            "win_adj": "movecount=3 score=600 twosided=true",
+            "draw_adj": "movenumber=40 movecount=8 score=10",
+            "syzygy_adj": "DISABLED",
+            "syzygy_wdl": "DISABLED",
+            "upload_pgns": "FALSE",
+            "spsa_reporting_type": "BATCHED",
+            "spsa_distribution_type": "SINGLE",
+            "spsa_alpha": "0.602",
+            "spsa_gamma": "0.101",
+            "spsa_A_ratio": "0.1",
+            "spsa_iterations": "2500",
+            "spsa_pairs_per": "8"
+        }
     },
     "datagen_presets": {
         "default": {}

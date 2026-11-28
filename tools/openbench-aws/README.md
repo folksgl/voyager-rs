@@ -34,9 +34,23 @@ Set the dev branch (it must be pushed to GitHub) and the base branch (`main`). T
 from each commit's `Bench:` line. Approve the test, and within about 2 minutes the scaler starts
 the workers. When the test ends, they go, and the server stops after 2 idle hours.
 
+**SPSA tunes (D-29).** `ob tune --dev BRANCH` creates and approves an SPSA run over every search
+parameter in D-36's registry, on the same workers, with `tune_presets.default`'s D-41 settings:
+- **The branch.** OpenBench's workers run a plain `make`, so a tune needs a pushed branch whose
+  Makefile sets `FEATURES ?= tune` (one commit on top of the work, never merged). Its bench is
+  the release bench, because the tune build's defaults are the release constants.
+- **The parameter list.** `ob tune` builds that branch's tune engine locally (`target/ob-tune`,
+  reused between runs) and reads its `uci` output, so the registry in `search/params.rs` is the
+  only list. `ob spsa-inputs BRANCH` prints the lines without touching AWS. Each line is the
+  parameter's default and range, `c_end` a tenth of the default (at least 0.5), and `r_end`
+  0.002.
+- **The run.** 2,500 iterations of 8 pairs: 40,000 games, about 3–4 hours on 240 cores.
+- **The result.** Copy the final values, rounded, into the registry's defaults. That's a
+  functional commit with a new `Bench:`, and it gets a `default` SPRT against `main`.
+
 `ob results [N]` prints the last N tests (default 5) from the server's database: verdict, LLR,
-games, pentanomial and Elo. `ob status` shows the server, the workers and this month's cost. `ob down` stops everything at
-once.
+games, pentanomial and Elo, or for a tune its progress and each parameter's current value. `ob
+status` shows the server, the workers and this month's cost. `ob down` stops everything at once.
 
 ## How it fits together
 

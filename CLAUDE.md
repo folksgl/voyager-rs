@@ -17,9 +17,10 @@ target. See README.md for the module map.
 - `Position`'s bitboards and mailbox are private to `board::position`. Construction and
   mutation (`empty`, `put`, the setters, the legality checks) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
-- A new **package** is warranted only by dependencies the engine must not link — that means
-  D-29's tuner, and nothing else (D-40's SQLite perft harness was dropped with `derived.db`; D-5,
-  amended 2026-11-26). A developer tool that links
+- A new **package** is warranted only by dependencies the engine must not link, and no planned
+  tool has any: D-40's SQLite perft harness was dropped with `derived.db`, and D-29's SPSA runs
+  on OpenBench (`ob tune`) instead of in a tuner package (D-5, amended 2026-11-26 and
+  2026-11-28). A developer tool that links
   nothing forbidden is an **example** (`crates/voyager/examples/`, outside the `src/` I/O grep):
   D-40's perft CLI, D-7's magic searcher, D-44's timing harness and D-41's SPRT driver. A new
   **module** is the answer to everything else.
@@ -116,7 +117,8 @@ command>`), not a foreground sleep. `examples/sprt.rs` drives fastchess with D-4
 settings fixed, and every functional patch needs a pass; results go in `docs/sprt.md`. Both
 are documented in README.md. **Never run an SPRT on this machine.** Run it on the self-hosted
 OpenBench: push the branch, then `tools/openbench-aws/ob test --dev BRANCH --preset nonreg|default`
-(see its README.md). Creating billable AWS resources still needs the user's go-ahead.
+(see its README.md). SPSA (D-29) runs there too, with `ob tune --dev BRANCH` on a branch whose
+Makefile sets `FEATURES ?= tune`. Creating billable AWS resources still needs the user's go-ahead.
 
 `target/release/voyager bench` is D-39's functional signature: one `Nodes searched` total over
 the committed positions at `bench::DEPTH`. **Every** commit message ends with `Bench: <N>`,
