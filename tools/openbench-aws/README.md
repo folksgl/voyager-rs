@@ -34,7 +34,8 @@ Set the dev branch (it must be pushed to GitHub) and the base branch (`main`). T
 from each commit's `Bench:` line. Approve the test, and within about 2 minutes the scaler starts
 the workers. When the test ends, they go, and the server stops after 2 idle hours.
 
-`ob status` shows the server, the workers and this month's cost. `ob down` stops everything at
+`ob results [N]` prints the last N tests (default 5) from the server's database: verdict, LLR,
+games, pentanomial and Elo. `ob status` shows the server, the workers and this month's cost. `ob down` stops everything at
 once.
 
 ## How it fits together

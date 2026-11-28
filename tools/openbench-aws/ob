@@ -15,6 +15,7 @@ USAGE="usage: ob COMMAND
   test --dev BRANCH [--base BRANCH] [--preset default|nonreg|smp] [--info TEXT]
                   create and approve an SPRT from a Voyager.json preset (base defaults to main);
                   both branches must be pushed, and each bench comes from its Bench: line
+  results [N]     the last N tests (default 5): verdict, LLR, games, pentanomial and Elo
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
   logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
   prices [--days N] [--types T1,T2]
@@ -216,6 +217,62 @@ PY"
   echo "ob: the scaler starts the workers within about 2 minutes. Watch it in ob ui, or ob status."
 }
 
+results() {
+  local count=${1:-5}
+  case $count in '' | *[!0-9]*) die "results: N must be a number" ;; esac
+  load
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  # Read straight from OpenBench's database, as the scaler does. Elo and its 95% interval are
+  # logistic, from the pentanomial pairs when the test has them, else from W/D/L; they agree
+  # with OpenBench's page to a few tenths (test 11: +52.3 +/- 20.7 here, +52.4 +/- 21.2 there).
+  local script
+  script=$(cat <<'PY'
+import math, os, sys
+sys.path.insert(0, os.getcwd())
+os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'OpenSite.settings')
+import django
+django.setup()
+from OpenBench.models import Test
+
+def elo(score):
+    score = min(max(score, 1e-6), 1 - 1e-6)
+    return -400 * math.log10(1 / score - 1)
+
+def interval(t):
+    if t.use_penta and t.LL + t.LD + t.DD + t.DW + t.WW:
+        counts = [(t.LL, 0), (t.LD, .25), (t.DD, .5), (t.DW, .75), (t.WW, 1)]
+    elif t.games:
+        counts = [(t.losses, 0), (t.draws, .5), (t.wins, 1)]
+    else:
+        return None
+    n = sum(c for c, _ in counts)
+    mean = sum(c * s for c, s in counts) / n
+    sd = math.sqrt(sum(c * (s - mean) ** 2 for c, s in counts) / n / n)
+    low, high = elo(mean - 1.96 * sd), elo(mean + 1.96 * sd)
+    return elo(mean), (high - low) / 2
+
+for t in Test.objects.filter(deleted=False).order_by('-id')[:int(sys.argv[1])]:
+    verdict = ('H1 (pass)' if t.passed else 'H0 (fail)' if t.failed
+               else 'ERROR' if t.error else 'finished, no verdict' if t.finished
+               else 'running' if t.approved else 'awaiting approval')
+    found = interval(t)
+    print('test %d: %s' % (t.id, verdict))
+    print('  dev  %s (%s, bench %s) [%s]' % (t.dev.name, t.dev.sha[:7], t.dev.bench, t.dev_options))
+    print('  base %s (%s, bench %s) [%s]' % (t.base.name, t.base.sha[:7], t.base.bench, t.base_options))
+    print('  %s bounds [%s, %s], LLR %.2f (%.2f, %.2f)' % (
+        t.test_mode, t.elolower, t.eloupper, t.currentllr, t.lowerllr, t.upperllr))
+    print('  games %d: W %d L %d D %d; pairs LL %d LD %d DD %d DW %d WW %d' % (
+        t.games, t.wins, t.losses, t.draws, t.LL, t.LD, t.DD, t.DW, t.WW))
+    if found:
+        print('  Elo %+.1f +/- %.1f' % found)
+    print('  info: %s; created %s, updated %s' % (
+        (t.info.strip().splitlines() or ['-'])[0], t.creation.strftime('%Y-%m-%d %H:%M'), t.updated.strftime('%Y-%m-%d %H:%M')))
+PY
+)
+  on_server "echo $(base64 -w0 <<<"$script") | base64 -d >/tmp/ob-results.py && cd /opt/openbench &&
+runuser -u openbench -- venv/bin/python /tmp/ob-results.py $count"
+}
+
 reconfigure() {
   load
   [ "$(server_state)" = running ] || die "the server is stopped: ob up"
@@ -352,6 +409,7 @@ case $command in
   status) status ;;
   reconfigure) reconfigure ;;
   test) test_create "$@" ;;
+  results) results "$@" ;;
   logs) logs "$@" ;;
   prices) prices "$@" ;;
   down) down ;;
