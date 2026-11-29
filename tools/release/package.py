@@ -164,7 +164,8 @@ def cmd_verify(args) -> None:
         record["bench"] = nodes
         print(f"{args.os}-{args.cpu}: bench {nodes} matches; uci lists release options only")
     else:
-        print(f"{args.os}-{args.cpu}: not run (this runner's CPU lacks AVX-512)")
+        reason = "this runner's CPU lacks AVX-512" if flags is not None else "no CPU flags to check"
+        print(f"{args.os}-{args.cpu}: not run ({reason})")
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -340,8 +341,10 @@ def cmd_assemble(args) -> None:
     for name, record in records:
         if record["bench"] is not None:
             status = f"bench {record['bench']:,} verified on {record['runner_cpu']}"
+        elif record["os"] == "linux":
+            status = f"built, **not run**: the runner ({record['runner_cpu']}) has no AVX-512"
         else:
-            status = f"built, **not run**: the {record['os']} runner ({record['runner_cpu']}) has no AVX-512"
+            status = "built, **not run**: v4 binaries run only on a Linux runner with AVX-512"
         rows.append(f"| `{name}` | {status} |")
     rustc = sorted({record["rustc"] for _, record in records})
     notes = "\n".join([
