@@ -26,9 +26,11 @@ jobs:
         include:
           - os: linux
             runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
             exe: voyager
           - os: windows
             runner: windows-latest
+            target: x86_64-pc-windows-msvc
             exe: voyager.exe
     runs-on: ${{ matrix.runner }}
     defaults:
@@ -36,7 +38,10 @@ jobs:
         shell: bash
         working-directory: voyager-rs
     env:
-      # Replaces .cargo/config.toml's D-2 baseline, so v3 is spelled out too.
+      # Replaces .cargo/config.toml's D-2 baseline, so v3 is spelled out too. With an explicit
+      # --target it reaches only the target's code: without one, RUSTFLAGS also compiles build
+      # scripts and proc-macros for v4, and rustc dies of an illegal instruction loading
+      # thiserror's derive on a runner without AVX-512 (the first dry run, 2026-11-29).
       RUSTFLAGS: -C target-cpu=x86-64-${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@v4
@@ -50,16 +55,16 @@ jobs:
           python-version: "3.12"
       # No features: the `tune` build never ships (INVARIANT 31), and `pext` isn't a release
       # build (D-2, D-7).
-      - run: cargo build --release --locked -p voyager --bin voyager
+      - run: cargo build --release --locked -p voyager --bin voyager --target ${{ matrix.target }}
       # bench against the commit's `Bench:` line, and `uci` for tune parameters. A v4 binary only
       # runs where the runner has AVX-512, and is recorded as not run otherwise.
       - id: verify
         run: >
-          python tools/release/package.py verify target/release/${{ matrix.exe }}
+          python tools/release/package.py verify target/${{ matrix.target }}/release/${{ matrix.exe }}
           --os ${{ matrix.os }} --cpu ${{ matrix.cpu }} --out "$RUNNER_TEMP/bin"
       # voyager-nnue's AVX-512 path, checked against the net's committed test vectors.
       - if: matrix.cpu == 'v4' && steps.verify.outputs.runnable == 'true'
-        run: cargo test --release --locked -p voyager --test nnue_vectors
+        run: cargo test --release --locked -p voyager --test nnue_vectors --target ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.os }}-${{ matrix.cpu }}

@@ -91,7 +91,9 @@ Everything; reversal is a rewrite.
 - Document the `v3`/`v4` `RUSTFLAGS` (or release profiles) when the first release is cut (D-45).
   **Done by S8.1 (2026-11-29).**
   - `v3` stays in `.cargo/config.toml`.
-  - `v4` is `RUSTFLAGS="-C target-cpu=x86-64-v4"`, which replaces it. README.md's "Building"
-    shows both.
+  - `v4` is `RUSTFLAGS="-C target-cpu=x86-64-v4"`, which replaces it, with an explicit
+    `--target`. Without it, `RUSTFLAGS` also compiles build scripts and proc-macros for v4, and
+    on a CPU without AVX-512 rustc dies of an illegal instruction loading them. The first dry run
+    found this on a Windows runner. README.md's "Building" shows both.
   - `.github/workflows/release.yml` builds each with an explicit `RUSTFLAGS`.
   - PEXT is not a release build.

@@ -41,7 +41,8 @@ functional (INVARIANT 36) and users will ask which one they have.
 ## What the workflow checks
 
 **Builds:** four binaries, `{linux, windows} × {x86-64-v3, x86-64-v4}`.
-- `--release --locked`, no Cargo features, `RUSTFLAGS=-C target-cpu=x86-64-<cpu>`.
+- `--release --locked`, no Cargo features, `RUSTFLAGS=-C target-cpu=x86-64-<cpu>`, and an
+  explicit `--target`, so build scripts and proc-macros stay host code that any runner can load.
 - The tune build never ships (INVARIANT 31), and PEXT isn't a release build (D-2, D-7).
 
 **Each binary**, wherever the runner's CPU can execute it:

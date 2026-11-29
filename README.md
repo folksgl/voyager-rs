@@ -63,9 +63,13 @@ The CPU baseline is `x86-64-v3` (D-2), set in `.cargo/config.toml`. The AVX-512 
 `RUSTFLAGS`, which replaces it:
 
 ```sh
-cargo build --release -p voyager --bin voyager                                     # x86-64-v3
-RUSTFLAGS="-C target-cpu=x86-64-v4" cargo build --release -p voyager --bin voyager  # x86-64-v4
+cargo build --release -p voyager --bin voyager       # x86-64-v3, in target/release/
+RUSTFLAGS="-C target-cpu=x86-64-v4" cargo build --release -p voyager --bin voyager \
+    --target x86_64-unknown-linux-gnu                # x86-64-v4, in target/<triple>/release/
 ```
+
+Keep the explicit `--target` for v4. Without it, `RUSTFLAGS` also compiles build scripts and
+proc-macros for v4, and on a CPU without AVX-512 the compiler crashes loading them.
 
 ## Running
 
