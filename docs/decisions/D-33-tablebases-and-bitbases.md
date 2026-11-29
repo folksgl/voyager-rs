@@ -83,7 +83,8 @@ crate, exactly pinned. Voyager's use of it:
   ponder/infinite wait. It converts, and the fifty-move rule can't intervene. Such a root
   starts no helper threads, because the DTZ probe needs the crate's handle unshared.
 - **Bench.** Unaffected: it never opens tables. With `SyzygyPath` empty the engine searches
-  exactly as before, so the patch was judged by a non-regression SPRT.
+  exactly as before, so the patch was judged by a non-regression SPRT, and passed it
+  (OpenBench test 18, 2,244 games, −0.5 ± 8.3 Elo).
 
 **What adoption found**, the provenance check this record asked for:
 - **License.** MIT (2024). The crate is transliterated from Pyrrhic (MIT, Andrew Grant), which
