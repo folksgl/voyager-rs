@@ -118,6 +118,7 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S7.1 `1549c6c`: Lazy SMP at Threads=1 (test 13) | `7e82d26` | nonreg `[−20, 0]` | 714 | +9.7 ± 13.5 | +3.36 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 | 2026-11-29 | S7.2 `dc71ff8`: all 13 of SPSA test 14's changes (test 15) | `9f4af25` | gain `[0, 20]` | 384 | −22.7 ± 20.8 | −2.97 | **H0** (fail) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 | 2026-11-29 | S7.2 `9f8538e`: test 14's nine margins, the old depth thresholds (test 16) | `9f4af25` | gain `[0, 20]` | 5,496 | +7.8 ± 5.4 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.3 `94a7e71`: KPK bitbase, draws only (test 17) | `13003d6` | nonreg `[−20, 0]` | 788 | +11.0 ± 13.4 | +3.89 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,

@@ -121,7 +121,7 @@ reconstructed later.
 | ---- | ------ | -------------------------------------------------------------------------- | ---------- | -------- | ------ |
 | S7.1 | done   | Lazy SMP                                                                   | D-24       | S6.8     | L      |
 | S7.2 | done   | SPSA over the `tune` registry, search parameters only                      | D-29, D-36 | S6.9     | M      |
-| S7.3 | todo   | Self-generated KPK bitbase - changes `bench`, so it enters through an SPRT | D-33       | S5.5     | M      |
+| S7.3 | done   | Self-generated KPK bitbase - changes `bench`, so it enters through an SPRT | D-33       | S5.5     | M      |
 | S7.4 | todo   | Syzygy via `pyrrhic-rs` - WDL in search, DTZ at the root                   | D-33       | S7.3     | L      |
 
 ## Stage 8 - releases

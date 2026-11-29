@@ -63,7 +63,8 @@ band:
     Stockfish (D-4).
 - **The cost.** A popcount of the occupancy at every node, and one table bit at a KPK node. The
   `bench` count moved 0.14%, since KPK nodes are rare there. The patch was judged by a
-  non-regression SPRT rather than a gain test.
+  non-regression SPRT rather than a gain test, and passed it (OpenBench test 17, 788 games,
+  +11.0 ± 13.4 Elo).
 
 ## Why
 
