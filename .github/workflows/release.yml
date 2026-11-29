@@ -1,0 +1,114 @@
+name: Release
+
+# D-45's release (S8.1, docs/releasing.md). A pushed `v*` tag builds, checks and packages a
+# release and creates it as a draft; publishing the draft is a person's decision. A manual
+# dispatch is the dry run: the same jobs, with the files uploaded as a workflow artifact instead.
+# tools/release/package.py does the work, so each step also runs locally.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, windows]
+        cpu: [v3, v4]
+        include:
+          - os: linux
+            runner: ubuntu-latest
+            exe: voyager
+          - os: windows
+            runner: windows-latest
+            exe: voyager.exe
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: voyager-rs
+    env:
+      # Replaces .cargo/config.toml's D-2 baseline, so v3 is spelled out too.
+      RUSTFLAGS: -C target-cpu=x86-64-${{ matrix.cpu }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: voyager-rs
+      - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # No features: the `tune` build never ships (INVARIANT 31), and `pext` isn't a release
+      # build (D-2, D-7).
+      - run: cargo build --release --locked -p voyager --bin voyager
+      # bench against the commit's `Bench:` line, and `uci` for tune parameters. A v4 binary only
+      # runs where the runner has AVX-512, and is recorded as not run otherwise.
+      - id: verify
+        run: >
+          python tools/release/package.py verify target/release/${{ matrix.exe }}
+          --os ${{ matrix.os }} --cpu ${{ matrix.cpu }} --out "$RUNNER_TEMP/bin"
+      # voyager-nnue's AVX-512 path, checked against the net's committed test vectors.
+      - if: matrix.cpu == 'v4' && steps.verify.outputs.runnable == 'true'
+        run: cargo test --release --locked -p voyager --test nnue_vectors
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.os }}-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/bin
+          if-no-files-found: error
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: voyager-rs
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: voyager-rs
+      # `cargo vendor` fetches voyager-nnue from the private nnue repo.
+      - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: ${{ runner.temp }}/bins
+      - name: archives, source tarball, checksums, notes
+        run: >
+          python tools/release/package.py assemble --bins "$RUNNER_TEMP/bins"
+          --out "$RUNNER_TEMP/release"
+          ${{ startsWith(github.ref, 'refs/tags/') && format('--tag {0}', github.ref_name) || '' }}
+      # The source tarball must build where nnue can't be fetched: offline, from vendor/.
+      - name: the source tarball builds offline
+        run: python tools/release/package.py verify-source "$RUNNER_TEMP"/release/*-source.tar.gz
+      - if: startsWith(github.ref, 'refs/tags/')
+        name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/release"
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft \
+            --title "Voyager ${GITHUB_REF_NAME#v}" --notes-file notes.md \
+            ./*.tar.gz ./*.zip SHA256SUMS
+      - if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-dry-run
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error

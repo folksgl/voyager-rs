@@ -59,6 +59,14 @@ one commit in `Cargo.toml`. Cargo fetches it with the system git (`net.git-fetch
 GitHub credentials must reach that repo. To build against a local checkout of `nnue` while working
 on both, see the comment beside the dependency.
 
+The CPU baseline is `x86-64-v3` (D-2), set in `.cargo/config.toml`. The AVX-512 build sets
+`RUSTFLAGS`, which replaces it:
+
+```sh
+cargo build --release -p voyager --bin voyager                                     # x86-64-v3
+RUSTFLAGS="-C target-cpu=x86-64-v4" cargo build --release -p voyager --bin voyager  # x86-64-v4
+```
+
 ## Running
 
 ```sh
@@ -70,16 +78,19 @@ quit
 
 ## Endgame tablebases
 
-Voyager probes Syzygy tables when `SyzygyPath` names them (D-33). It takes a colon-separated
-list of directories, e.g. `setoption name SyzygyPath value /data/syzygy/345`, and answers with
-an `info string` naming the largest piece count it found. Inside the search, WDL scores the
-positions the tables cover. At a covered root, the move comes straight from DTZ. With the option
-empty, the default, nothing is read from disk and the search is unchanged; `bench` never sets it.
+Voyager probes Syzygy tables when `SyzygyPath` names them (D-33). It takes a list of
+directories separated by `:` (`;` on Windows), e.g. `setoption name SyzygyPath value
+/data/syzygy/345`, and answers with an `info string` naming the largest piece count it found.
+Inside the search, WDL scores the positions the tables cover. At a covered root, the move comes
+straight from DTZ. With the option empty, the default, nothing is read from disk and the search
+is unchanged; `bench` never sets it.
+`pyrrhic-rs` splits on `:` on every platform, so a Windows directory can't carry a drive letter:
+write `\syzygy` for a folder on the engine's drive, or a path relative to its working directory.
 
 The tests that need tables read them from `VOYAGER_SYZYGY` and skip themselves without it:
 
 ```sh
-VOYAGER_SYZYGY=../syzygy cargo test -p voyager --lib syzygy tablebase
+VOYAGER_SYZYGY=$(realpath ../syzygy) cargo test -p voyager --lib -- syzygy tablebase   # absolute: tests run in crates/voyager
 ```
 
 ## Perft
@@ -200,6 +211,19 @@ target/release/examples/timing "BASE COMMAND" "NEW COMMAND"   # A/B: same nodes,
 Protocol and notation specifications live in `docs/`: [FEN](docs/fen.md) and
 [UCI](docs/uci.md).
 
+## Releases
+
+A pushed `vX.Y.Z` tag builds a draft GitHub Release through `.github/workflows/release.yml`
+(D-45). It contains:
+- Linux and Windows binaries for `x86-64-v3` and `x86-64-v4`, each bench-checked against the
+  tag's `Bench:` line wherever the runner can run it;
+- a vendored source tarball that builds offline;
+- third-party notices and `SHA256SUMS`.
+
+`docs/releasing.md` covers when to cut one and the steps, and `CHANGELOG.md` lists what each
+release changed.
+
 ## License
 
-MIT OR Apache-2.0.
+MIT OR Apache-2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`). Releases carry
+`THIRD-PARTY-NOTICES.txt` for the dependencies the binary contains (`tools/release/notices.py`).

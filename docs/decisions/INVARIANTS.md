@@ -36,7 +36,8 @@ decision is). Changing a rule means amending its record, with a stated reason â€
    another engine; read and reimplement instead. The vendored Stockfish is a GPLv3 **test fixture** â€”
    never linked into Voyager, never bundled with a release. (D-4)
 6. No GPL-3.0 dependency may enter a distributed binary. Attribution does not discharge copyleft.
-   (D-33, D-45)
+   CI enforces it: `tools/release/notices.py --check` fails on any `Cargo.lock` package whose
+   licence leaves its permissive allowlist. (D-33, D-45)
 
 ## Board and move generation
 

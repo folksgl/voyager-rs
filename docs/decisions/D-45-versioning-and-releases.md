@@ -30,6 +30,30 @@ Semantic-ish versioning with a release cut whenever accumulated SPRT gain over t
 exceeds roughly 30 Elo. Ship per-architecture binaries — the `v3` baseline and an optional `v4`, per
 D-2 — plus source. Submit to CCRL/CEGT once past a first stable release.
 
+**Amended 2026-11-29: the release process (S8.1).** `docs/releasing.md` is the procedure.
+- **The trigger.** A pushed `vX.Y.Z` tag runs `.github/workflows/release.yml`, which creates a
+  **draft** GitHub Release. Publishing it is a person's decision. A manual dispatch is a dry run.
+- **The binaries.** Linux and Windows, each in `x86-64-v3` and `x86-64-v4`. They're built with
+  `--locked`, no features, and an explicit `target-cpu` (D-2's follow-up).
+- **The checks**, on each binary whose CPU the runner has:
+  - `bench` must equal the tag's `Bench:` line;
+  - `uci` must list no tune parameter (INVARIANT 31).
+
+  A v4 binary runs only on a Linux runner with AVX-512, and there it also passes voyager-nnue's
+  test vectors. Otherwise the notes mark it "not run", never "checked".
+- **The source.** `git archive` plus `cargo vendor`. That brings voyager-nnue's crate source
+  from the private nnue repo, without which nothing builds. Before the release exists, the
+  tarball is built offline and benched.
+- **Licences.** `tools/release/notices.py` writes `THIRD-PARTY-NOTICES.txt`, and its allowlist
+  gate makes INVARIANT 6 a CI check. The repository gained the `LICENSE-MIT` and
+  `LICENSE-APACHE` files it had lacked.
+- **Private for now.** Both repositories are private, so releases are visible only to
+  collaborators. "Distributed" in the sense above starts when one is made public, which is a
+  separate decision.
+- **Versioning.** The first release is **1.0.0**: stages 1–7 are complete, and `docs/sprt.md`'s
+  `Released as` marker is where the ~30 Elo count restarts. Rating-list submission moved to
+  S8.2, deferred; it needs a public download.
+
 ## Why
 
 - Releasing on every SPRT-passing patch produces version noise that means nothing to anyone outside

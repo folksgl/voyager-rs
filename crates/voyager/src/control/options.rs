@@ -54,7 +54,8 @@ const MOVE_OVERHEAD: Spin = Spin {
 const PONDER: &str = "Ponder";
 
 /// `SyzygyPath`, a predefined string option (`docs/uci.md` §8): where the Syzygy tables are, as
-/// a colon-separated list of directories. Empty by default, which means no tables (D-33).
+/// a list of directories separated by [`crate::search::syzygy::PATH_SEPARATOR`] (`;` on
+/// Windows, `:` elsewhere). Empty by default, which means no tables (D-33).
 const SYZYGY_PATH: &str = "SyzygyPath";
 
 /// Why a `setoption` was refused.

@@ -80,6 +80,10 @@ jobs:
       # item is done while its blockers are not. See docs/decisions/status.py.
       - name: build status is consistent
         run: python3 docs/decisions/status.py --check
+      # INVARIANT 6 (D-4, D-45): every package in Cargo.lock under a permissive licence. Releases
+      # ship the binary's closure and vendor all of them in the source tarball (S8.1).
+      - name: no GPL dependency
+        run: python3 tools/release/notices.py --check
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       # D-40's per-push perft tier (T1). Plain `cargo test` above already runs T0 and both

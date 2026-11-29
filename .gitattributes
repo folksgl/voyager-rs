@@ -1,0 +1,6 @@
+# Binary data embedded with include_bytes! (the KPK bitbase, the net) and training data. Marked
+# binary so a Windows checkout's core.autocrlf can never rewrite them (S8.1's release builds
+# Windows binaries).
+*.bin     binary
+*.vynn    binary
+*.binpack binary

@@ -107,7 +107,15 @@ crate, exactly pinned. Voyager's use of it:
   - An empty path segment (a trailing `:`) makes its path splitter read past its buffer.
   - An empty path leaves its one-instance flag set for good.
 
-  `open` drops empty segments and refuses an empty path before the crate sees either. A
+  `open` drops empty segments and refuses an empty path before the crate sees either.
+- **A fourth, found by S8.1's Windows build (2026-11-29).** The crate splits its path on `:` on
+  every platform, so a Windows directory with a drive letter (`C:\syzygy`) can't reach it.
+  - On Windows, `SyzygyPath` separates directories with `;` instead (`syzygy::PATH_SEPARATOR`),
+    the convention other engines use there.
+  - A directory that still contains a `:` is refused with an error saying to leave out the drive
+    letter. `\syzygy` on the engine's drive, or a path relative to its working directory, works.
+  - Linux is unchanged. No search code changed, so there was no SPRT; the path handling is
+    tested on both separators on every platform. A
   truncated or corrupt table file can still panic a probe inside the crate. Control's panic path
   still sends one `bestmove`, but a panic while the crate's mutex is held poisons it for every
   later probe. Only tables checked against their published checksums should be used.

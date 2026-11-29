@@ -57,7 +57,7 @@ is a choice, not a measurement: it matches Stockfish's, and each thread's `Threa
 megabyte.
 
 **Amended 2026-11-29: `SyzygyPath` appears (S7.4).** A `string` option, default empty
-(`<empty>` on the wire), naming the Syzygy directories as a colon-separated list. Setting it stops
+(`<empty>` on the wire), naming the Syzygy directories as a `:`-separated list (`;` on Windows since S8.1, D-33). Setting it stops
 any running search, closes the tables that were open and opens the new ones, answering with an
 `info string` that names the largest piece count found or why none was. Release builds list it,
 as they do the four fixed options: it doesn't change the engine a harness sees, because no table

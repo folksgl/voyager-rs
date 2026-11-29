@@ -47,6 +47,34 @@ pub enum SyzygyError {
     /// The tables couldn't be read.
     #[error("the Syzygy tables couldn't be initialised")]
     InitFailed,
+    /// A directory contains a `:`, which `pyrrhic-rs` would read as a separator: on Windows, a
+    /// drive letter.
+    #[error(
+        "a Syzygy directory can't contain ':'; leave out the drive letter (\\syzygy on the engine's drive)"
+    )]
+    Colon,
+}
+
+/// What separates the directories in `SyzygyPath`: `;` on Windows, where a drive letter is
+/// followed by `:`, and `:` elsewhere. Other engines use the same convention.
+pub const PATH_SEPARATOR: char = if cfg!(windows) { ';' } else { ':' };
+
+/// `path`'s directories, split on `separator` and rejoined the only way `pyrrhic-rs` 0.2.0 reads
+/// them: `:`-separated on every platform, with no empty segment. It reads past its buffer on an
+/// empty segment (a trailing `:`), and never releases its one-instance flag after an empty
+/// path, so neither reaches it. A directory with a `:` of its own can't be passed at all.
+fn prober_path(path: &str, separator: char) -> Result<String, SyzygyError> {
+    let directories: Vec<&str> = path
+        .split(separator)
+        .filter(|directory| !directory.trim().is_empty())
+        .collect();
+    if directories.is_empty() {
+        return Err(SyzygyError::NoTables);
+    }
+    if directories.iter().any(|directory| directory.contains(':')) {
+        return Err(SyzygyError::Colon);
+    }
+    Ok(directories.join(":"))
 }
 
 /// A position's tablebase result for the side to move, with the fifty-move rule applied.
@@ -90,23 +118,15 @@ impl core::fmt::Debug for Syzygy {
 }
 
 impl Syzygy {
-    /// Opens the tables under `path`, a colon-separated list of directories.
+    /// Opens the tables under `path`, a list of directories separated by [`PATH_SEPARATOR`].
     ///
     /// # Errors
     ///
     /// [`SyzygyError::AlreadyOpen`] while another [`Syzygy`] is alive, [`SyzygyError::NoTables`]
-    /// when the path holds no tables, and [`SyzygyError::InitFailed`] when they can't be read.
+    /// when the path holds no tables, [`SyzygyError::Colon`] when a directory contains a `:`,
+    /// and [`SyzygyError::InitFailed`] when the tables can't be read.
     pub fn open(path: &str) -> Result<Self, SyzygyError> {
-        // `pyrrhic-rs` 0.2.0 reads past its buffer on an empty segment (a trailing `:`), and
-        // never releases its one-instance flag after an empty path. Neither reaches it.
-        let path = path
-            .split(':')
-            .filter(|segment| !segment.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join(":");
-        if path.is_empty() {
-            return Err(SyzygyError::NoTables);
-        }
+        let path = prober_path(path, PATH_SEPARATOR)?;
         let tables = TableBases::<Adapter>::new(&path).map_err(|error| match error {
             TBError::AlreadyInitialized => SyzygyError::AlreadyOpen,
             TBError::BadPath => SyzygyError::NoTables,
@@ -386,6 +406,19 @@ pub(crate) mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn paths_reach_the_prober_colon_separated_and_without_empty_segments() {
+        assert_eq!(prober_path("/a::/b:", ':'), Ok("/a:/b".to_owned()));
+        assert_eq!(prober_path(" : ", ':'), Err(SyzygyError::NoTables));
+        // Windows: `;` separates, and a drive letter's `:` can't be passed on.
+        assert_eq!(
+            prober_path("\\syzygy;;tb\\345;", ';'),
+            Ok("\\syzygy:tb\\345".to_owned())
+        );
+        assert_eq!(prober_path("C:\\syzygy", ';'), Err(SyzygyError::Colon));
+        assert_eq!(prober_path(";", ';'), Err(SyzygyError::NoTables));
     }
 
     #[test]

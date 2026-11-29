@@ -124,3 +124,12 @@ Makefile sets `FEATURES ?= tune`. Creating billable AWS resources still needs th
 the committed positions at `bench::DEPTH`. **Every** commit message ends with `Bench: <N>`,
 docs and tooling commits too: `ob test` reads the branch head's line and refuses a head without
 one. A functional commit also adds a row to `docs/benchmarks.md`. A speedup leaves it unchanged.
+
+## Releases
+
+`docs/releasing.md` is D-45's procedure. A pushed `vX.Y.Z` tag runs `release.yml`, which builds
+Linux and Windows v3/v4 binaries plus a vendored source tarball, bench-checks them against the
+tag's `Bench:` line, and creates a **draft** release. Publishing it is the user's call, and so is
+pushing the tag. `tools/release/notices.py --check` is INVARIANT 6's licence gate: a new
+dependency with an unlisted licence fails CI, and adding an id to its allowlist is a licensing
+decision, not a fix.

@@ -89,3 +89,9 @@ Everything; reversal is a rewrite.
   `allow`/`deny`. The first crate needing unsafe must opt out of `[lints] workspace = true` and
   declare its own lint table, when that crate is created and not before.
 - Document the `v3`/`v4` `RUSTFLAGS` (or release profiles) when the first release is cut (D-45).
+  **Done by S8.1 (2026-11-29).**
+  - `v3` stays in `.cargo/config.toml`.
+  - `v4` is `RUSTFLAGS="-C target-cpu=x86-64-v4"`, which replaces it. README.md's "Building"
+    shows both.
+  - `.github/workflows/release.yml` builds each with an explicit `RUSTFLAGS`.
+  - PEXT is not a release build.

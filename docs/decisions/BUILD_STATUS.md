@@ -128,7 +128,8 @@ reconstructed later.
 
 | ID   | Status | Item                                                                      | Decisions | Blockers | Effort |
 | ---- | ------ | ------------------------------------------------------------------------- | --------- | -------- | ------ |
-| S8.1 | todo   | Release process - per-arch binaries plus source, CCRL and CEGT submission | D-45      | S6.8     | M      |
+| S8.1 | todo   | Release process - per-arch binaries plus source                           | D-45      | S6.8     | M      |
+| S8.2 | todo   | CCRL and CEGT submission                                                  | D-45      | S8.1     | S      |
 
 ## Stubs in place
 

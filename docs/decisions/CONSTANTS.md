@@ -82,7 +82,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | `Threads` | 1 | 1 – 1024: Lazy SMP (D-24, S7.1) |
 | `Move Overhead` | 10 ms | subtracted from the hard limit (D-31) |
 | `Ponder` | — | |
-| `SyzygyPath` | empty (`<empty>`) | colon-separated table directories; empty means none (D-33, S7.4) |
+| `SyzygyPath` | empty (`<empty>`) | table directories, `:`-separated (`;` on Windows); empty means none (D-33, S7.4, S8.1) |
 | `MultiPV` | — | appears only when the feature lands |
 | `UCI_Chess960` | — | never appears (D-3) |
 
