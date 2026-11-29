@@ -66,6 +66,57 @@ band:
   non-regression SPRT rather than a gain test, and passed it (OpenBench test 17, 788 games,
   +11.0 ± 13.4 Elo).
 
+**Amended 2026-11-29: Syzygy through `pyrrhic-rs` 0.2.0 (S7.4).** `search::syzygy` wraps the
+crate, exactly pinned. Voyager's use of it:
+- **The option.** `SyzygyPath` (D-36) opens the tables. Control owns them, and every search
+  thread borrows them through `Shared`, like the table.
+- **WDL in the search.** It's probed in negamax below the root, outside singular searches and
+  quiescence. The gate: at most as many pieces as the tables cover, no castling rights, and a
+  halfmove clock of 0, the only clock at which WDL is exact under the fifty-move rule.
+  - A win or loss scores `±(TB_WIN − ply)` in D-26's band. A cursed win or blessed loss is a
+    draw through `draw_score`.
+  - The result is stored at the single store site six plies deeper than the node, because it
+    is exact at any depth.
+  - The KPK bitbase stays, and is probed first, because it's cheaper.
+- **DTZ at the root.** When the tables cover the root and `searchmoves` is empty, the root's
+  best move by distance to zeroing is played without a search: one `info`, then the usual
+  ponder/infinite wait. It converts, and the fifty-move rule can't intervene. Such a root
+  starts no helper threads, because the DTZ probe needs the crate's handle unshared.
+- **Bench.** Unaffected: it never opens tables. With `SyzygyPath` empty the engine searches
+  exactly as before, so the patch was judged by a non-regression SPRT.
+
+**What adoption found**, the provenance check this record asked for:
+- **License.** MIT (2024). The crate is transliterated from Pyrrhic (MIT, Andrew Grant), which
+  descends from Fathom (MIT, basil, with modifications by Jon Dart). The chain is permissive, so
+  INVARIANT 6 holds. It adds `libc` and `memmap2`.
+- **It isn't safe Rust inside.** It's a c2rust transliteration: about 67 `unsafe` sites and
+  `static mut` globals, behind a safe `TableBases` wrapper. Like `voyager-nnue`, it's a
+  dependency outside the workspace's lint table, which D-2's amendment allows. The record's
+  "pure Rust" was true; its suggestion that this meant no audit surface was not.
+- **One instance per process.** A second open fails until the first closes, and the root
+  (DTZ) probe refuses once the crate's handle is cloned. So `Syzygy` isn't `Clone`, and threads
+  share it by reference.
+- **A defect in 0.2.0.** Its `test_tb` reports a missing file as −1, which `init_tb` reads as
+  present. So every table name up to seven pieces registers, `max_pieces` is always 7, and a
+  wrong path opens without complaint. `Syzygy::open` works around it: it probes one
+  capture-free position per piece count and takes the largest that answers. Probing a missing
+  table fails once, and the crate then remembers it as missing. A wrong path is reported as
+  having no tables. Worth reporting upstream; the workaround stays correct after a fix.
+- **Two more, found in review.**
+  - An empty path segment (a trailing `:`) makes its path splitter read past its buffer.
+  - An empty path leaves its one-instance flag set for good.
+
+  `open` drops empty segments and refuses an empty path before the crate sees either. A
+  truncated or corrupt table file can still panic a probe inside the crate. Control's panic path
+  still sends one `bestmove`, but a panic while the crate's mutex is held poisons it for every
+  later probe. Only tables checked against their published checksums should be used.
+- **Verification.**
+  - WDL agrees with the KPK bitbase on every legal KPK position with a halfmove clock of 0.
+    Two independent implementations, so each checks the other.
+  - A KBNvK start converts to mate within the fifty moves against the tables' best defence.
+  - These tests read the tables from `VOYAGER_SYZYGY`, the 3-4-5-man set (290 files, checked
+    against lichess's sha256 list), and skip without it.
+
 ## Why
 
 - KPK is small, self-contained, needs no external files, and removes an entire class of endgame

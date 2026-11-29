@@ -59,6 +59,7 @@ use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::kpk;
 use super::ordering::{self, pick};
 use super::smp::{self, Role};
+use super::syzygy;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -75,6 +76,10 @@ const ASPIRATION_WINDOW: i32 = 25;
 /// The depth quiescence stores in the table (D-19's offset storage keeps 0 and −1 for it). A
 /// main-search probe needs depth ≥ 1, so a quiescence entry never cuts a main-search node.
 const QSEARCH_DEPTH: i32 = 0;
+
+/// How much deeper than its node a tablebase result is stored: it is exact whatever the
+/// depth, so it should outlive the node's own searches in the table (S7.4).
+const TABLEBASE_DEPTH_BONUS: i32 = 6;
 
 /// How [`Searcher::search_move`] searches a move.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -188,6 +193,17 @@ impl<'a> Searcher<'a> {
         match self.role {
             Role::Main(helpers) => self.td.nodes.saturating_add(smp::published(helpers)),
             Role::Single | Role::Helper(_) => self.td.nodes,
+        }
+    }
+
+    /// Successful tablebase probes so far, the helpers' included for the main thread.
+    pub(super) fn tbhits(&self) -> u64 {
+        match self.role {
+            Role::Main(helpers) => self
+                .td
+                .tbhits
+                .saturating_add(smp::published_tbhits(helpers)),
+            Role::Single | Role::Helper(_) => self.td.tbhits,
         }
     }
 
@@ -625,6 +641,28 @@ impl<'a> Searcher<'a> {
             tt_eval = hit.static_eval;
         }
 
+        // D-33: a position the tables cover is scored from them, below the root (whose move
+        // comes from DTZ) and outside a singular search (which leaves a move out). The result
+        // is exact at any depth, so it is stored deeper than this node and under the full
+        // window, which makes its bound exact.
+        if !singular_search
+            && let Some(wdl) = self.shared.syzygy.and_then(|tb| tb.probe_wdl(&self.pos))
+        {
+            self.td.tbhits += 1;
+            let score = syzygy::score(wdl, ply);
+            self.shared.tt.store(
+                key,
+                ply,
+                Move::NONE,
+                score,
+                None,
+                depth.saturating_add(TABLEBASE_DEPTH_BONUS),
+                -INFINITE,
+                INFINITE,
+            );
+            return score;
+        }
+
         let check_info = CheckInfo::new(&self.pos);
         // The node's static evaluation, out of check: the table's, if it has one (D-19).
         let static_eval = (!check_info.in_check()).then(|| {
@@ -944,7 +982,10 @@ impl<'a> Searcher<'a> {
             match self.role {
                 Role::Single => {}
                 Role::Main(helpers) => self.others = smp::published(helpers),
-                Role::Helper(counter) => counter.publish(nodes),
+                Role::Helper(counter) => {
+                    counter.publish(nodes);
+                    counter.publish_tbhits(self.td.tbhits);
+                }
             }
         }
         let mut abort = self
@@ -1131,6 +1172,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
@@ -1152,6 +1194,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
@@ -1225,6 +1268,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let mut td = ThreadData::new();
         let result = crate::search::search(&position, &[], &limits, shared, &mut td, |_| {});
@@ -1305,6 +1349,7 @@ mod tests {
                 signals: &signals,
                 tt: &tt,
                 net: &NET,
+                syzygy: None,
             };
             let mut td = ThreadData::new();
             td.internal_iterative_reductions = reducing;
@@ -1344,6 +1389,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);

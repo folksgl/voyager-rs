@@ -53,6 +53,10 @@ const MOVE_OVERHEAD: Spin = Spin {
 /// send `go ponder`.
 const PONDER: &str = "Ponder";
 
+/// `SyzygyPath`, a predefined string option (`docs/uci.md` §8): where the Syzygy tables are, as
+/// a colon-separated list of directories. Empty by default, which means no tables (D-33).
+const SYZYGY_PATH: &str = "SyzygyPath";
+
 /// Why a `setoption` was refused.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum OptionError {
@@ -95,6 +99,8 @@ pub enum Changed {
     MoveOverhead,
     /// `Ponder`.
     Ponder,
+    /// `SyzygyPath`. The tables must be reopened from [`Options::syzygy_path`].
+    SyzygyPath,
     /// A search parameter, in a `tune` build. It takes effect at the next search.
     Param,
 }
@@ -110,6 +116,8 @@ pub struct Options {
     move_overhead: u64,
     /// `Ponder`.
     ponder: bool,
+    /// `SyzygyPath`, empty for none.
+    syzygy_path: String,
     /// The search parameters: their defaults, unless a `tune` build set them.
     params: Params,
 }
@@ -123,6 +131,7 @@ impl Options {
             threads: 1,
             move_overhead: 10,
             ponder: false,
+            syzygy_path: String::new(),
             params: Params::DEFAULT,
         }
     }
@@ -145,6 +154,12 @@ impl Options {
             OptionDecl {
                 name: PONDER.to_owned(),
                 kind: OptionKind::Check { default: false },
+            },
+            OptionDecl {
+                name: SYZYGY_PATH.to_owned(),
+                kind: OptionKind::String {
+                    default: String::new(),
+                },
             },
         ];
         declarations.extend(REGISTRY.iter().map(|p| spin(&Spin::from(p))));
@@ -181,6 +196,15 @@ impl Options {
                 }
             };
             Ok(Changed::Ponder)
+        } else if name.eq_ignore_ascii_case(SYZYGY_PATH) {
+            // No value, or the conventional `<empty>` (§6.4 rule 5), clears it.
+            let value = value.unwrap_or_default().trim();
+            self.syzygy_path = if value == "<empty>" {
+                String::new()
+            } else {
+                value.to_owned()
+            };
+            Ok(Changed::SyzygyPath)
         } else if let Some(index) = REGISTRY
             .iter()
             .position(|p| name.eq_ignore_ascii_case(p.name))
@@ -208,6 +232,12 @@ impl Options {
     )]
     fn set_param(&mut self, index: usize, _value: Option<&str>) -> Result<Changed, OptionError> {
         Err(OptionError::Unknown(REGISTRY[index].name.to_owned()))
+    }
+
+    /// `SyzygyPath`, empty when no tables are wanted.
+    #[must_use]
+    pub fn syzygy_path(&self) -> &str {
+        &self.syzygy_path
     }
 
     /// `Hash`, in mebibytes.
@@ -293,6 +323,7 @@ mod tests {
                 "option name Threads type spin default 1 min 1 max 1024",
                 "option name Move Overhead type spin default 10 min 0 max 5000",
                 "option name Ponder type check default false",
+                "option name SyzygyPath type string default <empty>",
             ]
         );
     }
@@ -342,8 +373,11 @@ mod tests {
         let declarations = Options::declarations();
         let names: Vec<&str> = declarations.iter().map(|d| d.name.as_str()).collect();
         let registered: Vec<&str> = REGISTRY.iter().map(|p| p.name).collect();
-        assert_eq!(names[..4], ["Hash", "Threads", "Move Overhead", "Ponder"]);
-        assert_eq!(names[4..], registered[..]);
+        assert_eq!(
+            names[..5],
+            ["Hash", "Threads", "Move Overhead", "Ponder", "SyzygyPath"]
+        );
+        assert_eq!(names[5..], registered[..]);
 
         let mut options = Options::new();
         let param = REGISTRY[0];

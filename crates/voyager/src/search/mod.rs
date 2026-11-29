@@ -36,6 +36,7 @@ mod reductions;
 mod repetition;
 mod signals;
 mod smp;
+pub mod syzygy;
 mod thread_data;
 mod time;
 mod tt;
@@ -78,6 +79,9 @@ pub struct Shared<'a> {
     pub tt: &'a TranspositionTable,
     /// The embedded net (D-25).
     pub net: &'a Network,
+    /// Open Syzygy tables, if `SyzygyPath` names any (D-33, S7.4). Shared by reference like the
+    /// table: never cloned, which is what keeps the root's DTZ probe available.
+    pub syzygy: Option<&'a syzygy::Syzygy>,
 }
 
 /// One iteration's progress, borrowed so that reporting allocates nothing (INVARIANT 20).
@@ -95,6 +99,8 @@ pub struct Report<'a> {
     pub elapsed: Duration,
     /// Transposition-table fill, in permille.
     pub hashfull: u32,
+    /// Successful tablebase probes so far.
+    pub tbhits: u64,
     /// The principal variation.
     pub pv: &'a [Move],
 }
@@ -153,6 +159,28 @@ fn iterative_deepening(
         }
     };
 
+    // Only a single-threaded search probes the root: the DTZ probe must not run beside other
+    // threads' probes, and `search_threads` sends every root the tables cover down this path.
+    if matches!(role, Role::Single)
+        && let Some((best, wdl)) = tablebase_root(root, limits, shared)
+    {
+        // D-33: the root is in the tables, so its move comes from them, by distance to
+        // zeroing, without a search. It converts, and the fifty-move rule can't intervene.
+        td.tbhits = 1;
+        report(&Report {
+            depth: 1,
+            seldepth: 1,
+            score: syzygy::score(wdl, 0),
+            nodes: 0,
+            elapsed: Duration::ZERO,
+            hashfull: shared.tt.hashfull(),
+            tbhits: 1,
+            pv: &[best],
+        });
+        wait_for_release(limits, shared);
+        return SearchResult { best, ponder: None };
+    }
+
     let mut root_moves = root_moves(root, &limits.searchmoves);
     let mut result = SearchResult {
         best: root_moves.as_slice().first().copied().unwrap_or(Move::NONE),
@@ -197,6 +225,7 @@ fn iterative_deepening(
             nodes,
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
+            tbhits: searcher.tbhits(),
             pv,
         });
         reported = true;
@@ -219,6 +248,7 @@ fn iterative_deepening(
             nodes: searcher.nodes(),
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
+            tbhits: searcher.tbhits(),
             pv: &[],
         });
     }
@@ -226,13 +256,32 @@ fn iterative_deepening(
     if let Role::Helper(counter) = role {
         // A helper has nothing to wait for, and the main thread stops it in any case.
         counter.publish(searcher.td().nodes);
+        counter.publish_tbhits(searcher.td().tbhits);
         return result;
     }
-    // Nothing more to search, but the GUI hasn't released us yet.
+    wait_for_release(limits, shared);
+    result
+}
+
+/// Waits, when there is nothing more to search, until the GUI releases the search: under
+/// `infinite` or while pondering, UCI allows no `bestmove` before `stop` (or `ponderhit`).
+fn wait_for_release(limits: &Limits, shared: Shared<'_>) {
     while !shared.signals.is_stopped() && (limits.infinite || shared.signals.is_pondering()) {
         std::thread::sleep(WAIT_SLICE);
     }
-    result
+}
+
+/// The root's tablebase move and result, when tables are open, cover the root, and
+/// `searchmoves` doesn't restrict it (D-33).
+fn tablebase_root(
+    root: &Position,
+    limits: &Limits,
+    shared: Shared<'_>,
+) -> Option<(Move, syzygy::Wdl)> {
+    if !limits.searchmoves.is_empty() {
+        return None;
+    }
+    shared.syzygy?.probe_root(root)
 }
 
 /// Moves `best` to the front of `moves`, keeping the others in order: the next iteration
@@ -292,6 +341,7 @@ mod tests {
     use std::sync::LazyLock;
 
     use super::*;
+    use crate::board::Color;
     use crate::eval::score::MATE;
     use crate::notation::fen;
 
@@ -328,6 +378,7 @@ mod tests {
             signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let (mut depths, mut scores, mut pvs) = (Vec::new(), Vec::new(), Vec::new());
         let result = search(root, history, limits, shared, &mut td, |r| {
@@ -550,6 +601,75 @@ mod tests {
                 assert_eq!(run.result.best, best.parse().unwrap(), "{fen}");
             }
         }
+    }
+
+    /// A search of `root` with the tables open.
+    fn search_with_tables(
+        root: &Position,
+        limits: &Limits,
+        tables: &syzygy::Syzygy,
+    ) -> (SearchResult, u64) {
+        let tt = TranspositionTable::new(1);
+        let signals = Signals::new();
+        let shared = Shared {
+            signals: &signals,
+            tt: &tt,
+            net: &NET,
+            syzygy: Some(tables),
+        };
+        let mut td = ThreadData::new();
+        let mut tbhits = 0;
+        let result = search(root, &[], limits, shared, &mut td, |r| tbhits = r.tbhits);
+        (result, tbhits)
+    }
+
+    /// From a tablebase win, the root's DTZ move converts: the engine mates within the fifty
+    /// moves against the tables' own best defence, every move of both sides from the tables.
+    #[test]
+    fn a_tablebase_win_converts_to_mate() {
+        let Some(open) = syzygy::tests::tables() else {
+            eprintln!("VOYAGER_SYZYGY unset: skipped");
+            return;
+        };
+        // KBNvK: the hardest of the basic mates, up to 33 moves with best play.
+        let mut position = fen::parse("8/8/8/4k3/8/8/8/2B1KN2 w - - 0 1").unwrap();
+        for ply in 0..200 {
+            if root_moves(&position, &[]).is_empty() {
+                assert!(
+                    movegen::CheckInfo::new(&position).in_check(),
+                    "stalemate at ply {ply}"
+                );
+                assert_eq!(
+                    position.side_to_move(),
+                    Color::Black,
+                    "the wrong side was mated"
+                );
+                return;
+            }
+            assert!(
+                position.halfmove_clock() < 100,
+                "the fifty-move rule at ply {ply}"
+            );
+            let (result, tbhits) = search_with_tables(&position, &to_depth(4), &open.tables);
+            assert_eq!(tbhits, 1, "ply {ply}: not a tablebase root move");
+            // The game only moves forward, so the undo token is never needed.
+            let _undo = movegen::make_move(&mut position, result.best);
+        }
+        panic!("no mate in 200 plies");
+    }
+
+    /// Below a root the tables don't cover, captures into covered positions are probed.
+    #[test]
+    fn a_search_probes_the_positions_its_captures_reach() {
+        let Some(open) = syzygy::tests::tables() else {
+            eprintln!("VOYAGER_SYZYGY unset: skipped");
+            return;
+        };
+        // Six pieces: any capture leaves five, which the tables cover.
+        let root = fen::parse("8/8/4k3/8/2R2P2/8/3PK3/6r1 w - - 0 1").unwrap();
+        let (result, tbhits) = search_with_tables(&root, &to_depth(8), &open.tables);
+        assert!(tbhits > 0);
+        assert!(root_moves(&root, &[]).as_slice().contains(&result.best));
     }
 
     #[test]

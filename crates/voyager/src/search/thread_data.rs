@@ -81,6 +81,8 @@ pub struct ThreadData {
     /// Nodes searched in the current search. Counts only moves that passed `is_legal`
     /// (INVARIANT 10).
     pub(crate) nodes: u64,
+    /// Successful tablebase probes in the current search (S7.4).
+    pub(crate) tbhits: u64,
     /// The deepest ply reached in the current search.
     pub(crate) seldepth: u32,
     /// Whether quiescence delta-prunes (D-20). Always on in play. Off, quiescence's value no
@@ -135,6 +137,7 @@ impl ThreadData {
             pv: PvTable::new(),
             accumulators: vec![Accumulators::default(); MAX_PLY + 1].into_boxed_slice(),
             nodes: 0,
+            tbhits: 0,
             seldepth: 0,
             delta_pruning: true,
             mate_distance_pruning: true,
@@ -162,6 +165,7 @@ impl ThreadData {
         self.pv.clear();
         self.killers.clear();
         self.nodes = 0;
+        self.tbhits = 0;
         self.seldepth = 0;
     }
 

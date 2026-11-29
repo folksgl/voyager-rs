@@ -36,4 +36,7 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   `info string` and the game stops before it.
 - The search gets `Limits`, never `uci::Go`. `control` translates, picks the side to move's
   clock, and folds in `Move Overhead`.
-- No shared mutable state beyond the TT and the `Signals` atomics (INVARIANT 19).
+- No shared mutable state beyond the TT and the `Signals` atomics (INVARIANT 19). The Syzygy
+  tables are shared read-only data: control owns them as `Option<Arc<Syzygy>>`, and a
+  `SyzygyPath` change stops the search and closes the old set before opening the new one (one
+  open set per process, D-33).

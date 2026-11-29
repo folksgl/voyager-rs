@@ -23,6 +23,9 @@ authors = ["Garrett Folks <gfolks14@gmail.com>"]
 # Git-only until the crate is published, which blocks publishing voyager.
 voyager-nnue = { git = "https://github.com/folksgl/nnue", rev = "1ead9cf9e606377b9871cc62692b2e38009a977f", version = "=0.1.0" }
 
+# D-33's Syzygy prober. MIT, transliterated from Pyrrhic and Fathom (both MIT); exactly pinned,
+# because it is young, `unsafe` inside, and process-global (S7.4, D-33 amended 2026-11-29).
+pyrrhic-rs = "=0.2.0"
 thiserror = "2"
 criterion = "0.8"
 anyhow = "1"

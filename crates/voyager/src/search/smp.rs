@@ -30,21 +30,31 @@ use crate::search::Params;
 /// INVARIANT 21).
 pub(crate) const SEARCH_STACK: usize = 8 * 1024 * 1024;
 
-/// One helper's published node count, alone on its cache line so that no two threads' writes
-/// contend.
+/// One helper's published node and tablebase-hit counts, alone on a cache line so that no two
+/// threads' writes contend.
 #[derive(Debug, Default)]
 #[repr(align(64))]
-pub(crate) struct NodeCounter(AtomicU64);
+pub(crate) struct NodeCounter {
+    /// Nodes searched.
+    nodes: AtomicU64,
+    /// Successful tablebase probes (S7.4).
+    tbhits: AtomicU64,
+}
 
 impl NodeCounter {
     /// Publishes `nodes` as the thread's count so far.
     pub(crate) fn publish(&self, nodes: u64) {
-        self.0.store(nodes, Ordering::Relaxed);
+        self.nodes.store(nodes, Ordering::Relaxed);
     }
 
-    /// The count last published.
+    /// Publishes `tbhits` as the thread's count so far.
+    pub(crate) fn publish_tbhits(&self, tbhits: u64) {
+        self.tbhits.store(tbhits, Ordering::Relaxed);
+    }
+
+    /// The node count last published.
     fn get(&self) -> u64 {
-        self.0.load(Ordering::Relaxed)
+        self.nodes.load(Ordering::Relaxed)
     }
 }
 
@@ -53,6 +63,13 @@ pub(crate) fn published(counters: &[NodeCounter]) -> u64 {
     counters
         .iter()
         .fold(0, |sum, counter| sum.saturating_add(counter.get()))
+}
+
+/// The sum of the helpers' published tablebase hits.
+pub(crate) fn published_tbhits(counters: &[NodeCounter]) -> u64 {
+    counters.iter().fold(0, |sum, counter| {
+        sum.saturating_add(counter.tbhits.load(Ordering::Relaxed))
+    })
 }
 
 /// What one thread does in a search.
@@ -175,7 +192,8 @@ pub fn search_threads(
         counters,
         ..
     } = set;
-    if helpers.is_empty() {
+    // A tablebase root is answered from the tables alone, so it needs no helpers.
+    if helpers.is_empty() || super::tablebase_root(root, limits, shared).is_some() {
         return super::search(root, history, limits, shared, main, report);
     }
 
@@ -183,6 +201,7 @@ pub fn search_threads(
     shared.tt.new_search();
     for counter in counters.iter() {
         counter.publish(0);
+        counter.publish_tbhits(0);
     }
     let counters = &**counters;
     thread::scope(|scope| {
@@ -264,6 +283,7 @@ mod tests {
             signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let (mut depths, mut pvs, mut nodes) = (Vec::new(), Vec::new(), 0);
         let result = search_threads(&Position::startpos(), &[], limits, shared, set, |r| {
@@ -301,6 +321,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let mut td = ThreadData::new();
         let mut pvs = Vec::new();
@@ -359,6 +380,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let root = Position::startpos();
         // Helpers that have already searched the whole budget between them.
@@ -398,6 +420,7 @@ mod tests {
             signals: &signals,
             tt: &tt,
             net: &NET,
+            syzygy: None,
         };
         let counter = NodeCounter::default();
         let mut td = ThreadData::new();

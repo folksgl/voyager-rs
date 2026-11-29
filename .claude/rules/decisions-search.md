@@ -30,6 +30,10 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   `draw_score`, a won one is searched. A win in the tablebase band would outrank the net's eval
   after promotion and stop the pawn promoting. `kpk.bin` is `examples/kpk_gen.rs`'s output, never
   hand-edited; a test regenerates and compares.
+- D-33's Syzygy tables (`search::syzygy`, `pyrrhic-rs`) arrive through `Shared::syzygy` and are
+  shared **by reference only**: the crate allows one open set per process and refuses its root
+  (DTZ) probe once its handle is cloned. WDL is probed in negamax below the root at halfmove 0,
+  never in quiescence; a covered root plays its DTZ move without searching. `bench` passes `None`.
 - The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
   it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).

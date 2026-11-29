@@ -317,14 +317,14 @@ fn classify_weak(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::board::Piece;
     use crate::movegen::{self, CheckInfo, MoveList};
     use crate::notation::fen;
 
     /// The legal position a table index describes, White to move or Black.
-    fn position(index: usize) -> Option<Position> {
+    pub(crate) fn position(index: usize) -> Option<Position> {
         let (weak_to_move, pawn, strong_king, weak_king) = decode(index);
         if !is_legal(weak_to_move, pawn, strong_king, weak_king) {
             return None;

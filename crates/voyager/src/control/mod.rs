@@ -39,6 +39,7 @@ use crate::eval::{Network, score};
 use crate::movegen::{self, Move};
 use crate::search::{
     self, Limits, Report, SEARCH_STACK, Shared, Signals, ThreadSet, TranspositionTable,
+    syzygy::Syzygy,
 };
 use crate::uci::{self, Command, Go, Info, Response, Score, UciParseError};
 
@@ -91,6 +92,10 @@ pub struct Engine {
     tt: Arc<TranspositionTable>,
     /// The stop and ponder flags, shared with the search thread (D-37).
     signals: Arc<Signals>,
+    /// The open Syzygy tables, if `SyzygyPath` names any (D-33). The search borrows them
+    /// through this `Arc`; the prober's own handle is never cloned, which keeps its root (DTZ)
+    /// probe available.
+    syzygy: Option<Arc<Syzygy>>,
     /// Every search thread's private state while no worker runs. A running worker owns it,
     /// and it comes back when the worker is joined.
     threads: Option<ThreadSet>,
@@ -129,6 +134,7 @@ impl Engine {
             options,
             debug: false,
             signals: Arc::new(Signals::new()),
+            syzygy: None,
             threads: Some(ThreadSet::new(1)),
             search: None,
         }
@@ -246,12 +252,36 @@ impl Engine {
     }
 
     /// `setoption`. A new `Hash` takes effect at the next search. A running search keeps the
-    /// table it started with.
+    /// table it started with. A new `SyzygyPath` stops a running search first: the prober
+    /// allows one set of open tables per process, so the old set must close before the new
+    /// one opens.
     fn set_option(&mut self, name: &str, value: Option<&str>) {
         match self.options.set(name, value) {
             Ok(Changed::Hash(mb)) => self.tt = Arc::new(TranspositionTable::new(mb)),
+            Ok(Changed::SyzygyPath) => self.open_syzygy(),
             Ok(Changed::Threads | Changed::MoveOverhead | Changed::Ponder | Changed::Param) => {}
             Err(error) => self.emit(Response::info_string(error.to_string())),
+        }
+    }
+
+    /// Closes any open tables and opens `SyzygyPath`'s, reporting what was found (D-33).
+    fn open_syzygy(&mut self) {
+        self.stop_search();
+        // The worker is joined, so this is the last reference: the old tables close here.
+        self.syzygy = None;
+        let path = self.options.syzygy_path().to_owned();
+        if path.is_empty() {
+            return;
+        }
+        match Syzygy::open(&path) {
+            Ok(tables) => {
+                self.emit(Response::info_string(format!(
+                    "Syzygy: {}-piece tables from {path}",
+                    tables.max_pieces()
+                )));
+                self.syzygy = Some(Arc::new(tables));
+            }
+            Err(error) => self.emit(Response::info_string(format!("{error} in {path}"))),
         }
     }
 
@@ -274,6 +304,7 @@ impl Engine {
         let signals = Arc::clone(&self.signals);
         let tt = Arc::clone(&self.tt);
         let net = Arc::clone(&self.net);
+        let syzygy = self.syzygy.clone();
         let out = self.out.clone();
         let params = self.options.params();
         let count = self.options.threads();
@@ -287,6 +318,7 @@ impl Engine {
                 signals: &signals,
                 tt: &tt,
                 net: &net,
+                syzygy: syzygy.as_deref(),
             };
             let result = search::search_threads(&root, &history, &limits, shared, threads, |r| {
                 let _ = out.send(Response::Info(info(r)));
@@ -447,6 +479,7 @@ fn info(report: &Report<'_>) -> Info {
         nodes: Some(report.nodes),
         nps,
         hashfull: Some(report.hashfull),
+        tbhits: (report.tbhits > 0).then_some(report.tbhits),
         time: Some(millis),
         pv: report.pv.to_vec(),
         ..Info::default()
@@ -598,14 +631,51 @@ mod tests {
     }
 
     #[test]
+    fn syzygy_path_opens_reports_and_closes_tables() {
+        // The prober's one-instance lock, for the whole test.
+        let _guard = crate::search::syzygy::tests::lock();
+        let (mut engine, mut lines) = engine();
+        send(
+            &mut engine,
+            "setoption name SyzygyPath value /no/such/syzygy/dir",
+        );
+        assert_eq!(
+            lines.drain().last().unwrap(),
+            "info string no Syzygy tables found in /no/such/syzygy/dir"
+        );
+        assert!(engine.syzygy.is_none());
+        let Ok(path) = std::env::var("VOYAGER_SYZYGY") else {
+            eprintln!("VOYAGER_SYZYGY unset: the rest skipped");
+            return;
+        };
+        send(
+            &mut engine,
+            &format!("setoption name SyzygyPath value {path}"),
+        );
+        assert_eq!(
+            lines.drain().last().unwrap(),
+            &format!("info string Syzygy: 5-piece tables from {path}")
+        );
+        // A tablebase root is answered from the tables at once, with `tbhits`.
+        send(&mut engine, "position fen 7k/8/6K1/8/8/8/8/1Q6 w - - 0 1");
+        send(&mut engine, "go depth 20");
+        lines.wait_for("bestmove");
+        let out = lines.drain();
+        assert!(out.iter().any(|l| l.contains(" tbhits 1 ")), "{out:?}");
+        assert_eq!(out.last().unwrap(), "bestmove b1b8");
+        send(&mut engine, "setoption name SyzygyPath value <empty>");
+        assert!(engine.syzygy.is_none());
+    }
+
+    #[test]
     fn the_handshake_lists_identity_options_then_uciok() {
         let (mut engine, mut lines) = engine();
         send(&mut engine, "uci");
         let lines = lines.drain();
         assert_eq!(lines.first().unwrap(), "id name Voyager test");
         assert_eq!(lines[1], "id author nobody");
-        // The four D-36 options, plus the registry in a `tune` build (INVARIANT 31).
-        let options = 4 + crate::search::REGISTRY.len();
+        // The five D-36 options, plus the registry in a `tune` build (INVARIANT 31).
+        let options = 5 + crate::search::REGISTRY.len();
         assert_eq!(
             lines.iter().filter(|l| l.starts_with("option ")).count(),
             options

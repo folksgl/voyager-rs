@@ -118,6 +118,8 @@ pub fn run(
                     signals: &signals,
                     tt: &tt,
                     net,
+                    // `bench` never reads files outside the binary (D-39).
+                    syzygy: None,
                 };
                 let mut td = ThreadData::new();
                 let limits = Limits {
@@ -257,6 +259,7 @@ mod tests {
                 signals: &signals,
                 tt: &tt,
                 net: &NET,
+                syzygy: None,
             };
             let mut td = ThreadData::new();
             let limits = Limits {

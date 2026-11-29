@@ -217,6 +217,7 @@ fn run_suite(records: &[Record], budget: impl Fn(&str) -> u64 + Sync) -> Outcome
                     signals: &signals,
                     tt: &tt,
                     net: &net,
+                    syzygy: None,
                 };
                 let mut td = ThreadData::new();
                 let mut outcome = Outcome {

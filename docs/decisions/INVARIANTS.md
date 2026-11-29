@@ -86,10 +86,13 @@ decision is). Changing a rule means amending its record, with a stated reason �
 18. Every draw return — fifty-move, repetition, stalemate, insufficient material — goes through the
     single `draw_score(ply)` function, never a hardcoded zero. Its v1 value is exactly 0, which
     `bench` reproducibility requires. (D-23, D-30, D-39)
-19. **No global mutable state anywhere.** The transposition table is the only *search data* shared
-    between threads. The only shared *control* state is D-37's `AtomicBool` stop flag and the helpers'
-    published node counts, which each thread writes only for itself and only the main thread reads.
-    Everything else lives in per-thread, heap-allocated `ThreadData`. (D-24)
+19. **No global mutable state anywhere.** The transposition table, and the Syzygy tables when
+    `SyzygyPath` opens any, are the only *search data* shared between threads; both are shared by
+    reference, and the tablebase handle is never cloned. The only shared *control* state is D-37's
+    `AtomicBool` stop flag and the helpers' published node and tablebase-hit counts, which each
+    thread writes only for itself and only the main thread reads. Everything else lives in
+    per-thread, heap-allocated `ThreadData`. The tablebase prober keeps process-wide state of its own
+    behind its safe wrapper, which is why one set of tables is open at a time (D-33). (D-24, D-33)
 20. No allocation anywhere in the search. Move lists are fixed-size arrays, one per ply, on the stack.
     (D-15)
 21. Spawned search threads set `stack_size` explicitly — Rust's 2 MiB default is not a budget to
