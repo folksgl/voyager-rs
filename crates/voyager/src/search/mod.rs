@@ -529,8 +529,8 @@ mod tests {
                 Some("a1a8"),
             ),
             // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one. Depth 5, not
-            // the 4 it took before S7.2: with `NmpMinDepth` 2, White's depth-2 node after
-            // 1. Ra7 Kg8 is cut by a null move on its static eval before 2. Rb8# is seen.
+            // the 4 it took before S7.2: at `RfpMargin` 72, reverse futility cuts White's
+            // depth-2 node after 1. Ra7 Kg8 on its static eval before 2. Rb8# is seen.
             ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 5, MATE - 3, None),
             // Black's only move walks into Rb8#.
             (

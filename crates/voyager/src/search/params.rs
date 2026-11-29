@@ -102,7 +102,7 @@ params! {
     /// alpha.
     delta_margin: "DeltaMargin" = 259, 0..=1000;
     /// The shallowest depth null-move pruning is tried at (D-22).
-    nmp_min_depth: "NmpMinDepth" = 2, 1..=8;
+    nmp_min_depth: "NmpMinDepth" = 3, 1..=8;
     /// The null move's depth reduction at depth 0: `R = base + depth / divisor` (D-22).
     nmp_base: "NmpBase" = 3, 1..=6;
     /// How many plies of depth add one ply to the null move's reduction (D-22).
@@ -111,7 +111,7 @@ params! {
     /// without null moves before it cuts (D-22).
     nmp_verify_depth: "NmpVerifyDepth" = 6, 1..=32;
     /// The deepest depth reverse futility pruning is tried at (D-22).
-    rfp_max_depth: "RfpMaxDepth" = 7, 1..=16;
+    rfp_max_depth: "RfpMaxDepth" = 8, 1..=16;
     /// Reverse futility's margin per ply of depth, in centipawns: a node is cut when its
     /// static evaluation minus `margin × depth` still reaches beta (D-22).
     rfp_margin: "RfpMargin" = 72, 10..=400;
@@ -125,7 +125,7 @@ params! {
     /// How many legal moves a node searches in full before it reduces any (D-22).
     lmr_min_moves: "LmrMinMoves" = 3, 1..=16;
     /// The deepest depth late move pruning is tried at (D-22).
-    lmp_max_depth: "LmpMaxDepth" = 7, 1..=16;
+    lmp_max_depth: "LmpMaxDepth" = 6, 1..=16;
     /// Late move pruning's constant term (D-22): a node searches `base + scale × depth² / 100`
     /// legal moves before it skips its remaining quiet moves.
     lmp_base: "LmpBase" = 5, 1..=20;
@@ -140,7 +140,7 @@ params! {
     fut_margin: "FutMargin" = 80, 10..=400;
     /// The shallowest depth at which a node with no table move is searched a ply shallower
     /// (D-22, internal iterative reductions).
-    iir_min_depth: "IirMinDepth" = 5, 2..=16;
+    iir_min_depth: "IirMinDepth" = 4, 2..=16;
     /// The shallowest depth at which the table move is tested for a singular extension (D-22).
     se_min_depth: "SeMinDepth" = 8, 4..=16;
     /// How much shallower than the node the table entry may be and still be tested for a

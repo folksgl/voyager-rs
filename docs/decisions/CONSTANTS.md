@@ -49,19 +49,19 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ±25 cp | Initial aspiration window at the root, widening exponentially on failure | D-17 |
 | P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6. Quiescence's SEE filter and delta pruning read them, so changing one moves `bench` | D-20, D-21 |
 | 259 cp | Quiescence's per-move delta-pruning margin: skip a capture when stand-pat + victim's SEE value + 259 ≤ alpha (S4.6, 200 until S7.2's SPSA); the `tune` parameter `DeltaMargin`, 0–1,000 (S6.9) | D-20 |
-| 2 | `NmpMinDepth`: the shallowest depth null-move pruning is tried at (S6.2; 3 until S7.2); `tune`, 1–8 | D-22 |
+| 3 | `NmpMinDepth`: the shallowest depth null-move pruning is tried at (S6.2); `tune`, 1–8 | D-22 |
 | 3 + depth / 3 | Null-move reduction R: `NmpBase` (3, `tune` 1–6) + depth / `NmpDivisor` (3, `tune` 1–12); the null move is searched to depth − 1 − R (S6.2) | D-22 |
 | 6 | `NmpVerifyDepth`: a null-move fail-high this deep is verified by a search at depth − R with null moves off in its whole subtree (S6.2); `tune`, 1–32 | D-22 |
-| 7 | `RfpMaxDepth`: the deepest depth reverse futility pruning is tried at; never inside a null-move verification search (S6.3; 8 until S7.2); `tune`, 1–16 | D-22 |
+| 8 | `RfpMaxDepth`: the deepest depth reverse futility pruning is tried at; never inside a null-move verification search (S6.3); `tune`, 1–16 | D-22 |
 | 72 × depth | Reverse futility margin: a non-PV node out of check is cut, returning static eval − margin, when that still reaches beta; `RfpMargin` (72, `tune` 10–400) per ply (S6.3; 80 until S7.2) | D-22 |
 | trunc(0.67 + ln(depth) × ln(moves) / 1.66) | Late move reduction table, by depth and legal-move number (both capped at 63): `LmrBase` (67 hundredths, `tune` 0–300) and `LmrDivisor` (166 hundredths, `tune` 100–600), 50 and 200 until S7.2; one ply less at PV nodes, clamped so the scout stays at depth ≥ 1 (S6.4) | D-22 |
 | 3 | `LmrMinDepth`: the shallowest depth late quiet moves are reduced at (S6.4); `tune`, 1–8 | D-22 |
 | 3 | `LmrMinMoves`: legal moves searched in full at a node before any is reduced; captures, promotions, checks and evasions are never reduced (S6.4); `tune`, 1–16 | D-22 |
-| max(1, 5 + 120 × depth² / 100) | Late move pruning: legal moves searched at a non-PV node out of check before its remaining quiet moves are skipped, and only once something searched isn't a forced loss: `LmpBase` (5, `tune` 1–20) and `LmpScale` (120 hundredths, `tune` 25–400), 4 and 100 until S7.2; 6, 9, 15, 24, 35, 48, 63 at depths 1–7 (S6.5) | D-22 |
-| 7 | `LmpMaxDepth`: the deepest depth late move pruning is tried at (S6.5; 6 until S7.2); `tune`, 1–16 | D-22 |
+| max(1, 5 + 120 × depth² / 100) | Late move pruning: legal moves searched at a non-PV node out of check before its remaining quiet moves are skipped, and only once something searched isn't a forced loss: `LmpBase` (5, `tune` 1–20) and `LmpScale` (120 hundredths, `tune` 25–400), 4 and 100 until S7.2; 6, 9, 15, 24, 35, 48 at depths 1–6 (S6.5) | D-22 |
+| 6 | `LmpMaxDepth`: the deepest depth late move pruning is tried at (S6.5); `tune`, 1–16 | D-22 |
 | 106 + 80 × depth | Futility margin, in centipawns: a non-PV node out of check, with alpha outside the mate and tablebase bands, whose static eval plus this is at or below alpha skips its quiet moves once something searched isn't a forced loss, each raising the fail-soft score to that value: `FutBase` (106, `tune` 0–500) and `FutMargin` (80 per ply, `tune` 10–400), both 100 until S7.2 (S6.6) | D-22 |
 | 6 | `FutMaxDepth`: the deepest depth futility pruning is tried at (S6.6); `tune`, 1–16 | D-22 |
-| 5 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7; 4 until S7.2); `tune`, 2–16 | D-22 |
+| 4 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7); `tune`, 2–16 | D-22 |
 | 8 | `SeMinDepth`: the shallowest depth at which the table move is tested for a singular extension, below twice the iteration's depth (S6.8); `tune`, 4–16 | D-22 |
 | 3 | `SeDepthMargin`: how much shallower than the node a lower-bound or exact table entry may be and still be tested for a singular extension (S6.8); `tune`, 1–8 | D-22 |
 | 3 × depth | Singular margin, in centipawns: the table move is extended by a ply when a search of the node without it, at `(depth − 1) / 2`, can't reach the table score minus this. `SeMargin` (3 per ply, `tune` 0–10; 2 until S7.2) (S6.8) | D-22 |
