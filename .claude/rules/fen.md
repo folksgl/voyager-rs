@@ -23,7 +23,7 @@ paths:
   wins. The `OnlyWhenCapturable` en passant check is part of S6, inside
   `Position::check_castling_en_passant_and_king_rules`, so it is reported before S7.
 - S4 (side not to move in check) is a direct call into `movegen::is_attacked_by::<Gen>` from
-  `check_side_not_to_move_in_check` in `parse.rs` (S1.5). Do not reintroduce a trait for it;
+  `check_side_not_to_move_in_check` in `parse.rs`. Do not reintroduce a trait for it;
   that indirection only existed to cross a crate boundary that no longer exists.
 - Errors are `FenError` (`thiserror`). Syntax failures get one variant per distinguishable
   malformation, each carrying the byte `offset` and a `Field` where one applies. Legality

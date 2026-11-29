@@ -48,7 +48,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | Value | Meaning | Owner |
 | --- | --- | --- |
 | ±25 cp | Initial aspiration window at the root, widening exponentially on failure | D-17 |
-| P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2, `tune` parameters from stage 6. Quiescence's SEE filter and delta pruning read them, so changing one moves `bench` | D-20, D-21 |
+| P 100, N 300, B 300, R 500, Q 900, K 20,000 | `movegen::SEE_VALUES`, exchange values for SEE only (the evaluation is the net); set at S4.2 (a `const`, not in the `tune` registry). Quiescence's SEE filter and delta pruning read them, so changing one moves `bench` | D-20, D-21 |
 | 259 cp | Quiescence's per-move delta-pruning margin: skip a capture when stand-pat + victim's SEE value + 259 ≤ alpha (S4.6, 200 until S7.2's SPSA); the `tune` parameter `DeltaMargin`, 0–1,000 (S6.9) | D-20 |
 | 3 | `NmpMinDepth`: the shallowest depth null-move pruning is tried at (S6.2); `tune`, 1–8 | D-22 |
 | 3 + depth / 3 | Null-move reduction R: `NmpBase` (3, `tune` 1–6) + depth / `NmpDivisor` (3, `tune` 1–12); the null move is searched to depth − 1 − R (S6.2) | D-22 |
@@ -95,23 +95,16 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ~8s + 0.08s | STC self-play time control, adjudication on | D-41 |
 | 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
 | draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |
-| 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs`, searched to depth 6 (`bench::DEPTH`, sized at S4.10) in a 16 MiB table (`bench::HASH_MB`) cleared before each position | D-39 |
+| 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs`, searched to depth 12 (`bench::DEPTH`; 6 until version 0.2.0) in a 16 MiB table (`bench::HASH_MB`) cleared before each position | D-39 |
 | 5 timed + 1 warm-up runs per command, ABBA-interleaved; start refused above load 0.5 | Timing protocol defaults (`examples/timing.rs`) | D-44 |
 | depth 5 + sampled differentials | Per-push perft gate | D-40 |
 | depth 6+, full-corpus differentials, slow non-bulk unhashed run | Nightly / on-demand perft gate | D-40 |
 | ~30 Elo | Accumulated SPRT gain that triggers a release | D-45 |
 | 200,000 rows, about 70% real-game / 30% random-playout, at least 10% in check where available | The position corpus: positions with python-chess's legal moves for the side to move; rebuilt by `../training/position_corpus`, never committed whole | D-43, D-40 |
 | 10,000 rows | The committed sample of it, `crates/voyager/tests/data/position-corpus.tsv`, checked by every `cargo test` | D-43, D-40 |
-| Stockfish 16.1, depth 14, `Threads=1` | `derived.db` provenance, `ucinewgame` before every position, reproducible 400/400 | D-43 |
-| 200,000 FENs × one 512-byte blob = 64 bitboards, from-square indexed, both colours merged | `derived.db`'s `movegen` blob — the independent legality oracle, produced by python-chess (not Stockfish) | D-43, D-40 |
-| 47 | Terminal positions in the corpus (the only rows where `result` is non-null) | D-43 |
-| ~55 min on 10 workers | Cost of a full `derived.db` rebuild | D-43 |
-
-The last four rows describe `derived.db`, which no longer exists (D-43, amended 2026-11-26). They
-record what it was, not a corpus that can be read.
 
 ## Toolchain (D-2)
 
 Rust `stable`, edition 2024, `rust-version = "1.99"`. CPU baseline `x86-64-v3` (AVX2, BMI1/BMI2, FMA,
-MOVBE, `popcnt`), with an optional `v4` (AVX-512) release build. No `v2` build and no runtime
-dispatch in v1.
+MOVBE, `popcnt`), with a `v4` (AVX-512) release build beside it (`RUSTFLAGS` plus an explicit
+`--target`). No `v2` build and no runtime dispatch.

@@ -14,7 +14,7 @@
 //!
 //! **What it does.**
 //! - It refuses to start while the 1-minute load average is above `--max-load`. A co-resident
-//!   process moves even within-run ratios (`docs/benchmarks.md`, S1.6).
+//!   process moves even within-run ratios (`docs/benchmarks.md`, "Noise").
 //! - It runs each command `--warmup` times untimed, then `--runs` times timed. With two
 //!   commands, the timed runs are interleaved in pairs whose order alternates (ABBA), so a
 //!   steady drift lands on both sides equally.

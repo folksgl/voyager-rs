@@ -37,5 +37,5 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
   it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).
-- Selectivity lands one SPRT at a time, in D-22's order, against an unpruned baseline that cannot be
-  reconstructed later.
+- A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
+  pre-selectivity engine the stage-6 gains were measured from.

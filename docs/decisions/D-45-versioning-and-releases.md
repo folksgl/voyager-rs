@@ -51,8 +51,8 @@ D-2 — plus source. Submit to CCRL/CEGT once past a first stable release.
   collaborators. "Distributed" in the sense above starts when one is made public, which is a
   separate decision.
 - **Versioning.** The first release is **1.0.0**: stages 1–7 are complete, and `docs/sprt.md`'s
-  `Released as` marker is where the ~30 Elo count restarts. Rating-list submission moved to
-  S8.2, deferred; it needs a public download.
+  `Released as` marker is where the ~30 Elo count restarts. Rating-list submission is
+  deferred: it needs a public download.
 
 ## Why
 

@@ -42,7 +42,7 @@ crates/voyager/          lib + bin
 
 **That tree is illustrative, not normative.** What it fixes is the layering and the package
 boundary; the filenames are a sketch of the shape, and the module a piece of work actually lands in
-is governed by the BUILD_STATUS item that creates it. A record that pins filenames goes stale on
+is whichever one the code puts it in (README.md's module map is the current list). A record that pins filenames goes stale on
 every refactor, and nothing this decision actually decides — one crate, one-way layering, packages
 only for dependencies the engine must not link — depends on the list.
 

@@ -28,8 +28,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - **`quit` cannot deadlock** (D-37). `stop`, `quit`, `ucinewgame` and `Drop` raise the stop
   flag and join. A search waiting under `infinite` or `ponder` returns on the flag.
 - `isready` is answered at once, even mid-search.
-- `ucinewgame` clears the transposition table and every per-thread learned table (INVARIANT 30).
-  When history tables land, `ThreadData::clear` must clear them too.
+- `ucinewgame` clears the transposition table and every per-thread learned table (INVARIANT 30):
+  `ThreadData::clear` resets the history tables. A new learned table must be cleared there too.
 - Search threads are spawned with an explicit `stack_size` (INVARIANT 21, 8 MiB per
   CONSTANTS).
 - Move tokens are played only through `uci::resolve` (D-38). An unresolved token is reported as

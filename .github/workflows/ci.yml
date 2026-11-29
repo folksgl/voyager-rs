@@ -76,10 +76,9 @@ jobs:
             echo "::error::unmarked .clone() in movegen — see D-15 and rec 3.6"
             exit 1
           fi
-      # The schedule is a checked artifact, not prose: BUILD_STATUS.md may not claim an
-      # item is done while its blockers are not. See docs/decisions/status.py.
-      - name: build status is consistent
-        run: python3 docs/decisions/status.py --check
+      # The decision records' frontmatter, cross-references and wiki refs (INDEX.md is generated).
+      - name: decision records are consistent
+        run: python3 docs/decisions/build_index.py --check
       # INVARIANT 6 (D-4, D-45): every package in Cargo.lock under a permissive licence. Releases
       # ship the binary's closure and vendor all of them in the source tarball (S8.1).
       - name: no GPL dependency

@@ -67,8 +67,8 @@ is open until it's set, and `bench` never sets it.
 
 - Deciding the registry now means new pruning margins are automatically tunable rather than hardcoded
   and dug out by hand later — and "later" means after they have been tuned by hand once, badly.
-- `Threads` is declared but capped at 1 so the option surface does not change when SMP arrives; only
-  the cap does.
+- `Threads` was declared from the start, capped at 1 until Lazy SMP, so the option surface didn't
+  change when SMP arrived; only the cap did.
 
 ## Rejected
 

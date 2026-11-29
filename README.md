@@ -13,8 +13,8 @@ than being forced public by a crate boundary. See
 | Module     | Path            | Role                                                                                                                                                                                                                                   |
 | ---------- | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `board`    | `src/board/`    | Vocabulary types (`Color`, `Piece`, `Square`, …), `Bitboard(u64)`, `CastlingRights`, Zobrist keys, direction shifts, and the `Position` board state. Construction and mutation are `pub(crate)`; the public API is the read accessors. |
-| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token, the bulk pseudo-legal generator, the evasion generator for in-check nodes, `CheckInfo` and the lazy `is_legal` filter, and perft (bulk, full and checked modes, divide, breakdowns, the standard suite). `is_pseudo_legal` for untrusted (transposition-table) moves. The ordering primitives: `see` (D-20's swap-list exchange evaluator, x-rays included, pins ignored), `mvv_lva`, `tactical_key` and `captured_kind`; `search` combines them into D-21's order. _Not written yet:_ the staged picker (S4.9). |
-| `eval`     | `src/eval/`     | Score sentinels and the clamp, the embedded net `v1a-40` (`net/`, with provenance and test vectors), move-to-feature changes and the two-perspective `Accumulators`, and `evaluate`. Inference is the net project's `voyager-nnue` crate (D-25). _Not yet:_ the per-ply stack in `ThreadData`. |
+| `movegen`  | `src/movegen/`  | `Move`/`MoveList`, leaper and ray-walk attacks, magic bitboards, make/unmake with the `Undo` token, the bulk pseudo-legal generator, the evasion generator for in-check nodes, `CheckInfo` and the lazy `is_legal` filter, and perft (bulk, full and checked modes, divide, breakdowns, the standard suite). `is_pseudo_legal` for untrusted (transposition-table) moves. The ordering primitives: `see` (D-20's swap-list exchange evaluator, x-rays included, pins ignored), `mvv_lva`, `tactical_key` and `captured_kind`; `search` combines them into D-21's order. The search orders moves from the bulk generator; a staged picker is parked on the branch `s4.9-picker` (D-14). |
+| `eval`     | `src/eval/`     | Score sentinels and the clamp, the embedded net `v1a-40` (`net/`, with provenance and test vectors), move-to-feature changes and the two-perspective `Accumulators`, and `evaluate`. Inference is the net project's `voyager-nnue` crate (D-25); the per-ply accumulator stack lives in search's `ThreadData`. |
 | `search`   | `src/search/`   | The iterative-deepening shell, D-31's soft/hard `TimeManager`, the stop/ponder `Signals`, heap `ThreadData` with the triangular PV table and the accumulator stack, D-24's Lazy SMP (`search_threads` over a `ThreadSet`: the main thread keeps time and reports, helpers share only the table and their node counts), D-33's KPK bitbase (`kpk`: a drawn king-and-pawn ending below the root is a draw without a search; `kpk.bin` is `examples/kpk_gen.rs`'s output) and its Syzygy probing (`syzygy`, through `pyrrhic-rs`: WDL in the search, DTZ at the root), `draw_score`, and D-19's transposition table (lockless XOR verification in safe Rust, the bound derived at its one store site, table moves handed out only through `is_pseudo_legal`). The search core: fail-soft PVS with aspiration windows at the root, mate and stalemate through `draw_score`, the fifty-move draw, repetition (D-23's one key stack over the game and the search path: twofold inside the search, threefold with the game, checked before the table probe) and insufficient material, every draw through `draw_score`, and the NNUE accumulator stack advanced beside make/unmake. D-21's move ordering: the table move, SEE-partitioned captures, two killers per ply and gravity-bounded butterfly history, all in `ThreadData`. |
 | `notation` | `src/notation/` | FEN/EPD parsing and serialization. A leaf over `board`; moves are `movegen`'s.                                                                                                                                                         |
 | `uci`      | `src/uci/`      | UCI protocol codec covering all of `docs/uci.md` in both directions: `Command` and `Response` each parse and render, and `resolve` (D-38's move-token resolution by generation). No I/O, no state. |
@@ -30,13 +30,13 @@ notation, uci      (codecs; uci::resolve reads movegen, per D-38)
 main.rs -> control
 ```
 
-Every placeholder is marked in the source with the item that replaces it. `grep -rn 'STUB(S'
-crates/voyager/src` lists them, and BUILD_STATUS.md has the same list as a table.
+Separate **packages** exist only for tools carrying dependencies the engine must not link, and
+there are none. Developer tools are examples in `crates/voyager/examples/` (perft, the magic
+searcher, timing, the SPRT driver, the KPK generator), and D-29's SPSA runs on OpenBench (D-5).
 
-Separate **packages** exist only for tools carrying dependencies the engine must not link, and none
-is planned. Perft, its CLI and D-40's differentials all live in `crates/voyager` (the SQLite harness
-once planned for them was dropped with `derived.db`), and D-29's SPSA runs on OpenBench rather than
-in a tuner package (D-5, amended 2026-11-26 and 2026-11-28).
+The design is recorded as 45 settled decisions in `docs/decisions/` (`INDEX.md` lists them;
+`INVARIANTS.md` and `CONSTANTS.md` hold the binding rules and numbers). `CHANGELOG.md` says what
+each release contains.
 
 ## Features
 
@@ -130,17 +130,18 @@ repo root isn't found.
 
 ## Continuous integration
 
-GitHub Actions runs D-40's two perft tiers (S1.12) and D-42's smoke suites (S3.4):
+GitHub Actions runs D-40's two perft tiers, D-42's smoke suites and D-45's releases:
 
 | Tier | Workflow | What runs |
 | ---- | -------- | --------- |
-| Per push and pull request | `ci.yml` | fmt; the invariant greps; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build; D-42's smoke suites |
+| Per push and pull request | `ci.yml` | fmt; the invariant greps; the decision-record and licence checks; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build; D-42's smoke suites |
 | Nightly, 08:00 UTC, or by hand | `nightly.yml` | the suite to depth 6; both differentials over the full corpus; the authoritative run (checked, ray walk, debug assertions, depths 1–5) |
+| A pushed `v*` tag, or by hand (dry run) | `release.yml` | the release binaries and source tarball, each checked against the tag's `Bench:` line (`docs/releasing.md`) |
 
 A scheduled nightly is skipped when `main` hasn't moved since the last green one. Start one by
 hand with `gh workflow run nightly.yml`.
 
-**The nnue checkout.** The `nnue` repo is private. Both workflows check it out next to this one
+**The nnue checkout.** The `nnue` repo is private. The workflows fetch it
 through a read-only deploy key on `folksgl/nnue`, whose private half is this repo's
 `NNUE_DEPLOY_KEY` secret (`.github/actions/setup`).
 
@@ -173,23 +174,20 @@ header of each file in `crates/voyager/tests/data/*.epd`.
 
 ## Strength testing (SPRT)
 
-D-41: no functional patch merges without a passing SPRT. `examples/sprt.rs` drives `fastchess`
-with D-41's settings fixed: 8 s + 0.08 s, the harness-supplied `8moves_v3.pgn` book,
-normalized-Elo bounds `[0, 20]` (or `[-20, 0]` with `--bounds nonreg`), adjudication on. How to build the
-base engine, where the book comes from and the results log are in `docs/sprt.md`.
+D-41: no functional patch merges without a passing SPRT: 8 s + 0.08 s, the harness-supplied
+`8moves_v3.pgn` book, normalized-Elo bounds `[0, 20]` for a gain or `[-20, 0]` for a
+non-regression, adjudication on. Tests run on Voyager's self-hosted OpenBench on AWS Spot,
+where 240 cores finish a typical SPRT in minutes: push the branch, then
+`tools/openbench-aws/ob test --dev BRANCH --preset default|nonreg`, and `ob tune` for SPSA. See
+`tools/openbench-aws/README.md`; the settings and every result are in `docs/sprt.md`.
 
-```sh
-cargo run --release --example sprt -- BASE_ENGINE target/release/voyager
-```
-
-Tests normally run on Voyager's self-hosted OpenBench on AWS Spot, where 240 cores finish a
-typical SPRT in minutes: push the branch, then `tools/openbench-aws/ob test --dev BRANCH --preset
-nonreg`. See `tools/openbench-aws/README.md` and `docs/sprt.md`.
+`examples/sprt.rs` drives `fastchess` locally with the same settings, for checking the harness
+only: a real SPRT never runs on a development machine.
 
 ## Bench
 
 `voyager bench` is D-39's functional signature: the 50 positions in `src/bench.rs`, searched
-to `bench::DEPTH` (6) single-threaded, in a 16 MiB table cleared before each one. It prints one
+to `bench::DEPTH` (12) single-threaded, in a 16 MiB table cleared before each one. It prints one
 line per position, then `Total time (ms)`, `Nodes searched` and `Nodes/second`, and exits.
 A speedup must leave `Nodes searched` unchanged. A functional commit states the new count as
 `Bench: <N>` in its message.
@@ -202,7 +200,7 @@ cargo build --release && target/release/voyager bench
 
 D-44's protocol: median wall-clock over repeated runs, with the node count checked first. Any
 command that prints `Nodes searched: <N>` works; `voyager bench` is the one D-44 means. The
-rules, the dry-run results and the signature history are in `docs/benchmarks.md`.
+rules and the signature history are in `docs/benchmarks.md`.
 
 ```sh
 cargo build --release --example timing

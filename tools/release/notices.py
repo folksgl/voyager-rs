@@ -15,7 +15,7 @@ release targets (proc-macros included, though they only run at build time). For 
 they carry its own licence files, identical texts printed once, plus SUPPLEMENTS for copyright
 lines a package's licence file leaves out, and the net's provenance.
 
-Standard library only, like docs/decisions/status.py. Run it from the repo root.
+Standard library only, like docs/decisions/build_index.py. Run it from the repo root.
 """
 
 from __future__ import annotations

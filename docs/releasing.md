@@ -1,7 +1,7 @@
 # Releasing Voyager
 
-D-45 governs releases; S8.1 built the process. A release is cut when it means something to
-someone outside the project, built by CI from a tag, and checked before anyone can download it.
+D-45 governs releases. A release is cut when it means something to someone outside the project,
+built by CI from a tag, and checked before anyone can download it.
 
 ## When to cut one
 
@@ -73,8 +73,8 @@ Every step runs locally too: `python3 tools/release/package.py --help`.
 
 ## Not yet
 
-- **Rating lists.** CCRL and CEGT submission is S8.2, deferred. They need a public download, so
-  it waits on the next item.
+- **Rating lists.** CCRL and CEGT submission is deferred. They need a public download, so they
+  wait on the next item.
 - **Public releases.** Both repos are private, so a release is visible only to collaborators.
   Making it public is a separate decision. It means making voyager-rs public, or at least the
   release assets, and it publishes voyager-nnue's crate source through the source tarball.

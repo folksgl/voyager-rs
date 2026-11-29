@@ -43,8 +43,7 @@ set that replaces the normal stages when the side to move is in check.
 
 **Amended — scheduling only, the decision is unchanged.** The evasion generator lands in **stage 1**,
 not stage 4. Reason: D-40 makes the evasion set-equality differential a stage-1 gate, and the gate
-cannot run before the generator it checks exists. Tracked as S1.9 in
-[BUILD_STATUS.md](BUILD_STATUS.md); BUILD_ORDER's stages 1 and 4 are amended to match.
+cannot run before the generator it checks exists. It was built as S1.9.
 
 ## Departure
 

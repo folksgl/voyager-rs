@@ -43,8 +43,8 @@ than it answers, which is how a GUI actually drives it.
 Every command in `docs/uci.md` is implemented. Add lines for what the change touched:
 `setoption name Hash value 64`, `go wtime ... btime ...`, `go infinite` followed by `stop`,
 `go ponder` followed by `ponderhit`, or `go perft 4`, which prints divide and a total and
-emits no `bestmove` (D-35). Until the root search lands (S4.5), `go` answers with the first
-legal root move, so assert legality, not quality.
+emits no `bestmove` (D-35). Assert protocol shape and legality, not move quality: strength is
+for SPRTs.
 
 `docs/uci.md` is the authority for token spelling and required ordering — consult it rather
 than recalling the protocol.
