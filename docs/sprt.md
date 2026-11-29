@@ -121,6 +121,9 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-29 | S7.3 `94a7e71`: KPK bitbase, draws only (test 17) | `13003d6` | nonreg `[−20, 0]` | 788 | +11.0 ± 13.4 | +3.89 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 | 2026-11-29 | S7.4 `0faecc8`: Syzygy via `pyrrhic-rs`, no tables on the workers (test 18) | `46a875e` | nonreg `[−20, 0]` | 2,244 | −0.5 ± 8.3 | +3.41 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
+**Released as 1.0.0 after test 18** (2026-11-29, `docs/releasing.md`). The next release's ~30 Elo
+count (D-45) starts with test 19.
+
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
 the same search effort on both. Since then the reference has been the c8a itself, which plays

@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -12,7 +12,7 @@ authors = ["Garrett Folks <gfolks14@gmail.com>"]
 
 [workspace.dependencies]
 # The engine depends on no workspace package (D-5). D-29's tuner, the one package D-5
-# allows, adds `voyager = { path = "crates/voyager", version = "0.2.0" }` here when it lands;
+# allows, adds `voyager = { path = "crates/voyager", version = "1.0.0" }` here when it lands;
 # until then nothing uses it, and cargo warns about an unused workspace dependency.
 
 # The net project's inference crate (D-25), pinned to one commit of the private nnue repo, so
