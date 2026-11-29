@@ -39,6 +39,32 @@ D-26 has already reserved the score band (see CONSTANTS), **exempt from D-19's m
 adjustment**. Probe gating reads D-10's incremental material counts, so it costs nothing per node.
 The KPK table changes `bench`, so it enters through D-41's SPRT, not D-44's timing.
 
+## Amendment
+
+**Amended 2026-11-29: the KPK bitbase cuts draws only (S7.3).** `search::kpk` holds the bitbase:
+one bit per position, 24 KiB, set when the pawn's side wins. `examples/kpk_gen.rs` writes it, and
+the engine embeds it as `kpk.bin`. A drawn KPK node below the root returns `draw_score` at once,
+in negamax and in quiescence. A won one is searched as before, with no score in the tablebase
+band:
+- **Why no TB-band win.** Nothing scores the position after promotion (KQK, KRK) in that band.
+  A KPK win scored there would outrank the net's eval of the queen it promotes to, and the
+  engine would refuse to promote. Syzygy, which covers the promoted endings too, is what
+  makes the band usable. It stays reserved for that, so INVARIANT 16 has nothing new to cover.
+- **The generator.** Retrograde analysis to a fixed point. Promoting to a queen that the
+  defending king can't take wins outright. Where a queen would stalemate, a rook mates, so the
+  rule needs no underpromotion. Taking an undefended pawn draws, stalemate draws, and the
+  rest follows from the children's values.
+- **Verification.**
+  - A unit test regenerates the table and compares it byte for byte.
+  - A T1 test checks every entry against the engine's own move generator, so the generator's
+    small move rules are not checked against themselves.
+  - 2,005 random and hand-picked positions agreed with Stockfish 19 at depth 22 (655 draws,
+    1,350 wins, no disagreement). That was a one-off comparison, with nothing taken from
+    Stockfish (D-4).
+- **The cost.** A popcount of the occupancy at every node, and one table bit at a KPK node. The
+  `bench` count moved 0.14%, since KPK nodes are rare there. The patch was judged by a
+  non-regression SPRT rather than a gain test.
+
 ## Why
 
 - KPK is small, self-contained, needs no external files, and removes an entire class of endgame

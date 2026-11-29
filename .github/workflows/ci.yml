@@ -83,11 +83,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo test --workspace --all-features
       # D-40's per-push perft tier (T1). Plain `cargo test` above already runs T0 and both
-      # differentials over the committed 10,000-row corpus sample. This adds the lib's two
-      # ignored tests: the standard suite to depth 5 and the D1-D5 random-game fuzz, under
-      # `[profile.perft]` (optimized, debug assertions on). `--lib` leaves out the full-corpus
-      # test, which is nightly's.
-      - name: perft tier 1 (suite to depth 5, random-game fuzz)
+      # differentials over the committed 10,000-row corpus sample. This adds the lib's three
+      # ignored tests: the standard suite to depth 5, the D1-D5 random-game fuzz, and D-33's KPK
+      # bitbase checked entry by entry against the move generator, under `[profile.perft]`
+      # (optimized, debug assertions on). `--lib` leaves out the full-corpus test, which is
+      # nightly's.
+      - name: perft tier 1 (suite to depth 5, random-game fuzz, KPK bitbase)
         run: cargo test --profile perft -p voyager --lib -- --ignored
       - run: cargo build --workspace --release
       # D-42's smoke suites (S3.4): WAC above its floor, every null-move (zugzwang) position

@@ -23,8 +23,11 @@
 //! - late move reductions' table in `reductions` (D-22), built from those parameters
 //! - Lazy SMP in `smp` (D-24): [`search_threads`] runs the same search on every thread of a
 //!   [`ThreadSet`], and the threads share only the table
+//! - D-33's KPK bitbase in [`kpk`]: a drawn king-and-pawn ending below the root is a draw
+//!   without a search
 
 mod draw;
+pub mod kpk;
 mod limits;
 mod negamax;
 mod ordering;
@@ -547,6 +550,31 @@ mod tests {
                 assert_eq!(run.result.best, best.parse().unwrap(), "{fen}");
             }
         }
+    }
+
+    #[test]
+    fn a_drawn_kpk_ending_is_a_draw_and_a_won_one_still_promotes() {
+        // The opposition, White to move: every reply is a bitbase draw, so the root is 0.
+        let drawn = run_from(
+            &fen::parse("8/4k3/8/4K3/4P3/8/8/8 w - - 0 1").unwrap(),
+            &to_depth(8),
+            &Signals::new(),
+        );
+        assert_eq!(drawn.scores.last(), Some(&draw_score(0)));
+        // Black to move in the same position loses: wins are searched, not cut.
+        let lost = run_from(
+            &fen::parse("8/4k3/8/4K3/4P3/8/8/8 b - - 0 1").unwrap(),
+            &to_depth(8),
+            &Signals::new(),
+        );
+        assert!(lost.scores.last().is_some_and(|&score| score < -100));
+        // A won ending still promotes: no win is scored above the queen it makes.
+        let promoting = run_from(
+            &fen::parse("8/4P3/8/8/8/k7/8/K7 w - - 0 1").unwrap(),
+            &to_depth(6),
+            &Signals::new(),
+        );
+        assert_eq!(promoting.result.best, "e7e8q".parse().unwrap());
     }
 
     #[test]

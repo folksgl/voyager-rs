@@ -56,6 +56,7 @@
 use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
+use super::kpk;
 use super::ordering::{self, pick};
 use super::smp::{self, Role};
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
@@ -599,7 +600,7 @@ impl<'a> Searcher<'a> {
             return fifty_move_score(&self.pos, ply);
         }
         // Before the probe: a repeated position never takes a table cutoff (D-23).
-        if self.is_drawn() {
+        if self.is_drawn() || self.is_kpk_draw(ply) {
             return draw_score(ply);
         }
 
@@ -812,7 +813,7 @@ impl<'a> Searcher<'a> {
             return fifty_move_score(&self.pos, ply);
         }
         // Before the probe, as in `negamax`. Quiescence repeats only through quiet evasions.
-        if self.is_drawn() {
+        if self.is_drawn() || self.is_kpk_draw(ply) {
             return draw_score(ply);
         }
         if ply >= MAX_PLY - 1 {
@@ -913,6 +914,13 @@ impl<'a> Searcher<'a> {
             beta,
         );
         best_score
+    }
+
+    /// Whether the position, below the root, is a king-and-pawn ending D-33's bitbase calls a
+    /// draw. A won one is searched as usual: nothing scores the position after promotion in
+    /// the tablebase band, so a win scored there would keep the pawn from promoting.
+    fn is_kpk_draw(&self, ply: usize) -> bool {
+        ply > 0 && kpk::probe(&self.pos) == Some(false)
     }
 
     /// Whether the position below the root is drawn by repetition or insufficient material.
@@ -1176,9 +1184,9 @@ mod tests {
 
     #[test]
     fn delta_pruning_skips_a_capture_that_cannot_reach_alpha() {
-        // Kxd2 wins a pawn, SEE +100.
-        let fen = "4k3/8/8/8/8/8/3pK3/8 w - - 0 1";
-        // Alpha 500 above the stand-pat: even +100 with the 200 margin falls short. The score
+        // Kxd2 wins a pawn, SEE +100. The knight on a8 keeps it out of the KPK bitbase.
+        let fen = "n3k3/8/8/8/8/8/3pK3/8 w - - 0 1";
+        // Alpha 500 above the stand-pat: even +100 with the delta margin falls short. The score
         // is the fail-soft futility bound, not the stand-pat.
         let (score, static_eval, nodes) = quiesce(fen, Some(|e| (e + 500, e + 501)));
         assert_eq!(nodes, 0);

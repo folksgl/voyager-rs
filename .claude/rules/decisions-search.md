@@ -26,6 +26,10 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - Lazy SMP (`search::smp`): only the main thread keeps time, reports and picks `bestmove`;
   helpers stop on the stop flag. `Threads=1` must stay the single-threaded `search` path, so
   `bench` (single-threaded by definition, D-39) is untouched by anything SMP does.
+- D-33's KPK bitbase (`search::kpk`) cuts **draws only**: a drawn KPK node below the root returns
+  `draw_score`, a won one is searched. A win in the tablebase band would outrank the net's eval
+  after promotion and stop the pawn promoting. `kpk.bin` is `examples/kpk_gen.rs`'s output, never
+  hand-edited; a test regenerates and compares.
 - The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
   it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).
