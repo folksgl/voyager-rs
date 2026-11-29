@@ -193,3 +193,40 @@ the clock is the nominal 8 + 0.08 again.
   - Counts: W/D/L 126/482/106; the pentanomial LL/LD/DD/DW/WW is 5/65/202/75/10.
 - **Workers' bench:** 2.01–2.11M nps against the 2.1M reference, so both tests ran at about
   the nominal clock. The calibration holds.
+
+## SPSA runs (D-29)
+
+SPSA runs as OpenBench's tune workload (`ob tune`, D-29 amended 2026-11-28). The parameter list
+comes from the tune build's own `uci` output. Each parameter starts at its default with `c_end` a
+tenth of it (at least 0.5) and `r_end` 0.002. α 0.602, γ 0.101, A 0.1. Games are D-41's 8+0.08,
+Threads=1, Hash=16, on its book. A run's values are only a proposal: they land as new defaults in
+a functional commit, and that commit is judged by an ordinary gain SPRT.
+
+**Test 14 (S7.2): all 21 registered parameters, on v1a-40.** `s7.2-spsa-run` (`6d92949`), a tune
+build of `s7.2-spsa`. 2,500 iterations of 8 pairs, 40,022 games, about 1.5 h on 5 Spot c8a
+workers (2026-11-28 23:44 to 2026-11-29 01:15 UTC). No value ended at its registry range's edge.
+
+| Parameter | Start | Final | | Parameter | Start | Final |
+| --- | --- | --- | --- | --- | --- | --- |
+| DeltaMargin | 200 | **259** | | LmrMinMoves | 3 | 3 |
+| NmpMinDepth | 3 | **2** | | LmpMaxDepth | 6 | **7** |
+| NmpBase | 3 | 3 | | LmpBase | 4 | **5** |
+| NmpDivisor | 3 | 3 | | LmpScale | 100 | **120** |
+| NmpVerifyDepth | 6 | 6 | | FutMaxDepth | 6 | 6 |
+| RfpMaxDepth | 8 | **7** | | FutBase | 100 | **106** |
+| RfpMargin | 80 | **72** | | FutMargin | 100 | **80** |
+| LmrBase | 50 | **67** | | IirMinDepth | 4 | **5** |
+| LmrDivisor | 200 | **166** | | SeMinDepth | 8 | 8 |
+| LmrMinDepth | 3 | 3 | | SeDepthMargin | 3 | 3 |
+| | | | | SeMargin | 2 | **3** |
+
+Read together, the changes go both ways:
+- **More aggressive:**
+  - LMR reduces more, with a larger base and a smaller divisor;
+  - null moves start a ply shallower;
+  - reverse futility and futility cut more, with smaller margins per ply.
+- **Less aggressive:**
+  - LMP lets more quiets through before it prunes, though from one ply deeper;
+  - delta pruning skips fewer captures;
+  - IIR starts a ply deeper;
+  - a singular extension needs a wider margin.

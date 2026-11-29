@@ -528,8 +528,10 @@ mod tests {
                 MATE - 1,
                 Some("a1a8"),
             ),
-            // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one.
-            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 4, MATE - 3, None),
+            // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one. Depth 5, not
+            // the 4 it took before S7.2: with `NmpMinDepth` 2, White's depth-2 node after
+            // 1. Ra7 Kg8 is cut by a null move on its static eval before 2. Rb8# is seen.
+            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 5, MATE - 3, None),
             // Black's only move walks into Rb8#.
             (
                 "7k/R7/8/8/8/8/8/1R4K1 b - - 0 1",

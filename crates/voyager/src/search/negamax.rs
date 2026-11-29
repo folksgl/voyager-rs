@@ -1370,7 +1370,7 @@ mod tests {
     #[test]
     fn late_move_limit_grows_with_depth() {
         let params = Params::default();
-        for (depth, expected) in [(1, Some(5)), (2, Some(8)), (3, Some(13)), (6, Some(40))] {
+        for (depth, expected) in [(1, Some(6)), (2, Some(9)), (3, Some(15)), (7, Some(63))] {
             assert_eq!(late_move_limit(depth, params), expected, "depth {depth}");
         }
         assert_eq!(late_move_limit(params.lmp_max_depth() + 1, params), None);

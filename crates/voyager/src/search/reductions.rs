@@ -83,21 +83,27 @@ mod tests {
 
     #[test]
     fn the_default_table_is_pinned() {
-        // Computed once, from the defaults: LmrBase 50, LmrDivisor 200. A change here means
+        // Computed once, from the defaults: LmrBase 67, LmrDivisor 166 (S7.2's SPSA). A change here means
         // the defaults changed or `ln` did, and either one moves `bench`.
         let table = table();
-        let cases = [(3, 4, 1), (6, 10, 2), (10, 20, 3), (20, 30, 5), (63, 63, 9)];
+        let cases = [
+            (3, 4, 1),
+            (6, 10, 3),
+            (10, 20, 4),
+            (20, 30, 6),
+            (63, 63, 11),
+        ];
         for (depth, moves, expected) in cases {
             assert_eq!(table.get(depth, moves), expected, "({depth}, {moves})");
         }
         // Past the last row and column, the last entry.
-        assert_eq!(table.get(200, 200), 9);
+        assert_eq!(table.get(200, 200), 11);
         let sum: i32 = table.table.iter().flatten().map(|&r| i32::from(r)).sum();
         assert_eq!(sum, PINNED_SUM);
     }
 
     /// The default table's sum, computed with the same formula and `ln`.
-    const PINNED_SUM: i32 = 20_177;
+    const PINNED_SUM: i32 = 24_998;
 
     #[cfg(feature = "tune")]
     #[test]
