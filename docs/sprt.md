@@ -116,6 +116,8 @@ Elo ± is logistic Elo with a 95% interval, from the pentanomial counts. The bou
 | 2026-11-28 | S6.8 (1/2) `f1c3de1`: singular extensions (test 11) | `1cb6a4a` | gain `[0, 20]` | 214 | +52.4 ± 21.2 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), bench depth 12, nps ref 3.39M |
 | 2026-11-28 | S7.1 `1549c6c`: Lazy SMP, Threads=4 vs `main` at Threads=1 (test 12, `smp`) | `7e82d26` | gain `[0, 20]` | 134 | +139.2 ± 32.8 | +3.16 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 | 2026-11-28 | S7.1 `1549c6c`: Lazy SMP at Threads=1 (test 13) | `7e82d26` | nonreg `[−20, 0]` | 714 | +9.7 ± 13.5 | +3.36 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.2 `dc71ff8`: all 13 of SPSA test 14's changes (test 15) | `9f4af25` | gain `[0, 20]` | 384 | −22.7 ± 20.8 | −2.97 | **H0** (fail) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.2 `9f8538e`: test 14's nine margins, the old depth thresholds (test 16) | `9f4af25` | gain `[0, 20]` | 5,496 | +7.8 ± 5.4 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
 Tests 1 and 2 ran before the reference was calibrated and before c7a was dropped. Their
 8+0.08 was defined at 2.4M nps, so each c8a played about 6.9+0.069 and each c7a about 9.3+0.093,
@@ -230,3 +232,19 @@ Read together, the changes go both ways:
   - delta pruning skips fewer captures;
   - IIR starts a ply deeper;
   - a singular extension needs a wider margin.
+
+**Tests 15 and 16: what landed.**
+- **Test 15** took all 13 changes and failed quickly: −22.7 ± 20.8 Elo in 384 games.
+- **Test 16** dropped the four depth thresholds that moved, putting back NmpMinDepth 3,
+  RfpMaxDepth 8, LmpMaxDepth 6 and IirMinDepth 4. It kept the nine margin and count changes, and
+  passed: +7.8 ± 5.4 Elo in 5,496 games. Pentanomial LL/LD/DD/DW/WW 79/556/1365/658/90.
+- **What shipped:** those nine changes. They are the registry's defaults now, with
+  bench 7,281,905.
+- **Why the thresholds probably went wrong:** a threshold is a small integer. At `c_end` 0.5,
+  probabilistic rounding turns every perturbation into a whole ply, and 40,000 games over 21
+  parameters is too little signal for that.
+- **For a later tune:** freeze the depth thresholds, or give them their own run with more games.
+
+The tune's W/L (6,749/7,414, from its dev side) is lopsided for symmetric perturbations, at about
+5.6 standard deviations. Random flips keep that from biasing the gradient, but it's unexplained.
+Look at it before the next tune.

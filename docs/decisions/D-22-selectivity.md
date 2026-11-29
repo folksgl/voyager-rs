@@ -108,6 +108,15 @@ null move is one. It costs `bench` nothing, since verification never fires at de
 the depth or widening the margin would have given up pruning everywhere to fix one class of
 node. Both are still `tune` parameters for SPSA.
 
+**Amended 2026-11-29: SPSA's smaller reverse futility margin costs zugzwang.004 depth (S7.2).**
+S7.2's tuned margins took `RfpMargin` from 80 to 72, with `RfpMaxDepth` still 8. Outside the
+verification search, reverse futility now cuts more of the shallow nodes on the queen-up side, so
+zugzwang.004 switches to Qxh4 at 20.8M nodes (depth 30) instead of about 1.1M. The null-move guard
+is unchanged and still finds it: only the depth it needs has grown. The margins passed their gain
+SPRT (OpenBench test 16, +7.8 ± 5.4 Elo), which is the judgment the S6.3 amendment left to SPSA, so
+the smoke suite's budget for the position went from 5M to 25M rather than the margin back to 80.
+The same margin makes the rook roller in `search`'s mate test need depth 5 instead of 4.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

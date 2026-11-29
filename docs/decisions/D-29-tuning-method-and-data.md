@@ -65,6 +65,13 @@ How a tune runs:
   normal functional commit. That commit changes `bench` and is judged by a gain SPRT against
   `main`, like any other patch.
 
+**The first run (S7.2, OpenBench test 14)** moved 13 of the 21 parameters. As a set they lost
+their SPRT (test 15, −22.7 Elo). The nine margin and count changes alone passed (test 16, +7.8 Elo)
+and shipped, and the four depth thresholds stayed where they were. An integer threshold perturbed
+by `c_end` 0.5 moves a whole ply with every probabilistic rounding, so a later tune freezes the
+thresholds or gives them a longer run of their own. Every run's result is a proposal for an SPRT,
+never a commit in itself.
+
 The margins are tuned in v1a-40's centipawns. A later net gets its own SPRT first, then a re-tune
 if its evaluation scale differs.
 
