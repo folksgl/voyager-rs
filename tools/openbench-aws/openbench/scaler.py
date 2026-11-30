@@ -8,8 +8,8 @@ through Django, the way OpenBench itself does.
 Each run:
 1. Enforces D-41's cap: an SPRT test that has played `max_games` games without a verdict is
    finished, unresolved (OpenBench caps only fixed-game tests).
-2. Keeps the spend ledger: the workers' vCPU-hours since the last run, priced at the Spot bid
-   cap, are added to the month's total (SPEND, a JSON file next to OB_STATE).
+2. Keeps the spend ledger: the workers' vCPU-hours since the last run are added to the month's
+   total (SPEND, a JSON file next to OB_STATE), and priced at `price_vcpu_h`.
 3. Sets the worker Auto Scaling group's desired capacity: `workers` while any test is active and
    neither spend cap is reached, 0 otherwise. A test held by a cap stays queued, and doesn't keep
    the server awake.

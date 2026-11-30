@@ -84,7 +84,7 @@ test in 946 games. `docs/sprt.md` records both.
 
 **Amended 2026-11-29: the top-200 bounds apply, LTC presets exist, and the cap rises.** Two
 things happened: v1.0.0 measured about 3304 on CCRL Blitz (`docs/roadmap.md` § 2), and the
-project now has a budget of $X for 2026-11-30 to 2027-02-28 (D-1).
+project now has a budget of $X in total from 2026-11-30 (D-1).
 
 - **Bounds.** CONSTANTS' tightening schedule applies inside the top 200, and Voyager's rating
   places it at about page rank 190. So the gain bounds become `[0, 10]` and the non-regression
@@ -105,9 +105,10 @@ project now has a budget of $X for 2026-11-30 to 2027-02-28 (D-1).
   reference before `bench`'s depth went from 6 to 12; it was 3.39M briefly, then 2.1M from test 12
   on (`docs/sprt.md`'s Hardware column). `openbench/Voyager.json` and `docs/sprt.md` hold the
   current value: a c8a.12xlarge's depth-12 `bench` under full load.
-- **A spend guard.** The scaler keeps a ledger of worker vCPU-hours, priced at the Spot bid cap
-  so the estimate runs high. It holds the fleet at 0 past $X in a month or $X in the
-  window. The OpenBench budget alarm rises from $X to $X a month, and still only sends email.
+- **A spend guard.** The scaler keeps a ledger of worker vCPU-hours, priced at $0.012, about 13%
+  above the Spot average. It holds the fleet at 0 past $X in a month or $X in total, which
+  leaves room for about $X of fixed costs. The OpenBench budget alarm rises from $X to $X a
+  month, and still only sends email.
 - **Unchanged:**
   - the book;
   - adjudication;

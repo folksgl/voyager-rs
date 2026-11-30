@@ -74,10 +74,11 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     OpenBench doesn't enforce.
   - **Spend guard.**
     - It keeps a ledger of the workers' vCPU-hours (`/var/lib/openbench/spend.json`), priced at
-      `price_vcpu_h`. That is the Spot bid cap, so the estimate runs high.
+      `price_vcpu_h`: $0.012, about 13% above the c8a Spot average of ≈ $0.0106 in us-east-2b.
+      Raise it if Cost Explorer shows prices above it.
     - It holds the workers at 0 once the month reaches `monthly_cap_usd` ($X), or the total
       since `window_start` reaches `window_cap_usd` ($X: the $X budget less about $X of
-      fixed costs; `docs/roadmap.md` section 6).
+      fixed costs, which the ledger can't see; `docs/roadmap.md` section 6).
     - A held test stays queued and doesn't keep the server awake.
     - `ob status` prints the ledger next to Cost Explorer's figure.
     - To spend past a cap, raise it in `scaler.json` deliberately, then `terraform apply` and
