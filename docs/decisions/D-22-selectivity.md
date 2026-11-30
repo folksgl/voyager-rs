@@ -117,6 +117,29 @@ SPRT (OpenBench test 16, +7.8 ± 5.4 Elo), which is the judgment the S6.3 amendm
 the smoke suite's budget for the position went from 5M to 25M rather than the margin back to 80.
 The same margin makes the rook roller in `search`'s mate test need depth 5 instead of 4.
 
+**Amended 2026-11-30: an improving flag; late move pruning keeps two thirds of its moves at a
+node that isn't improving (S2, the first technique beyond the eight).**
+- **The stack.** Each thread keeps its search path's static evaluations in `ThreadData`, with a
+  mark for nodes in check. The root's is set when the searcher starts.
+- **The flag.** A node is *improving* when its static evaluation beats the same side's last one
+  out of check: two plies up, or four if that node was in check. Unknown counts as not
+  improving, as in Stockfish.
+- **Its use.** Late move pruning's count, `max(1, LmpBase + LmpScale × depth² / 100)`, applies in
+  full at an improving node and at two thirds elsewhere.
+
+Two variants lost:
+- **Halving the count** (Stockfish halves its smaller base count) lost zugzwang.005 from D-42's
+  null-move suite, three WAC positions, and the twofold test's perpetual.
+- **The flag in reverse futility** (one ply less of margin when improving, at least one) gained
+  too little to confirm. It went H0 at `[0, 10]` after 16,940 games, at about +2 Elo (OpenBench
+  test 37).
+
+The late-move-pruning use passed on top of it (tests 39 and 44) and is what lands, alone.
+
+`search`'s twofold test now runs with selectivity off. It tests repetition inside the search,
+and each pruning change of S2–S4 had moved the depth at which the pruned search reaches the
+twofold. WAC is 249/300, above its floor.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

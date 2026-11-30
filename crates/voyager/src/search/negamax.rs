@@ -60,6 +60,7 @@ use super::kpk;
 use super::ordering::{self, pick};
 use super::smp::{self, Role};
 use super::syzygy;
+use super::thread_data::NO_EVAL;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -163,6 +164,12 @@ impl<'a> Searcher<'a> {
             TimeManager::with_params(limits, Instant::now(), td.params)
         };
         td.accumulators[0].refresh(shared.net, root);
+        // The root's static evaluation, for `improving` two plies down (S2).
+        td.static_evals[0] = if CheckInfo::new(root).in_check() {
+            NO_EVAL
+        } else {
+            eval::evaluate(shared.net, root, &td.accumulators[0])
+        };
         td.keys.reset(history, root);
         Self {
             pos: root.clone(),
@@ -496,11 +503,17 @@ impl<'a> Searcher<'a> {
     /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it
     /// skips its remaining quiet moves ([`late_move_limit`]), or `None` if it never does: with
     /// the switch off, at a PV node, or in check.
-    fn late_move_pruning_limit(&self, depth: i32, pv_node: bool, in_check: bool) -> Option<usize> {
+    fn late_move_pruning_limit(
+        &self,
+        depth: i32,
+        pv_node: bool,
+        in_check: bool,
+        improving: bool,
+    ) -> Option<usize> {
         if !self.td.late_move_pruning || pv_node || in_check {
             return None;
         }
-        late_move_limit(depth, self.td.params)
+        late_move_limit(depth, improving, self.td.params)
     }
 
     /// Futility pruning (D-22): [`futility`]'s value, if the node is futile: a non-PV node out of
@@ -670,6 +683,8 @@ impl<'a> Searcher<'a> {
                 eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
             })
         });
+        self.td.static_evals[ply] = static_eval.unwrap_or(NO_EVAL);
+        let improving = static_eval.is_some_and(|eval| improving(&self.td.static_evals, ply, eval));
         if !pv_node
             && !singular_search
             && let Some(static_eval) = static_eval
@@ -723,7 +738,8 @@ impl<'a> Searcher<'a> {
         let mut best_move = Move::NONE;
         let mut legal: usize = 0;
         let mut refreshed = false;
-        let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
+        let prune_limit =
+            self.late_move_pruning_limit(depth, pv_node, check_info.in_check(), improving);
         let futile = self.futile(depth, alpha, pv_node, static_eval);
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
@@ -1064,6 +1080,21 @@ fn delta_pruned(
     (futility <= alpha).then_some(futility)
 }
 
+/// Whether the node at `ply`, out of check with static evaluation `eval`, stands better than
+/// the same side's last node out of check on the path: two plies up, or four if that one was in
+/// check. False when neither is known, near the root or in a run of checks, as in Stockfish:
+/// an improving node is cut with less margin, and that needs evidence (D-22, S2).
+fn improving(static_evals: &[i32], ply: usize, eval: i32) -> bool {
+    let earlier = |back: usize| {
+        ply.checked_sub(back)
+            .map(|p| static_evals[p])
+            .filter(|&e| e != NO_EVAL)
+    };
+    earlier(2)
+        .or_else(|| earlier(4))
+        .is_some_and(|before| eval > before)
+}
+
 /// Reverse futility (D-22): the node's fail-soft value if its static evaluation beats beta
 /// by `RfpMargin` per ply of `depth`, at most `RfpMaxDepth` deep. The value is
 /// `static_eval - margin`, the lower bound the cut assumes, as delta pruning returns the bound
@@ -1101,13 +1132,15 @@ fn internal_iterative_reduction(depth: i32, has_tt_move: bool, params: Params) -
 }
 
 /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it skips
-/// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, or `None` deeper than
-/// `LmpMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
-fn late_move_limit(depth: i32, params: Params) -> Option<usize> {
+/// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, two thirds of it
+/// when the node isn't improving (S2b), or `None` deeper than `LmpMaxDepth`. The arithmetic is `i32`
+/// (INVARIANT 24).
+fn late_move_limit(depth: i32, improving: bool, params: Params) -> Option<usize> {
     if depth > params.lmp_max_depth() {
         return None;
     }
-    let limit = params.lmp_base() + params.lmp_scale() * depth * depth / 100;
+    let full = params.lmp_base() + params.lmp_scale() * depth * depth / 100;
+    let limit = if improving { full } else { full * 2 / 3 };
     usize::try_from(limit.max(1)).ok()
 }
 
@@ -1424,10 +1457,24 @@ mod tests {
     #[test]
     fn late_move_limit_grows_with_depth() {
         let params = Params::default();
-        for (depth, expected) in [(1, Some(6)), (2, Some(9)), (3, Some(15)), (6, Some(48))] {
-            assert_eq!(late_move_limit(depth, params), expected, "depth {depth}");
+        for (depth, expected) in [(1, 6), (2, 9), (3, 15), (6, 48)] {
+            assert_eq!(
+                late_move_limit(depth, true, params),
+                Some(expected),
+                "depth {depth}"
+            );
+            // Not improving: two thirds as many.
+            let fewer = Some(expected * 2 / 3);
+            assert_eq!(
+                late_move_limit(depth, false, params),
+                fewer,
+                "depth {depth}"
+            );
         }
-        assert_eq!(late_move_limit(params.lmp_max_depth() + 1, params), None);
+        for improving in [true, false] {
+            let too_deep = params.lmp_max_depth() + 1;
+            assert_eq!(late_move_limit(too_deep, improving, params), None);
+        }
     }
 
     #[cfg(feature = "tune")]
@@ -1442,7 +1489,25 @@ mod tests {
         let mut params = Params::default();
         params.set(index("LmpBase"), 1);
         params.set(index("LmpScale"), 25);
-        assert_eq!(late_move_limit(1, params), Some(1));
+        assert_eq!(late_move_limit(1, true, params), Some(1));
+        assert_eq!(late_move_limit(1, false, params), Some(1));
+    }
+
+    #[test]
+    fn improving_compares_with_the_same_sides_last_node_out_of_check() {
+        let mut evals = vec![NO_EVAL; 8];
+        // Near the root, with nothing to compare: not improving.
+        assert!(!improving(&evals, 0, 500));
+        assert!(!improving(&evals, 1, 500));
+        evals[0] = 10;
+        assert!(improving(&evals, 2, 11));
+        assert!(!improving(&evals, 2, 10));
+        // Two plies up was in check: four plies up decides.
+        evals[1] = 50;
+        assert!(improving(&evals, 5, 51));
+        assert!(!improving(&evals, 5, 49));
+        // Neither two nor four plies up is known: not improving.
+        assert!(!improving(&evals, 6, 1000));
     }
 
     #[test]
