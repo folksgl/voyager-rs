@@ -49,10 +49,12 @@
 //! A table move that the table says is much better than the rest is searched a ply deeper
 //! (singular extensions). The check is a singular search: the node again, at half depth, with
 //! that move excluded, under a null window a margin below the move's table score. If no other
-//! move reaches it, the move is singular. If instead another move fails high even above the
-//! node's beta, a non-PV node is cut at once, without a store (multicut). A singular search is
-//! the node without one move, so nothing that bounds the whole node applies inside it: no table
-//! cutoff, no reverse futility, null move or internal iterative reduction, and no store.
+//! move reaches it, the move is singular. At a non-PV node, one whose singular search fails far
+//! below the margin is searched two plies deeper, a limited number of times per path. If
+//! instead another move fails high even above the node's beta, a non-PV node is cut at once,
+//! without a store (multicut). A singular search is the node without one move, so nothing that
+//! bounds the whole node applies inside it: no table cutoff, no reverse futility, null move or
+//! internal iterative reduction, and no store.
 
 use std::time::Instant;
 
@@ -155,6 +157,10 @@ pub(super) struct Searcher<'a> {
     /// The move a singular search excludes at each ply, or [`Move::NONE`] where none is
     /// running. Set only for the singular search's own node, never for its children.
     excluded: [Move; MAX_PLY],
+    /// How many double extensions the path to each ply has taken (S6b). Each node sets its
+    /// child's entry before searching a move, a null move included, so an entry is always that
+    /// of the path being searched. Ply 1's stays 0: the root never extends.
+    double_extensions: [u8; MAX_PLY],
     /// The current iteration's depth. Singular extensions stop at twice it, so a line of
     /// extended moves, each keeping its parent's depth, can't run away.
     root_depth: i32,
@@ -202,6 +208,7 @@ impl<'a> Searcher<'a> {
             root_best: None,
             verifying: false,
             excluded: [Move::NONE; MAX_PLY],
+            double_extensions: [0; MAX_PLY],
             root_depth: 0,
         }
     }
@@ -489,6 +496,7 @@ impl<'a> Searcher<'a> {
         }
 
         let reduction = params.nmp_base() + depth / params.nmp_divisor();
+        self.double_extensions[ply + 1] = self.double_extensions[ply];
         let undo = self.play_null(ply);
         let score = -self.negamax(ply + 1, depth - 1 - reduction, -beta, -beta + 1);
         self.unplay_null(undo);
@@ -639,7 +647,8 @@ impl<'a> Searcher<'a> {
         if self.aborted {
             return Singular::Extend(0);
         }
-        singular_verdict(score, singular_beta, beta, pv_node)
+        let may_double = i32::from(self.double_extensions[ply]) < params.se_double_limit();
+        singular_verdict(score, singular_beta, beta, pv_node, may_double, params)
     }
 
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
@@ -847,7 +856,10 @@ impl<'a> Searcher<'a> {
                 Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
             };
             // Only the table move is ever extended. It comes first, so its window is full.
-            let extended = depth + if Some(m) == tt_move { extension } else { 0 };
+            let extension = if Some(m) == tt_move { extension } else { 0 };
+            let extended = depth + extension;
+            self.double_extensions[ply + 1] =
+                self.double_extensions[ply] + u8::from(extension >= 2);
             let score = self.search_move(m, ply, extended, alpha, beta, window);
             legal += 1;
             if self.aborted {
@@ -1217,14 +1229,23 @@ fn singular_beta(tt_score: i32, depth: i32, params: Params) -> i32 {
 /// Singular extensions (D-22): what a singular search's `score`, under the null window just below
 /// `singular_beta`, says about a node under `beta`.
 /// - Below `singular_beta`, no other move came near the table move: it is singular and is
-///   extended a ply.
+///   extended a ply. At a non-PV node whose path has room for one more (`may_double`), a score
+///   more than `SeDoubleMargin` below `singular_beta` extends it two plies (S6b).
 /// - At or above `beta`, at a non-PV node and outside the mate and tablebase bands, another move
 ///   fails high even at the singular search's depth: the node is cut at that score (multicut,
 ///   S6a). A PV node is never cut this way, since it must return a principal variation.
 /// - Otherwise nothing changes.
-fn singular_verdict(score: i32, singular_beta: i32, beta: i32, pv_node: bool) -> Singular {
+fn singular_verdict(
+    score: i32,
+    singular_beta: i32,
+    beta: i32,
+    pv_node: bool,
+    may_double: bool,
+    params: Params,
+) -> Singular {
     if score < singular_beta {
-        Singular::Extend(1)
+        let double = !pv_node && may_double && score < singular_beta - params.se_double_margin();
+        Singular::Extend(1 + i32::from(double))
     } else if !pv_node && score >= beta && score.abs() < TB_WIN_IN_MAX_PLY {
         Singular::Cut(score)
     } else {
@@ -1566,6 +1587,7 @@ mod tests {
 
     #[test]
     fn a_singular_search_extends_cuts_or_leaves_the_node() {
+        let params = Params::default();
         let (singular_beta, beta) = (100, 140);
         // (score, PV node, expected)
         let cases = [
@@ -1590,10 +1612,30 @@ mod tests {
             ),
         ];
         for (score, pv_node, expected) in cases {
+            // Too close to the singular beta to double, or with no doubles left on the path.
+            let may_double = score >= singular_beta - params.se_double_margin();
             assert_eq!(
-                singular_verdict(score, singular_beta, beta, pv_node),
+                singular_verdict(score, singular_beta, beta, pv_node, may_double, params),
                 expected,
                 "{score} {pv_node}"
+            );
+        }
+
+        // Double extensions (S6b): a non-PV node, far enough below the singular beta, with room
+        // on the path.
+        let far = singular_beta - params.se_double_margin() - 1;
+        // (score, PV node, room on the path, expected)
+        let cases = [
+            (far, false, true, Singular::Extend(2)),
+            (far, true, true, Singular::Extend(1)),
+            (far, false, false, Singular::Extend(1)),
+            (far + 1, false, true, Singular::Extend(1)),
+        ];
+        for (score, pv_node, may_double, expected) in cases {
+            assert_eq!(
+                singular_verdict(score, singular_beta, beta, pv_node, may_double, params),
+                expected,
+                "{score} {pv_node} {may_double}"
             );
         }
     }

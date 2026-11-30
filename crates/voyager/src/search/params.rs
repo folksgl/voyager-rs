@@ -149,6 +149,12 @@ params! {
     /// The singular search's margin below the table score, in centipawns per ply of depth
     /// (D-22): the move is singular when no other reaches `score - margin × depth`.
     se_margin: "SeMargin" = 3, 0..=10;
+    /// How far below the singular beta, in centipawns, the singular search must fail for the
+    /// table move to be extended two plies instead of one (D-22, S6b). Non-PV nodes only.
+    se_double_margin: "SeDoubleMargin" = 20, 0..=200;
+    /// How many double extensions one path may take (D-22, S6b). A count, frozen in SPSA like
+    /// the depth thresholds.
+    se_double_limit: "SeDoubleLimit" = 6, 0..=16;
     /// The soft time limit, in percent of the base allocation `remaining / 20 + increment / 2`
     /// (D-31): no iteration starts past it.
     tm_soft_pct: "TmSoftPct" = 60, 20..=100;

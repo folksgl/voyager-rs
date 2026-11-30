@@ -161,6 +161,18 @@ table move is presumably at least as good. The node then returns that score at o
 The extension itself is unchanged: +1 when the singular search fails low, nothing otherwise. WAC
 solves 247/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-11-30: double extensions (S6b).** A table move whose singular search fails far
+below the singular beta is not just better than the rest but much better. At a non-PV node it is
+now searched two plies deeper instead of one:
+- **How far.** More than `SeDoubleMargin` (20 cp) below the singular beta.
+- **How often.** At most `SeDoubleLimit` (6) double extensions on one path from the root. The
+  count is path state on the searcher. Each node sets its child's count before searching a
+  move, the null move included, so it always describes the path being searched.
+- **Not at PV nodes**, whose extensions stay at one ply.
+- The `ply < 2 × root depth` guard still bounds every extended line.
+
+WAC solves 247/300 at 200k nodes, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it
