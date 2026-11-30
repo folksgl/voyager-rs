@@ -60,6 +60,7 @@ use super::kpk;
 use super::ordering::{self, pick};
 use super::smp::{self, Role};
 use super::syzygy;
+use super::thread_data::NO_EVAL;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -163,6 +164,12 @@ impl<'a> Searcher<'a> {
             TimeManager::new(limits, Instant::now())
         };
         td.accumulators[0].refresh(shared.net, root);
+        // The root's static evaluation, for `improving` two plies down (S2).
+        td.static_evals[0] = if CheckInfo::new(root).in_check() {
+            NO_EVAL
+        } else {
+            eval::evaluate(shared.net, root, &td.accumulators[0])
+        };
         td.keys.reset(history, root);
         Self {
             pos: root.clone(),
@@ -459,11 +466,17 @@ impl<'a> Searcher<'a> {
     /// it assumes the side to move could at worst stand still, which is exactly what a
     /// zugzwang breaks. Cutting there would hide the zugzwang the verification exists to find
     /// (zugzwang.004 in `tests/data/null-move.epd`: never found in 40M nodes otherwise).
-    fn reverse_futility_pruned(&self, depth: i32, beta: i32, static_eval: i32) -> Option<i32> {
+    fn reverse_futility_pruned(
+        &self,
+        depth: i32,
+        beta: i32,
+        static_eval: i32,
+        improving: bool,
+    ) -> Option<i32> {
         if !self.td.reverse_futility_pruning || self.verifying {
             return None;
         }
-        reverse_futility(static_eval, beta, depth, self.td.params)
+        reverse_futility(static_eval, beta, depth, improving, self.td.params)
     }
 
     /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
@@ -670,11 +683,13 @@ impl<'a> Searcher<'a> {
                 eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
             })
         });
+        self.td.static_evals[ply] = static_eval.unwrap_or(NO_EVAL);
+        let improving = static_eval.is_some_and(|eval| improving(&self.td.static_evals, ply, eval));
         if !pv_node
             && !singular_search
             && let Some(static_eval) = static_eval
         {
-            if let Some(score) = self.reverse_futility_pruned(depth, beta, static_eval) {
+            if let Some(score) = self.reverse_futility_pruned(depth, beta, static_eval, improving) {
                 return score;
             }
             if let Some(score) = self.null_move_pruned(ply, depth, beta, static_eval) {
@@ -1064,16 +1079,38 @@ fn delta_pruned(
     (futility <= alpha).then_some(futility)
 }
 
+/// Whether the node at `ply`, out of check with static evaluation `eval`, stands better than
+/// the same side's last node out of check on the path: two plies up, or four if that one was in
+/// check. False when neither is known, near the root or in a run of checks, as in Stockfish:
+/// an improving node is cut with less margin, and that needs evidence (D-22, S2).
+fn improving(static_evals: &[i32], ply: usize, eval: i32) -> bool {
+    let earlier = |back: usize| {
+        ply.checked_sub(back)
+            .map(|p| static_evals[p])
+            .filter(|&e| e != NO_EVAL)
+    };
+    earlier(2)
+        .or_else(|| earlier(4))
+        .is_some_and(|before| eval > before)
+}
+
 /// Reverse futility (D-22): the node's fail-soft value if its static evaluation beats beta
-/// by `RfpMargin` per ply of `depth`, at most `RfpMaxDepth` deep. The value is
-/// `static_eval - margin`, the lower bound the cut assumes, as delta pruning returns the bound
-/// it assumes (D-20). Never with beta in a mate or tablebase band, where a static evaluation
-/// proves nothing. The arithmetic is `i32` (INVARIANT 24).
-fn reverse_futility(static_eval: i32, beta: i32, depth: i32, params: Params) -> Option<i32> {
+/// by `RfpMargin` per ply of `depth`, at most `RfpMaxDepth` deep, a ply less of margin when the
+/// node is improving but never less than one ply's (S2). The value is `static_eval - margin`, the lower bound the cut
+/// assumes, as delta pruning returns the bound it assumes (D-20). Never with beta in a mate or
+/// tablebase band, where a static evaluation proves nothing. The arithmetic is `i32`
+/// (INVARIANT 24).
+fn reverse_futility(
+    static_eval: i32,
+    beta: i32,
+    depth: i32,
+    improving: bool,
+    params: Params,
+) -> Option<i32> {
     if depth > params.rfp_max_depth() || beta.abs() >= TB_WIN_IN_MAX_PLY {
         return None;
     }
-    let bound = static_eval - params.rfp_margin() * depth;
+    let bound = static_eval - params.rfp_margin() * (depth - i32::from(improving)).max(1);
     (bound >= beta).then_some(bound)
 }
 
@@ -1446,6 +1483,23 @@ mod tests {
     }
 
     #[test]
+    fn improving_compares_with_the_same_sides_last_node_out_of_check() {
+        let mut evals = vec![NO_EVAL; 8];
+        // Near the root, with nothing to compare: not improving.
+        assert!(!improving(&evals, 0, 500));
+        assert!(!improving(&evals, 1, 500));
+        evals[0] = 10;
+        assert!(improving(&evals, 2, 11));
+        assert!(!improving(&evals, 2, 10));
+        // Two plies up was in check: four plies up decides.
+        evals[1] = 50;
+        assert!(improving(&evals, 5, 51));
+        assert!(!improving(&evals, 5, 49));
+        // Neither two nor four plies up is known: not improving.
+        assert!(!improving(&evals, 6, 1000));
+    }
+
+    #[test]
     fn reverse_futility_cuts_only_past_its_margin() {
         let params = Params::default();
         let (depth_limit, margin) = (params.rfp_max_depth(), params.rfp_margin());
@@ -1453,17 +1507,30 @@ mod tests {
         for depth in 1..=depth_limit {
             let eval = beta + margin * depth;
             // Exactly at the margin: cut, at the bound the cut assumes.
-            assert_eq!(reverse_futility(eval, beta, depth, params), Some(beta));
             assert_eq!(
-                reverse_futility(eval + 37, beta, depth, params),
+                reverse_futility(eval, beta, depth, false, params),
+                Some(beta)
+            );
+            assert_eq!(
+                reverse_futility(eval + 37, beta, depth, false, params),
                 Some(beta + 37)
             );
             // One centipawn short: no cut.
-            assert_eq!(reverse_futility(eval - 1, beta, depth, params), None);
+            assert_eq!(reverse_futility(eval - 1, beta, depth, false, params), None);
+            // Improving: a ply less of margin, but never less than one ply.
+            let improving = beta + margin * (depth - 1).max(1);
+            assert_eq!(
+                reverse_futility(improving, beta, depth, true, params),
+                Some(beta)
+            );
+            assert_eq!(
+                reverse_futility(improving - 1, beta, depth, true, params),
+                None
+            );
         }
         // Too deep, however good the evaluation.
         assert_eq!(
-            reverse_futility(MATE_IN_MAX_PLY - 1, beta, depth_limit + 1, params),
+            reverse_futility(MATE_IN_MAX_PLY - 1, beta, depth_limit + 1, false, params),
             None
         );
         // Beta in a mate or tablebase band: a static evaluation proves nothing.
@@ -1473,7 +1540,7 @@ mod tests {
             MATE_IN_MAX_PLY,
             -MATE_IN_MAX_PLY,
         ] {
-            assert_eq!(reverse_futility(INFINITE, beta, 1, params), None);
+            assert_eq!(reverse_futility(INFINITE, beta, 1, false, params), None);
         }
     }
 }

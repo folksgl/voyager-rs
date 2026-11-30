@@ -117,6 +117,26 @@ SPRT (OpenBench test 16, +7.8 ± 5.4 Elo), which is the judgment the S6.3 amendm
 the smoke suite's budget for the position went from 5M to 25M rather than the margin back to 80.
 The same margin makes the rook roller in `search`'s mate test need depth 5 instead of 4.
 
+**Amended 2026-11-30: an improving flag sharpens reverse futility (S2a, the first technique
+beyond the eight).** Each thread keeps its search path's static evaluations in `ThreadData`,
+with a mark for nodes in check.
+- **The flag.** A node is *improving* when its static evaluation beats the same side's last one
+  out of check: two plies up, or four if that node was in check.
+- **Its use.** An improving node is cut by reverse futility with one ply less of margin, but
+  never less than one ply's.
+- Unknown counts as not improving, as in Stockfish, because an improving node is cut on less
+  evidence.
+
+Both limits came from D-42's checks:
+- With the margin allowed to reach zero, the rook-ladder mate in 3 in `search`'s mate test was
+  cut at its last ply and scored +1423 cp instead of mate.
+- Defaulting unknown to improving, together with the sharper cut, hid the perpetual in
+  `search`'s twofold test at depth 6. The perpetual appears at depth 7, so the test now searches
+  there.
+
+The WAC smoke suite holds at 252/300. The flag also feeds late move pruning in S2b. That is a
+separate patch and SPRT.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

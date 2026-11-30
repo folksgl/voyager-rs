@@ -127,7 +127,14 @@ pub struct ThreadData {
     pub(crate) params: Params,
     /// Late move reductions' table, rebuilt from [`Self::params`] at every new search.
     pub(crate) reductions: Reductions,
+    /// Each ply's static evaluation on the current search path, or [`NO_EVAL`] in check
+    /// (D-22, S2). Written by every node before it searches a child, so a node reads only its
+    /// own ancestors'.
+    pub(crate) static_evals: Box<[i32]>,
 }
+
+/// The static-evaluation stack's mark for a node in check, which has no static evaluation.
+pub(crate) const NO_EVAL: i32 = i32::MIN;
 
 impl ThreadData {
     /// Fresh per-thread state, on the heap (INVARIANT 14).
@@ -153,6 +160,7 @@ impl ThreadData {
             keys: KeyStack::new(),
             params: Params::DEFAULT,
             reductions: Reductions::new(Params::DEFAULT),
+            static_evals: vec![NO_EVAL; MAX_PLY + 1].into_boxed_slice(),
         })
     }
 

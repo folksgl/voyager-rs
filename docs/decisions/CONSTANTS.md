@@ -54,7 +54,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 3 + depth / 3 | Null-move reduction R: `NmpBase` (3, `tune` 1–6) + depth / `NmpDivisor` (3, `tune` 1–12); the null move is searched to depth − 1 − R (S6.2) | D-22 |
 | 6 | `NmpVerifyDepth`: a null-move fail-high this deep is verified by a search at depth − R with null moves off in its whole subtree (S6.2); `tune`, 1–32 | D-22 |
 | 8 | `RfpMaxDepth`: the deepest depth reverse futility pruning is tried at; never inside a null-move verification search (S6.3); `tune`, 1–16 | D-22 |
-| 72 × depth | Reverse futility margin: a non-PV node out of check is cut, returning static eval − margin, when that still reaches beta; `RfpMargin` (72, `tune` 10–400) per ply (S6.3; 80 until S7.2) | D-22 |
+| 72 × depth | Reverse futility margin: a non-PV node out of check is cut, returning static eval − margin, when that still reaches beta; `RfpMargin` (72, `tune` 10–400) per ply (S6.3; 80 until S7.2). An improving node uses `max(depth − 1, 1)` plies of margin (S2a) | D-22 |
 | trunc(0.67 + ln(depth) × ln(moves) / 1.66) | Late move reduction table, by depth and legal-move number (both capped at 63): `LmrBase` (67 hundredths, `tune` 0–300) and `LmrDivisor` (166 hundredths, `tune` 100–600), 50 and 200 until S7.2; one ply less at PV nodes, clamped so the scout stays at depth ≥ 1 (S6.4) | D-22 |
 | 3 | `LmrMinDepth`: the shallowest depth late quiet moves are reduced at (S6.4); `tune`, 1–8 | D-22 |
 | 3 | `LmrMinMoves`: legal moves searched in full at a node before any is reduced; captures, promotions, checks and evasions are never reduced (S6.4); `tune`, 1–16 | D-22 |

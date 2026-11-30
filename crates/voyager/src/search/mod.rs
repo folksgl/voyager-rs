@@ -934,9 +934,11 @@ mod tests {
         // A queen and a rook down, White checks forever: Qe8+ Kh7 Qh5+ Kg8 Qe8+. The second
         // Qe8+ is a twofold strictly after the root. With the halfmove clock at 90 and no
         // history behind it, the scan clamps to the keys on the stack and still finds it.
+        // Depth 7: since S2's improving flag sharpens reverse futility, depth 6 cuts the line
+        // short of the twofold.
         for clock in [0, 90] {
             let fen = format!("6k1/6p1/8/8/8/5K2/r7/q3Q3 w - - {clock} 60");
-            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(6), &Signals::new());
+            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(7), &Signals::new());
             assert_eq!(run.scores.last(), Some(&draw_score(0)), "{fen}");
             assert_eq!(run.result.best, "e1e8".parse().unwrap(), "{fen}");
         }
