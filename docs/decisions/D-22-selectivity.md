@@ -163,6 +163,14 @@ the table's entry, a ply less at a PV node, minus `history / LmrHistDiv` plies:
 `LmrHistDiv` (8,192, `tune` 1,024–32,768) joins D-36's registry for S15's SPSA. WAC at 200k nodes
 solves 244 of 300, above its floor of 232, and the null-move suite still solves.
 
+**Amended 2026-11-30: reductions in fractions of a ply (S7a2).** In whole plies, S7a failed its
+STC (OpenBench test 51: −0.3 ± 4.7 Elo over 6,544 games): the history term truncated to zero
+for every quiet within a divisor of it, which is most of them. The reduction table now keeps
+its entries in 1/1,024 ply. The PV ply and the history term are taken off in the same units,
+and the sum is truncated to whole plies once, at the end, before the clamp. A history worth
+less than a ply now counts whenever it crosses a ply boundary. With no history the result is
+exactly the old one, since truncating `1,024 × r` and then dividing by 1,024 truncates `r`.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

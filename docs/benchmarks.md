@@ -153,6 +153,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S3 | 1.0.0 | 12 | 6,901,094 | 3.913 s (5 runs, spread 3.1%, load 0.38) | Continuation history at one and two plies orders the quiets (D-21). |
 | S3 + S4 | 1.0.0 | 12 | 6,786,597 | 3.709 s (5 runs, spread 1.0%, load 0.37) | `main` with both continuation history (D-21) and pawn correction history (D-22). |
 | S7a | 1.0.0 | 12 | 6,637,684 | 3.770 s (5 runs, spread 4.8%, load 0.38) | Late move reductions read quiet history (D-22). |
+| S7a2 | 1.0.0 | 12 | 7,220,021 | 3.965 s (5 runs, spread 2.2%, load 0.36) | Late move reductions in 1/1,024 ply, truncated once, so history below a ply counts (D-22). |
 
 ## Criterion baselines
 
