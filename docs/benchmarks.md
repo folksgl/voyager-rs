@@ -147,6 +147,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S7.3 | 0.2.0 | 12 | 7,271,965 | 5.552 s (5 runs, spread 5.6%, load 0.4) | KPK bitbase, draws only (D-33). |
 | S7.4 | 0.2.0 | 12 | 7,271,965 | — (unchanged path) | Syzygy probing (D-33). `bench` never opens tables, so the count is unchanged. |
 | S2a | 1.0.0 | 12 | 6,345,568 | 3.315 s (5 runs, spread 5.4%, load 0.39) | An improving flag sharpens reverse futility: a ply less of margin, at least one (D-22). |
+| S2b | 1.0.0 | 12 | 5,663,620 | 3.091 s (5 runs, spread 7.5%, load 0.39) | Late move pruning keeps two thirds of its moves at a node that isn't improving (D-22). |
 
 ## Criterion baselines
 

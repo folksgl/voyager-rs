@@ -509,11 +509,17 @@ impl<'a> Searcher<'a> {
     /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it
     /// skips its remaining quiet moves ([`late_move_limit`]), or `None` if it never does: with
     /// the switch off, at a PV node, or in check.
-    fn late_move_pruning_limit(&self, depth: i32, pv_node: bool, in_check: bool) -> Option<usize> {
+    fn late_move_pruning_limit(
+        &self,
+        depth: i32,
+        pv_node: bool,
+        in_check: bool,
+        improving: bool,
+    ) -> Option<usize> {
         if !self.td.late_move_pruning || pv_node || in_check {
             return None;
         }
-        late_move_limit(depth, self.td.params)
+        late_move_limit(depth, improving, self.td.params)
     }
 
     /// Futility pruning (D-22): [`futility`]'s value, if the node is futile: a non-PV node out of
@@ -738,7 +744,8 @@ impl<'a> Searcher<'a> {
         let mut best_move = Move::NONE;
         let mut legal: usize = 0;
         let mut refreshed = false;
-        let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
+        let prune_limit =
+            self.late_move_pruning_limit(depth, pv_node, check_info.in_check(), improving);
         let futile = self.futile(depth, alpha, pv_node, static_eval);
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
@@ -1138,13 +1145,15 @@ fn internal_iterative_reduction(depth: i32, has_tt_move: bool, params: Params) -
 }
 
 /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it skips
-/// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, or `None` deeper than
-/// `LmpMaxDepth`. The arithmetic is `i32` (INVARIANT 24).
-fn late_move_limit(depth: i32, params: Params) -> Option<usize> {
+/// its remaining quiet moves, `max(1, LmpBase + LmpScale × depth² / 100)`, two thirds of it
+/// when the node isn't improving (S2b), or `None` deeper than `LmpMaxDepth`. The arithmetic is `i32`
+/// (INVARIANT 24).
+fn late_move_limit(depth: i32, improving: bool, params: Params) -> Option<usize> {
     if depth > params.lmp_max_depth() {
         return None;
     }
-    let limit = params.lmp_base() + params.lmp_scale() * depth * depth / 100;
+    let full = params.lmp_base() + params.lmp_scale() * depth * depth / 100;
+    let limit = if improving { full } else { full * 2 / 3 };
     usize::try_from(limit.max(1)).ok()
 }
 
@@ -1461,10 +1470,24 @@ mod tests {
     #[test]
     fn late_move_limit_grows_with_depth() {
         let params = Params::default();
-        for (depth, expected) in [(1, Some(6)), (2, Some(9)), (3, Some(15)), (6, Some(48))] {
-            assert_eq!(late_move_limit(depth, params), expected, "depth {depth}");
+        for (depth, expected) in [(1, 6), (2, 9), (3, 15), (6, 48)] {
+            assert_eq!(
+                late_move_limit(depth, true, params),
+                Some(expected),
+                "depth {depth}"
+            );
+            // Not improving: two thirds as many.
+            let fewer = Some(expected * 2 / 3);
+            assert_eq!(
+                late_move_limit(depth, false, params),
+                fewer,
+                "depth {depth}"
+            );
         }
-        assert_eq!(late_move_limit(params.lmp_max_depth() + 1, params), None);
+        for improving in [true, false] {
+            let too_deep = params.lmp_max_depth() + 1;
+            assert_eq!(late_move_limit(too_deep, improving, params), None);
+        }
     }
 
     #[cfg(feature = "tune")]
@@ -1479,7 +1502,8 @@ mod tests {
         let mut params = Params::default();
         params.set(index("LmpBase"), 1);
         params.set(index("LmpScale"), 25);
-        assert_eq!(late_move_limit(1, params), Some(1));
+        assert_eq!(late_move_limit(1, true, params), Some(1));
+        assert_eq!(late_move_limit(1, false, params), Some(1));
     }
 
     #[test]

@@ -137,6 +137,19 @@ Both limits came from D-42's checks:
 The WAC smoke suite holds at 252/300. The flag also feeds late move pruning in S2b. That is a
 separate patch and SPRT.
 
+**Amended 2026-11-30: late move pruning keeps two thirds of its moves at a node that isn't
+improving (S2b).** The count, `max(1, LmpBase + LmpScale × depth² / 100)`, applies in full at
+an improving node and at two thirds elsewhere.
+
+Stockfish halves its count, but its base count is smaller. Halving this tuned count lost:
+- zugzwang.005 from D-42's null-move suite;
+- three WAC positions (249/300);
+- the perpetual in `search`'s twofold test at depth 9 with the halfmove clock at 90.
+
+Two thirds keeps the null-move suite and the twofold test (now at depth 9: White, a queen and a
+rook down, is rarely improving, and shallower searches prune the quiet checks before the
+twofold). WAC is 248/300, above its floor. The SPRT judges the rest.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it
