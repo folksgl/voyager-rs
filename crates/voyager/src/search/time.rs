@@ -1,23 +1,31 @@
-//! Time management (D-31): the simple cap, as a soft and a hard limit.
+//! Time management (D-31): a soft and a hard limit around one base allocation.
 //!
-//! The cap is `remaining / 20 + increment / 2` (CONSTANTS). The two limits are checked in
-//! different places:
-//! - **soft:** checked between iterations. Never *start* an iteration past it.
-//! - **hard:** checked inside the search through the 1024-node poll. It subtracts
-//!   `Move Overhead`.
+//! The base allocation is `remaining / 20 + increment / 2` (CONSTANTS), and the two limits are
+//! fractions of it, set by D-36's registry (amended 2026-11-30, S1):
+//! - **soft:** `TmSoftPct`% of the base. Checked between iterations: never *start* an
+//!   iteration past it.
+//! - **hard:** `TmHardPct`% of the base, but at most `TmMaxPct`% of the remaining time.
+//!   Checked inside the search through the 1024-node poll. It subtracts `Move Overhead`.
 //!
-//! The stability multiplier is fixed at 1.0. Later improvements change it, and the structure
-//! stays as it is.
+//! The soft limit stops starting iterations well before the hard one, so an iteration begun near
+//! the soft limit usually finishes instead of being aborted. The stability multiplier is fixed
+//! at 1.0. Later improvements change it, and the structure stays as it is.
 
 use std::time::{Duration, Instant};
 
 use super::Limits;
+use super::params::Params;
 
 /// D-31's stability multiplier on the soft limit. Fixed at 1.0 in v1.
 const STABILITY: f64 = 1.0;
 
 /// The divisor applied to the remaining time when the GUI sends no `movestogo`.
 const DEFAULT_MOVES_TO_GO: u64 = 20;
+
+/// `pct`% of `duration`. A registry range keeps `pct` non-negative.
+fn percent(duration: Duration, pct: i32) -> Duration {
+    duration * u32::try_from(pct).unwrap_or(0) / 100
+}
 
 /// When the current search must stop, measured from a start instant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,10 +40,16 @@ pub struct TimeManager {
 }
 
 impl TimeManager {
-    /// The limits for a search that starts at `start`. With `infinite`, or with neither a
-    /// clock nor `movetime`, there is no time limit.
+    /// The limits for a search that starts at `start`, with the registry's default time
+    /// parameters. With `infinite`, or with neither a clock nor `movetime`, there is no time
+    /// limit.
     #[must_use]
     pub fn new(limits: &Limits, start: Instant) -> Self {
+        Self::with_params(limits, start, Params::DEFAULT)
+    }
+
+    /// [`TimeManager::new`] with the time parameters of `params`, which a `tune` build can set.
+    pub(crate) fn with_params(limits: &Limits, start: Instant, params: Params) -> Self {
         let (soft, hard) = if limits.infinite {
             (None, None)
         } else if let Some(move_time) = limits.move_time {
@@ -46,11 +60,16 @@ impl TimeManager {
                 .moves_to_go
                 .map_or(DEFAULT_MOVES_TO_GO, |m| m.clamp(1, DEFAULT_MOVES_TO_GO));
             let divisor = u32::try_from(moves_to_go).unwrap_or(1);
-            let cap = (remaining / divisor + limits.increment / 2).min(remaining);
-            let hard = cap.saturating_sub(limits.move_overhead);
-            // The soft limit never exceeds the hard one. D-31 doesn't say what the hard limit
-            // becomes once the multiplier can go above 1.0. Decide that when it is unstubbed.
-            let soft = hard.mul_f64(STABILITY).min(hard);
+            let base = (remaining / divisor + limits.increment / 2).min(remaining);
+            let hard = percent(base, params.tm_hard_pct())
+                .min(percent(remaining, params.tm_max_pct()))
+                .saturating_sub(limits.move_overhead);
+            // The soft limit never exceeds the hard one, even once the stability multiplier can
+            // go above 1.0.
+            let soft = percent(base, params.tm_soft_pct())
+                .saturating_sub(limits.move_overhead)
+                .mul_f64(STABILITY)
+                .min(hard);
             (Some(soft), Some(hard))
         } else {
             (None, None)
@@ -112,16 +131,21 @@ mod tests {
             move_overhead: ms(10),
             ..Limits::default()
         };
-        let cases: [(Limits, Option<Duration>); 7] = [
-            // remaining/20 + inc/2 - overhead
-            (clock(60_000, 0, None), Some(ms(2990))),
-            (clock(60_000, 1000, None), Some(ms(3490))),
-            // movestogo divides instead, capped at 20 and floored at 1.
-            (clock(60_000, 0, Some(10)), Some(ms(5990))),
-            (clock(60_000, 0, Some(40)), Some(ms(2990))),
-            // A cap is never larger than the time left.
-            (clock(100, 1000, Some(1)), Some(ms(90))),
-            // movetime, less the overhead.
+        // (limits, soft, hard). The base is remaining/20 + inc/2; at the defaults the soft
+        // limit is 60% of it and the hard one 200%, at most 80% of the remaining time. Both
+        // subtract the overhead.
+        let cases: [(Limits, Option<Duration>, Option<Duration>); 7] = [
+            // Base 3000.
+            (clock(60_000, 0, None), Some(ms(1790)), Some(ms(5990))),
+            // Base 3500.
+            (clock(60_000, 1000, None), Some(ms(2090)), Some(ms(6990))),
+            // movestogo divides instead, capped at 20 and floored at 1. Base 6000.
+            (clock(60_000, 0, Some(10)), Some(ms(3590)), Some(ms(11_990))),
+            (clock(60_000, 0, Some(40)), Some(ms(1790)), Some(ms(5990))),
+            // The base never exceeds the time left (100), and the hard limit takes at most 80%
+            // of it.
+            (clock(100, 1000, Some(1)), Some(ms(50)), Some(ms(70))),
+            // movetime, less the overhead, for both.
             (
                 Limits {
                     move_time: Some(ms(500)),
@@ -129,15 +153,37 @@ mod tests {
                     ..Limits::default()
                 },
                 Some(ms(490)),
+                Some(ms(490)),
             ),
-            // Overhead larger than the cap saturates to zero.
-            (clock(100, 0, None), Some(ms(0))),
+            // Overhead larger than either limit saturates to zero.
+            (clock(100, 0, None), Some(ms(0)), Some(ms(0))),
         ];
         let start = Instant::now();
-        for (limits, expected) in cases {
+        for (limits, soft, hard) in cases {
             let tm = TimeManager::new(&limits, start);
-            assert_eq!(tm.hard(), expected, "{limits:?}");
-            assert_eq!(tm.soft(), expected, "{limits:?}");
+            assert_eq!(tm.soft(), soft, "{limits:?}");
+            assert_eq!(tm.hard(), hard, "{limits:?}");
+        }
+    }
+
+    #[test]
+    fn the_soft_limit_never_exceeds_the_hard_one() {
+        let start = Instant::now();
+        for time in [1, 50, 100, 1_000, 10_000, 600_000] {
+            for inc in [0, 100, 5_000] {
+                for mtg in [None, Some(1), Some(2), Some(5), Some(40)] {
+                    let limits = Limits {
+                        time: Some(ms(time)),
+                        increment: ms(inc),
+                        moves_to_go: mtg,
+                        move_overhead: ms(10),
+                        ..Limits::default()
+                    };
+                    let tm = TimeManager::new(&limits, start);
+                    assert!(tm.soft() <= tm.hard(), "{limits:?}");
+                    assert!(tm.hard() <= Some(ms(time)), "{limits:?}");
+                }
+            }
         }
     }
 
