@@ -160,7 +160,7 @@ impl<'a> Searcher<'a> {
         let clock = if helper {
             TimeManager::new(&Limits::default(), Instant::now())
         } else {
-            TimeManager::new(limits, Instant::now())
+            TimeManager::with_params(limits, Instant::now(), td.params)
         };
         td.accumulators[0].refresh(shared.net, root);
         td.keys.reset(history, root);

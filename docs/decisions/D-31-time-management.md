@@ -34,6 +34,24 @@ The partially-completed iteration is discarded **except for its root best move**
 options never stated: **the abort flag is checked before a transposition-table store**, not only at
 the return (see INVARIANTS).
 
+## Amendment 2026-11-30: the soft limit below the hard one (S1.1)
+
+**Amended 2026-11-30: soft and hard become different fractions of one base allocation.** v1
+set both to the simple cap, so an iteration could start just before the cap and be aborted at
+it. That discarded all of that iteration except its root best move.
+- **The base allocation** stays `remaining / 20 + increment / 2`.
+- **The soft limit** is 60% of the base.
+- **The hard limit** is 200% of the base, but never more than 80% of the remaining time.
+
+The engine therefore stops starting iterations well before it must stop searching, and the
+iterations it does start usually finish.
+
+The three percentages are D-36 parameters (`TmSoftPct`, `TmHardPct`, `TmMaxPct`), so SPSA can
+tune them (S15). The stability multiplier stays stubbed at 1.0 until the next step.
+
+This is the first of the deferred improvements this record anticipated. Its SPRTs, at STC and
+LTC, are in `docs/sprt.md` (S1.1).
+
 ## Why
 
 - The simple cap is enough to compete and enough to run SPRT, which is all v1 needs from it; the

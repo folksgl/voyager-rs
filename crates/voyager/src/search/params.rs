@@ -149,6 +149,13 @@ params! {
     /// The singular search's margin below the table score, in centipawns per ply of depth
     /// (D-22): the move is singular when no other reaches `score - margin × depth`.
     se_margin: "SeMargin" = 3, 0..=10;
+    /// The soft time limit, in percent of the base allocation `remaining / 20 + increment / 2`
+    /// (D-31): no iteration starts past it.
+    tm_soft_pct: "TmSoftPct" = 60, 20..=100;
+    /// The hard time limit, in percent of the base allocation (D-31): the search aborts past it.
+    tm_hard_pct: "TmHardPct" = 200, 100..=500;
+    /// The most of the remaining time the hard limit may take, in percent (D-31).
+    tm_max_pct: "TmMaxPct" = 80, 30..=95;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in
