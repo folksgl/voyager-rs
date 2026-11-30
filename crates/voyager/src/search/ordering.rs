@@ -71,6 +71,13 @@ pub(crate) const fn is_quiet(m: Move) -> bool {
     !m.is_capture() && !m.is_promotion()
 }
 
+/// The key quiescence orders a capture or queen promotion `m` by (D-20, S5q): the main search's
+/// key inside a tactical band, [`movegen::tactical_key`] × [`CAPTURE_KEY_SCALE`] plus capture
+/// history. Quiescence reads capture history and never trains it.
+pub(crate) fn capture_key(position: &Position, m: Move, captures: &CaptureHistory) -> i32 {
+    movegen::tactical_key(position, m) * CAPTURE_KEY_SCALE + captures.get(position, m)
+}
+
 /// Whether `m` is a tactical move that capture history orders (S5): a capture or a queen
 /// promotion. An under-promotion ranks last whatever happens, so it has no history.
 pub(crate) fn is_keyed_tactical(m: Move) -> bool {
@@ -637,6 +644,22 @@ mod tests {
             assert!(BAD_TACTICAL + HIGHEST < -3 * HISTORY_MAX);
             assert!(BAD_TACTICAL + LOWEST > UNDER_PROMOTION);
         };
+    }
+
+    #[test]
+    fn quiescence_keys_add_capture_history_to_the_weighted_mvv_lva_key() {
+        let position = fen::parse(CAPTURES).unwrap();
+        let mv = |uci| find(&position, uci);
+        let mut captures = CaptureHistory::new();
+        *captures.entry_mut(&position, mv("e1e5")) = 10_000;
+        for (uci, history) in [("e1e5", 10_000), ("d4e5", 0), ("d4c5", 0)] {
+            let m = mv(uci);
+            let expected = movegen::tactical_key(&position, m) * CAPTURE_KEY_SCALE + history;
+            assert_eq!(capture_key(&position, m, &captures), expected, "{uci}");
+        }
+        // Enough history puts queen takes queen ahead of pawn takes queen.
+        let key = |uci| capture_key(&position, mv(uci), &captures);
+        assert!(key("e1e5") > key("d4e5"));
     }
 
     #[test]

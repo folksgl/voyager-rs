@@ -117,7 +117,14 @@ reaches their band. Countermoves and longer continuation distances remain separa
 - **Lifetime.** It lasts until `ucinewgame`, like the other histories.
 
 SEE still only partitions: the winning threshold stays at 0. Making it depend on capture history
-is a separate SPRT (roadmap S5b). Quiescence keeps `tactical_key` alone (D-20).
+is a separate SPRT (roadmap S5b).
+
+**Amended 2026-11-30: quiescence reads capture history too (S5q).** Alone, S5 failed its STC
+(OpenBench test 49: −2.2 ± 5.8 Elo over 4,166 games), and most captures are searched in
+quiescence, not the main search. Quiescence now orders its captures and queen promotions by the
+same in-band key, `tactical_key × 2,048` plus capture history, computed at entry (quiescence has
+no staged picker). It only reads the table: the main search's cutoffs alone train it. D-20 is
+amended to match.
 
 ## Why
 

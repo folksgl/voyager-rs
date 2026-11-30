@@ -88,6 +88,14 @@ itself is unchanged; the numbers are in CONSTANTS.
 - **The principal variation stops at the horizon.** Quiescence clears its PV row and never
   extends it.
 
+## Amendment 2026-11-30: ordered by capture history (S5q)
+
+**Amended 2026-11-30: quiescence orders its captures and queen promotions by capture history.**
+The key is the main search's in-band key: `tactical_key × 2,048` plus the thread's capture
+history (D-21, S5), so MVV-LVA still decides between victims and history decides between
+attackers. Quiescence never trains the table. SEE still filters, delta pruning is unchanged, and
+evasions keep generation order.
+
 ## Why
 
 - A capture-only horizon search is the minimum that fixes the horizon effect for material, and queen

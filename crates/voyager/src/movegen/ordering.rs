@@ -5,10 +5,9 @@
 //! piece is `position.piece_at(m.from())`. The captured piece needs [`captured_kind`],
 //! because an en passant victim isn't on the destination square.
 //!
-//! Quiescence (D-20) orders by [`tactical_key`]: MVV-LVA with a queen promotion counted as
-//! winning a queen. The main search's ordering (D-21) weights the same key and adds capture
-//! history on both sides of a SEE partition, around the table move, the killers and quiet
-//! history, which are search's.
+//! [`tactical_key`] is MVV-LVA with a queen promotion counted as winning a queen. Search weights
+//! it and adds its own capture history, in quiescence (D-20) and on both sides of the main
+//! search's SEE partition (D-21), around the table move, the killers and quiet history.
 
 use crate::board::{PieceKind, Position};
 

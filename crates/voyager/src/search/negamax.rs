@@ -6,8 +6,9 @@
 //! loop in [`super::search`] drives it one [`Searcher::iterate`] at a time.
 //!
 //! At the horizon, [`Searcher::qsearch`] takes over (D-20): stand-pat, then captures and queen
-//! promotions in MVV-LVA order, filtered by SEE ≥ 0 and delta pruning, with every evasion
-//! searched when the side to move is in check. It probes and stores the table at depth 0.
+//! promotions in MVV-LVA order refined by capture history, filtered by SEE ≥ 0 and delta
+//! pruning, with every evasion searched when the side to move is in check. It probes and stores
+//! the table at depth 0.
 //!
 //! Interior nodes order their moves by D-21's scheme ([`super::ordering`]). A quiet move that
 //! cuts off trains the killers and quiet history, and every cutoff trains capture history.
@@ -949,7 +950,8 @@ impl<'a> Searcher<'a> {
     /// `(alpha, beta)`, resolving captures past the horizon.
     ///
     /// Out of check, the static evaluation stands pat as a lower bound, and only captures and
-    /// queen promotions are tried, by [`movegen::tactical_key`], ties in generation order.
+    /// queen promotions are tried, by [`ordering::capture_key`] (MVV-LVA weighted, plus capture
+    /// history), ties in generation order.
     /// Under-promotions are never tried. A capture is skipped when even winning its victim
     /// with the delta margin to spare can't reach alpha (delta pruning), and any move with
     /// SEE < 0 is skipped. In check there is no stand-pat: every evasion is searched, and with
@@ -1003,7 +1005,8 @@ impl<'a> Searcher<'a> {
         if best_score < beta {
             let mut moves = [Move::NONE; MoveList::CAPACITY];
             let mut keys = [0_i32; MoveList::CAPACITY];
-            let count = qsearch_moves(&self.pos, &check_info, &mut moves, &mut keys);
+            let captures = &self.td.captures;
+            let count = qsearch_moves(&self.pos, &check_info, captures, &mut moves, &mut keys);
 
             let mut legal = 0;
             for i in 0..count {
@@ -1130,11 +1133,12 @@ fn cuts(hit: &TtHit, alpha: i32, beta: i32) -> bool {
 
 /// Writes quiescence's moves into `moves`, with their ordering keys in `keys`, and returns how
 /// many there are. In check, every evasion, keyed equally so they keep generation order. Out
-/// of check, the captures and queen promotions, keyed by [`movegen::tactical_key`];
-/// under-promotions, capturing or not, are left out.
+/// of check, the captures and queen promotions, keyed by [`ordering::capture_key`]: MVV-LVA
+/// weighted, plus `captures` (S5q). Under-promotions, capturing or not, are left out.
 fn qsearch_moves(
     position: &Position,
     check_info: &CheckInfo,
+    captures: &ordering::CaptureHistory,
     moves: &mut [Move; MoveList::CAPACITY],
     keys: &mut [i32; MoveList::CAPACITY],
 ) -> usize {
@@ -1156,7 +1160,7 @@ fn qsearch_moves(
             keys[count] = if check_info.in_check() {
                 0
             } else {
-                movegen::tactical_key(position, m)
+                ordering::capture_key(position, m, captures)
             };
             count += 1;
         }
