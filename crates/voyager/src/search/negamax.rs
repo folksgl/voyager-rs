@@ -120,6 +120,10 @@ pub(super) struct Searcher<'a> {
     others: u64,
     /// The clock, owned so that a `ponderhit` seen mid-iteration can restart it.
     clock: TimeManager,
+    /// The last completed iteration's best move (D-31, S1.2).
+    stable_best: Move,
+    /// How many completed iterations in a row before the last one ended with `stable_best`.
+    stability: u32,
     /// Whether the search is still pondering, as last seen.
     pondering: bool,
     /// False during the first iteration, which must finish.
@@ -172,6 +176,8 @@ impl<'a> Searcher<'a> {
             node_limit: if helper { None } else { limits.nodes },
             others: 0,
             clock,
+            stable_best: Move::NONE,
+            stability: 0,
             pondering,
             abort_allowed: false,
             aborted: false,
@@ -215,6 +221,19 @@ impl<'a> Searcher<'a> {
     /// The clock.
     pub(super) const fn clock(&self) -> &TimeManager {
         &self.clock
+    }
+
+    /// Best-move stability (D-31, S1.2), after each completed iteration: counts how many
+    /// completed iterations in a row have ended with `best`, and rescales the soft limit.
+    pub(super) fn note_best_move(&mut self, best: Move) {
+        if best == self.stable_best {
+            self.stability += 1;
+        } else {
+            self.stable_best = best;
+            self.stability = 0;
+        }
+        self.clock
+            .scale_for_stability(self.stability, self.td.params);
     }
 
     /// Whether the search is still pondering. Notices a `ponderhit` first, and starts the clock

@@ -8,16 +8,17 @@
 //!   Checked inside the search through the 1024-node poll. It subtracts `Move Overhead`.
 //!
 //! The soft limit stops starting iterations well before the hard one, so an iteration begun near
-//! the soft limit usually finishes instead of being aborted. The stability multiplier is fixed
-//! at 1.0. Later improvements change it, and the structure stays as it is.
+//! the soft limit usually finishes instead of being aborted.
+//!
+//! **Best-move stability** (S1.2) scales the soft limit after every completed iteration:
+//! `TmStabMax`% when the best move just changed, `TmStabStep` points less for each iteration it
+//! has held since, down to `TmStabMin`%. A `movetime` search is never scaled: it searches
+//! exactly that long.
 
 use std::time::{Duration, Instant};
 
 use super::Limits;
 use super::params::Params;
-
-/// D-31's stability multiplier on the soft limit. Fixed at 1.0 in v1.
-const STABILITY: f64 = 1.0;
 
 /// The divisor applied to the remaining time when the GUI sends no `movestogo`.
 const DEFAULT_MOVES_TO_GO: u64 = 20;
@@ -35,6 +36,9 @@ pub struct TimeManager {
     start: Instant,
     /// Don't start a new iteration once this much time has passed.
     soft: Option<Duration>,
+    /// The soft limit before stability scaling, or `None` when it is never scaled (no clock,
+    /// or `movetime`).
+    base_soft: Option<Duration>,
     /// Abort the search once this much time has passed.
     hard: Option<Duration>,
 }
@@ -50,11 +54,11 @@ impl TimeManager {
 
     /// [`TimeManager::new`] with the time parameters of `params`, which a `tune` build can set.
     pub(crate) fn with_params(limits: &Limits, start: Instant, params: Params) -> Self {
-        let (soft, hard) = if limits.infinite {
-            (None, None)
+        let (soft, hard, scaled) = if limits.infinite {
+            (None, None, false)
         } else if let Some(move_time) = limits.move_time {
             let hard = move_time.saturating_sub(limits.move_overhead);
-            (Some(hard), Some(hard))
+            (Some(hard), Some(hard), false)
         } else if let Some(remaining) = limits.time {
             let moves_to_go = limits
                 .moves_to_go
@@ -64,17 +68,36 @@ impl TimeManager {
             let hard = percent(base, params.tm_hard_pct())
                 .min(percent(remaining, params.tm_max_pct()))
                 .saturating_sub(limits.move_overhead);
-            // The soft limit never exceeds the hard one, even once the stability multiplier can
-            // go above 1.0.
+            // The soft limit never exceeds the hard one, scaled or not.
             let soft = percent(base, params.tm_soft_pct())
                 .saturating_sub(limits.move_overhead)
-                .mul_f64(STABILITY)
                 .min(hard);
-            (Some(soft), Some(hard))
+            (Some(soft), Some(hard), true)
         } else {
-            (None, None)
+            (None, None, false)
         };
-        Self { start, soft, hard }
+        Self {
+            start,
+            soft,
+            base_soft: if scaled { soft } else { None },
+            hard,
+        }
+    }
+
+    /// Scales the soft limit for a best move that has held for `stability` completed iterations
+    /// in a row (0: it just changed). Never past the hard limit; no effect without a clock, or
+    /// with `movetime`.
+    pub(crate) fn scale_for_stability(&mut self, stability: u32, params: Params) {
+        if let Some(base_soft) = self.base_soft {
+            let step = i32::try_from(stability)
+                .unwrap_or(i32::MAX)
+                .saturating_mul(params.tm_stab_step());
+            let pct = params
+                .tm_stab_max()
+                .saturating_sub(step)
+                .max(params.tm_stab_min());
+            self.soft = Some(percent(base_soft, pct).min(self.hard.unwrap_or(Duration::MAX)));
+        }
     }
 
     /// Restarts the clock at `now`. `ponderhit` uses this: D-37 starts the clock at the
@@ -184,6 +207,56 @@ mod tests {
                     assert!(tm.hard() <= Some(ms(time)), "{limits:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn stability_scales_the_soft_limit_only() {
+        let clock = Limits {
+            time: Some(ms(60_000)),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        let start = Instant::now();
+        // Soft 1790 ms before scaling: 140% just after a change, 15 points less per iteration
+        // held, 70% at the least. The hard limit (5990 ms) never moves.
+        let cases = [
+            (0, 2_506_000),
+            (1, 2_237_500),
+            (2, 1_969_000),
+            (4, 1_432_000),
+            (5, 1_253_000),
+            (40, 1_253_000),
+        ];
+        for (stability, micros) in cases {
+            let mut tm = TimeManager::new(&clock, start);
+            tm.scale_for_stability(stability, Params::DEFAULT);
+            let soft = Some(Duration::from_micros(micros));
+            assert_eq!(tm.soft(), soft, "stability {stability}");
+            assert_eq!(tm.hard(), Some(ms(5990)));
+        }
+        // Scaling never passes the hard limit.
+        let short = Limits {
+            time: Some(ms(100)),
+            increment: ms(1000),
+            moves_to_go: Some(1),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        let mut tm = TimeManager::new(&short, start);
+        tm.scale_for_stability(0, Params::DEFAULT);
+        assert!(tm.soft() <= tm.hard());
+        // movetime and unlimited searches are never scaled.
+        let fixed = Limits {
+            move_time: Some(ms(500)),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        for limits in [fixed, Limits::default()] {
+            let mut tm = TimeManager::new(&limits, start);
+            let before = tm.soft();
+            tm.scale_for_stability(5, Params::DEFAULT);
+            assert_eq!(tm.soft(), before, "{limits:?}");
         }
     }
 

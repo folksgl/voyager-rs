@@ -229,6 +229,7 @@ fn iterative_deepening(
             pv,
         });
         reported = true;
+        searcher.note_best_move(result.best);
 
         let out_of_nodes = searcher.out_of_nodes();
         let pondering = searcher.pondering();

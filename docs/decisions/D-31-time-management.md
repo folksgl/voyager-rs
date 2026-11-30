@@ -52,6 +52,22 @@ tune them (S15). The stability multiplier stays stubbed at 1.0 until the next st
 This is the first of the deferred improvements this record anticipated. Its SPRTs, at STC and
 LTC, are in `docs/sprt.md` (S1.1).
 
+## Amendment 2026-11-30: best-move stability (S1.2)
+
+**Amended 2026-11-30: the stability multiplier is no longer stubbed.** After every completed
+iteration, the soft limit is rescaled by how long the best move has held:
+- 140% of S1.1's soft limit when the best move just changed;
+- 15 points less for each further completed iteration ending with the same move;
+- 70% at the least.
+
+The scaled soft limit never exceeds the hard one. A `movetime` search is never scaled.
+
+The search spends longer when it is still changing its mind and stops sooner when the answer is
+settled. Only the main thread keeps time, so helpers are unaffected (D-24).
+
+The three numbers are D-36 parameters (`TmStabMax`, `TmStabStep`, `TmStabMin`). Its SPRTs are in
+`docs/sprt.md` (S1.2).
+
 ## Why
 
 - The simple cap is enough to compete and enough to run SPRT, which is all v1 needs from it; the
