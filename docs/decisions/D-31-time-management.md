@@ -52,6 +52,38 @@ tune them (S15). The stability multiplier stays stubbed at 1.0 until the next st
 This is the first of the deferred improvements this record anticipated. Its SPRTs, at STC and
 LTC, are in `docs/sprt.md` (S1.1).
 
+## Amendment 2026-11-30: best-move stability (S1.2)
+
+**Amended 2026-11-30: the stability multiplier is no longer stubbed.** After every completed
+iteration, the soft limit is rescaled by how long the best move has held:
+- 140% of S1.1's soft limit when the best move just changed;
+- 15 points less for each further completed iteration ending with the same move;
+- 70% at the least.
+
+The scaled soft limit never exceeds the hard one. A `movetime` search is never scaled.
+
+The search spends longer when it is still changing its mind and stops sooner when the answer is
+settled. Only the main thread keeps time, so helpers are unaffected (D-24).
+
+The three numbers are D-36 parameters (`TmStabMax`, `TmStabStep`, `TmStabMin`). Its SPRTs are in
+`docs/sprt.md` (S1.2).
+
+## Amendment 2026-11-30: node-fraction scaling (S1.3)
+
+**Amended 2026-11-30: the share of root nodes the best move took also scales the soft
+limit.** The root search counts the main thread's nodes under each move. After each completed
+iteration, the soft limit (already scaled for stability) is multiplied by
+`(150% − share) × 1.35`:
+- 81% when the best move took 90% of the nodes;
+- 135% at half;
+- 162% at 30%.
+
+A best move that absorbed nearly all the effort is settled. One that took little, beside
+alternatives that took a lot, is not. The scaled limit still never exceeds the hard one.
+
+The two numbers are D-36 parameters (`TmNodeBase`, `TmNodeMul`). Its SPRTs are in
+`docs/sprt.md` (S1.3).
+
 ## Why
 
 - The simple cap is enough to compete and enough to run SPRT, which is all v1 needs from it; the

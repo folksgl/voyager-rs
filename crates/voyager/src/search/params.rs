@@ -156,6 +156,19 @@ params! {
     tm_hard_pct: "TmHardPct" = 200, 100..=500;
     /// The most of the remaining time the hard limit may take, in percent (D-31).
     tm_max_pct: "TmMaxPct" = 80, 30..=95;
+    /// The soft limit's scale, in percent, after an iteration that changed the best move
+    /// (D-31, best-move stability).
+    tm_stab_max: "TmStabMax" = 140, 50..=300;
+    /// How many points the soft limit's scale drops for each further iteration the best move
+    /// holds (D-31).
+    tm_stab_step: "TmStabStep" = 15, 0..=50;
+    /// The smallest scale, in percent, however long the best move has held (D-31).
+    tm_stab_min: "TmStabMin" = 70, 20..=100;
+    /// The node-fraction scale's constant, in percent (D-31): the soft limit is scaled by
+    /// `(base − share) × mul`, the share being the best move's part of the root's nodes.
+    tm_node_base: "TmNodeBase" = 150, 100..=250;
+    /// The node-fraction scale's multiplier, in percent (D-31).
+    tm_node_mul: "TmNodeMul" = 135, 50..=300;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in

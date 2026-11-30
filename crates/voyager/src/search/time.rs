@@ -8,16 +8,21 @@
 //!   Checked inside the search through the 1024-node poll. It subtracts `Move Overhead`.
 //!
 //! The soft limit stops starting iterations well before the hard one, so an iteration begun near
-//! the soft limit usually finishes instead of being aborted. The stability multiplier is fixed
-//! at 1.0. Later improvements change it, and the structure stays as it is.
+//! the soft limit usually finishes instead of being aborted.
+//!
+//! After every completed iteration two factors rescale the soft limit:
+//! - **best-move stability** (S1.2): `TmStabMax`% when the best move just changed, `TmStabStep`
+//!   points less for each iteration it has held since, down to `TmStabMin`%;
+//! - **node fraction** (S1.3): `(TmNodeBase% − share) × TmNodeMul%`, where the share is the
+//!   part of the last root search's nodes the best move took. A move that needed most of the
+//!   effort is settled; one that took little, beside alternatives that took a lot, is not.
+//!
+//! A `movetime` search is never scaled: it searches exactly that long.
 
 use std::time::{Duration, Instant};
 
 use super::Limits;
 use super::params::Params;
-
-/// D-31's stability multiplier on the soft limit. Fixed at 1.0 in v1.
-const STABILITY: f64 = 1.0;
 
 /// The divisor applied to the remaining time when the GUI sends no `movestogo`.
 const DEFAULT_MOVES_TO_GO: u64 = 20;
@@ -35,6 +40,9 @@ pub struct TimeManager {
     start: Instant,
     /// Don't start a new iteration once this much time has passed.
     soft: Option<Duration>,
+    /// The soft limit before stability scaling, or `None` when it is never scaled (no clock,
+    /// or `movetime`).
+    base_soft: Option<Duration>,
     /// Abort the search once this much time has passed.
     hard: Option<Duration>,
 }
@@ -50,11 +58,11 @@ impl TimeManager {
 
     /// [`TimeManager::new`] with the time parameters of `params`, which a `tune` build can set.
     pub(crate) fn with_params(limits: &Limits, start: Instant, params: Params) -> Self {
-        let (soft, hard) = if limits.infinite {
-            (None, None)
+        let (soft, hard, scaled) = if limits.infinite {
+            (None, None, false)
         } else if let Some(move_time) = limits.move_time {
             let hard = move_time.saturating_sub(limits.move_overhead);
-            (Some(hard), Some(hard))
+            (Some(hard), Some(hard), false)
         } else if let Some(remaining) = limits.time {
             let moves_to_go = limits
                 .moves_to_go
@@ -64,17 +72,43 @@ impl TimeManager {
             let hard = percent(base, params.tm_hard_pct())
                 .min(percent(remaining, params.tm_max_pct()))
                 .saturating_sub(limits.move_overhead);
-            // The soft limit never exceeds the hard one, even once the stability multiplier can
-            // go above 1.0.
+            // The soft limit never exceeds the hard one, scaled or not.
             let soft = percent(base, params.tm_soft_pct())
                 .saturating_sub(limits.move_overhead)
-                .mul_f64(STABILITY)
                 .min(hard);
-            (Some(soft), Some(hard))
+            (Some(soft), Some(hard), true)
         } else {
-            (None, None)
+            (None, None, false)
         };
-        Self { start, soft, hard }
+        Self {
+            start,
+            soft,
+            base_soft: if scaled { soft } else { None },
+            hard,
+        }
+    }
+
+    /// Rescales the soft limit after a completed iteration, for a best move that has held for
+    /// `stability` completed iterations in a row (0: it just changed) and took `best_permille`
+    /// of the root's nodes. Never past the hard limit; no effect without a clock, or with
+    /// `movetime`.
+    pub(crate) fn rescale(&mut self, stability: u32, best_permille: u32, params: Params) {
+        if let Some(base_soft) = self.base_soft {
+            let step = i32::try_from(stability)
+                .unwrap_or(i32::MAX)
+                .saturating_mul(params.tm_stab_step());
+            let stability_pct = params
+                .tm_stab_max()
+                .saturating_sub(step)
+                .max(params.tm_stab_min());
+            // (TmNodeBase% - share) × TmNodeMul%, with the share in permille: 81% when the best
+            // move took 90% of the nodes, 135% at half, 162% at 30%.
+            let share = i32::try_from(best_permille.min(1000)).unwrap_or(1000);
+            let node_pct =
+                (params.tm_node_base() * 10 - share).max(0) * params.tm_node_mul() / 1000;
+            let soft = percent(percent(base_soft, stability_pct), node_pct);
+            self.soft = Some(soft.min(self.hard.unwrap_or(Duration::MAX)));
+        }
     }
 
     /// Restarts the clock at `now`. `ponderhit` uses this: D-37 starts the clock at the
@@ -184,6 +218,72 @@ mod tests {
                     assert!(tm.hard() <= Some(ms(time)), "{limits:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn stability_and_node_share_scale_the_soft_limit_only() {
+        let clock = Limits {
+            time: Some(ms(60_000)),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        let start = Instant::now();
+        let soft_after = |stability, permille| {
+            let mut tm = TimeManager::new(&clock, start);
+            tm.rescale(stability, permille, Params::DEFAULT);
+            assert_eq!(tm.hard(), Some(ms(5990)), "the hard limit never moves");
+            tm.soft()
+        };
+        // Soft 1790 ms before scaling. Stability: 140% just after a change, 15 points less per
+        // iteration held, 70% at the least. At a node share of 500‰ the node factor is
+        // (150 - 50) × 1.35 = 135%.
+        let stability_cases = [
+            (0, 3_383_100),
+            (1, 3_020_625),
+            (2, 2_658_150),
+            (4, 1_933_200),
+            (5, 1_691_550),
+            (40, 1_691_550),
+        ];
+        for (stability, micros) in stability_cases {
+            let soft = Some(Duration::from_micros(micros));
+            assert_eq!(soft_after(stability, 500), soft, "stability {stability}");
+        }
+        // Node share at stability 2 (110%, 1969 ms): 81% at 900‰, 162% at 300‰, 67% (from
+        // 67.5) at 1000‰, 202% (from 202.5) at 0‰.
+        let share_cases = [
+            (900, 1_594_890),
+            (300, 3_189_780),
+            (1000, 1_319_230),
+            (0, 3_977_380),
+        ];
+        for (permille, micros) in share_cases {
+            let soft = Some(Duration::from_micros(micros));
+            assert_eq!(soft_after(2, permille), soft, "share {permille}");
+        }
+        // Scaling never passes the hard limit.
+        let short = Limits {
+            time: Some(ms(100)),
+            increment: ms(1000),
+            moves_to_go: Some(1),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        let mut tm = TimeManager::new(&short, start);
+        tm.rescale(0, 0, Params::DEFAULT);
+        assert!(tm.soft() <= tm.hard());
+        // movetime and unlimited searches are never scaled.
+        let fixed = Limits {
+            move_time: Some(ms(500)),
+            move_overhead: ms(10),
+            ..Limits::default()
+        };
+        for limits in [fixed, Limits::default()] {
+            let mut tm = TimeManager::new(&limits, start);
+            let before = tm.soft();
+            tm.rescale(5, 100, Params::DEFAULT);
+            assert_eq!(tm.soft(), before, "{limits:?}");
         }
     }
 
