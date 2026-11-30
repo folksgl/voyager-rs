@@ -146,6 +146,23 @@ switch it to Qxh4 at 28.6M nodes (depth 32), and it holds through 146M. Both pas
 SPRTs at STC and LTC, so as with S7.2 the smoke budget moves rather than either patch: 25M →
 35M.
 
+**Amended 2026-11-30: late move reductions read quiet history (S7a).** D-21 fixed the history
+scale early because LMR would one day reduce *by* it. Now it does. A late quiet's reduction is
+the table's entry, a ply less at a PV node, minus `history / LmrHistDiv` plies:
+- **History** is the quiet's ordering score: butterfly plus continuation history after the
+  moves one and two plies up (S3), read when the move is reduced, so it includes whatever the
+  moves before it at the node have taught.
+- **Direction.** A quiet whose history is good is reduced less, and one whose history is bad is
+  reduced more. The default divisor, 8,192, makes each half of `HISTORY_MAX` a ply. The sum of
+  the three parts is within ±49,152, so the term is within ±6 plies.
+- **The clamp is unchanged.** The reduction is never negative, and never so large that the scout
+  reaches quiescence.
+- **Captures are still never reduced.** Capture history (S5) enters LMR with the noisy-move term
+  of S7, in stage B.
+
+`LmrHistDiv` (8,192, `tune` 1,024–32,768) joins D-36's registry for S15's SPSA. WAC at 200k nodes
+solves 244 of 300, above its floor of 232, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

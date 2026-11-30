@@ -36,11 +36,12 @@
 //!
 //! Late quiet moves are searched shallower: past the first few legal moves at a node, a quiet
 //! move that doesn't give check gets a null-window scout reduced by D-22's table
-//! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. At a shallow
-//! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
-//! moves are skipped (late move pruning). And when the node's static evaluation plus a margin
-//! per ply can't reach alpha, its quiet moves are skipped at once, each raising the fail-soft
-//! score to that bound, as D-20's delta pruning does (futility pruning).
+//! ([`super::reductions`]), less for a quiet with good history and more for one with bad, and a
+//! full-depth search only if the scout beats alpha. At a shallow non-PV node out of check, once
+//! enough legal moves have been searched, the remaining quiet moves are skipped (late move
+//! pruning). And when the node's static evaluation plus a margin per ply can't reach alpha, its
+//! quiet moves are skipped at once, each raising the fail-soft score to that bound, as D-20's
+//! delta pruning does (futility pruning).
 //!
 //! A node deep enough that has no table move to try first is searched a ply shallower
 //! (internal iterative reductions): its move order would be poor, and the shallower search
@@ -524,9 +525,10 @@ impl<'a> Searcher<'a> {
     /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
     /// `depth` deep, out of check or not, after `searched` legal moves (INVARIANT 17's count:
     /// moves that passed `is_legal`). Only quiet moves are reduced, and only from `LmrMinDepth`
-    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node, and
-    /// never so large that the scout reaches quiescence. Whether `m` gives check is
-    /// [`Self::search_move`]'s to ask, once the move is made.
+    /// and after `LmrMinMoves` moves. The table's entry is adjusted by [`lmr_adjusted`]: a ply
+    /// less at a PV node, and less or more by the quiet's history after the moves `contexts`
+    /// names (S7a). Whether `m` gives check is [`Self::search_move`]'s to ask, once the move is
+    /// made.
     fn late_move_reduction(
         &self,
         m: Move,
@@ -534,6 +536,7 @@ impl<'a> Searcher<'a> {
         searched: usize,
         pv_node: bool,
         in_check: bool,
+        contexts: [Option<usize>; 2],
     ) -> i32 {
         let params = self.td.params;
         if !self.td.late_move_reductions
@@ -544,8 +547,9 @@ impl<'a> Searcher<'a> {
         {
             return 0;
         }
-        let reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
-        reduction.min(depth - 2).max(0)
+        let table = self.td.reductions.get(depth, searched + 1);
+        let history = self.quiet_history(contexts).get(&self.pos, m);
+        lmr_adjusted(table, depth, pv_node, history, params)
     }
 
     /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it
@@ -824,7 +828,9 @@ impl<'a> Searcher<'a> {
                 Window::Full
             } else {
                 let in_check = check_info.in_check();
-                Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
+                let reduction =
+                    self.late_move_reduction(m, depth, legal, pv_node, in_check, contexts);
+                Window::Scout(reduction)
             };
             // Only the table move is ever extended. It comes first, so its window is full.
             let extended = depth + if Some(m) == tt_move { extension } else { 0 };
@@ -1194,6 +1200,16 @@ fn singular_beta(tt_score: i32, depth: i32, params: Params) -> i32 {
     tt_score - params.se_margin() * depth
 }
 
+/// Late move reductions (D-22): the reduction table's entry `table` for a quiet at a node `depth`
+/// deep, one ply less at a PV node and `history / LmrHistDiv` plies less for the quiet's history
+/// (S7a), so a quiet with bad history is reduced more. Never negative, and never so large that
+/// the scout reaches quiescence. The division truncates toward zero, so history within a divisor
+/// of zero changes nothing. The arithmetic is `i32` (INVARIANT 24).
+fn lmr_adjusted(table: i32, depth: i32, pv_node: bool, history: i32, params: Params) -> i32 {
+    let reduction = table - i32::from(pv_node) - history / params.lmr_hist_div();
+    reduction.min(depth - 2).max(0)
+}
+
 /// Internal iterative reductions (D-22): one ply off a node at least `IirMinDepth` deep that has
 /// no table move, and none otherwise. The node stays at depth 1 or more, since `IirMinDepth` is
 /// at least 2.
@@ -1544,6 +1560,38 @@ mod tests {
         params.set(index("LmpBase"), 1);
         params.set(index("LmpScale"), 25);
         assert_eq!(late_move_limit(1, params), Some(1));
+    }
+
+    #[test]
+    fn history_moves_a_late_quiet_s_reduction_within_its_clamp() {
+        let params = Params::default();
+        let div = params.lmr_hist_div();
+        // (table entry, depth, PV node, history, expected reduction)
+        let cases = [
+            // No history: the table's entry, a ply less at a PV node.
+            (3, 10, false, 0, 3),
+            (3, 10, true, 0, 2),
+            // Within one divisor of zero, history changes nothing: the division truncates.
+            (3, 10, false, div - 1, 3),
+            (3, 10, false, -(div - 1), 3),
+            // Each divisor's worth of good history is a ply less, of bad history a ply more.
+            (3, 10, false, div, 2),
+            (3, 10, false, 2 * div, 1),
+            (3, 10, false, -div, 4),
+            (3, 10, true, -2 * div, 4),
+            // Never below zero, however good the history.
+            (3, 10, false, 6 * div, 0),
+            // Never so far that the scout, at depth − 1 − r, reaches quiescence.
+            (3, 5, false, -6 * div, 3),
+            (1, 3, false, -6 * div, 1),
+        ];
+        for (table, depth, pv_node, history, expected) in cases {
+            assert_eq!(
+                lmr_adjusted(table, depth, pv_node, history, params),
+                expected,
+                "{table} {depth} {pv_node} {history}"
+            );
+        }
     }
 
     #[test]

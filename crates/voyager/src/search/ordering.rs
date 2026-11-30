@@ -184,8 +184,9 @@ pub(crate) struct QuietHistory<'a> {
 }
 
 impl QuietHistory<'_> {
-    /// The quiet `m`'s history score in `position`.
-    fn get(&self, position: &Position, m: Move) -> i32 {
+    /// The quiet `m`'s history score in `position`: what orders it, and what late move
+    /// reductions read (S7a).
+    pub(crate) fn get(&self, position: &Position, m: Move) -> i32 {
         let to = piece_to(position, m);
         self.butterfly.get(position.side_to_move(), m)
             + self.continuation.get(self.contexts[0], to)
