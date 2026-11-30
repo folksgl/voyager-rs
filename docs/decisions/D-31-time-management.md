@@ -68,6 +68,22 @@ settled. Only the main thread keeps time, so helpers are unaffected (D-24).
 The three numbers are D-36 parameters (`TmStabMax`, `TmStabStep`, `TmStabMin`). Its SPRTs are in
 `docs/sprt.md` (S1.2).
 
+## Amendment 2026-11-30: node-fraction scaling (S1.3)
+
+**Amended 2026-11-30: the share of root nodes the best move took also scales the soft
+limit.** The root search counts the main thread's nodes under each move. After each completed
+iteration, the soft limit (already scaled for stability) is multiplied by
+`(150% − share) × 1.35`:
+- 81% when the best move took 90% of the nodes;
+- 135% at half;
+- 162% at 30%.
+
+A best move that absorbed nearly all the effort is settled. One that took little, beside
+alternatives that took a lot, is not. The scaled limit still never exceeds the hard one.
+
+The two numbers are D-36 parameters (`TmNodeBase`, `TmNodeMul`). Its SPRTs are in
+`docs/sprt.md` (S1.3).
+
 ## Why
 
 - The simple cap is enough to compete and enough to run SPRT, which is all v1 needs from it; the

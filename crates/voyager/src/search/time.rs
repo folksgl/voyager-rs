@@ -10,10 +10,14 @@
 //! The soft limit stops starting iterations well before the hard one, so an iteration begun near
 //! the soft limit usually finishes instead of being aborted.
 //!
-//! **Best-move stability** (S1.2) scales the soft limit after every completed iteration:
-//! `TmStabMax`% when the best move just changed, `TmStabStep` points less for each iteration it
-//! has held since, down to `TmStabMin`%. A `movetime` search is never scaled: it searches
-//! exactly that long.
+//! After every completed iteration two factors rescale the soft limit:
+//! - **best-move stability** (S1.2): `TmStabMax`% when the best move just changed, `TmStabStep`
+//!   points less for each iteration it has held since, down to `TmStabMin`%;
+//! - **node fraction** (S1.3): `(TmNodeBase% − share) × TmNodeMul%`, where the share is the
+//!   part of the last root search's nodes the best move took. A move that needed most of the
+//!   effort is settled; one that took little, beside alternatives that took a lot, is not.
+//!
+//! A `movetime` search is never scaled: it searches exactly that long.
 
 use std::time::{Duration, Instant};
 
@@ -84,19 +88,26 @@ impl TimeManager {
         }
     }
 
-    /// Scales the soft limit for a best move that has held for `stability` completed iterations
-    /// in a row (0: it just changed). Never past the hard limit; no effect without a clock, or
-    /// with `movetime`.
-    pub(crate) fn scale_for_stability(&mut self, stability: u32, params: Params) {
+    /// Rescales the soft limit after a completed iteration, for a best move that has held for
+    /// `stability` completed iterations in a row (0: it just changed) and took `best_permille`
+    /// of the root's nodes. Never past the hard limit; no effect without a clock, or with
+    /// `movetime`.
+    pub(crate) fn rescale(&mut self, stability: u32, best_permille: u32, params: Params) {
         if let Some(base_soft) = self.base_soft {
             let step = i32::try_from(stability)
                 .unwrap_or(i32::MAX)
                 .saturating_mul(params.tm_stab_step());
-            let pct = params
+            let stability_pct = params
                 .tm_stab_max()
                 .saturating_sub(step)
                 .max(params.tm_stab_min());
-            self.soft = Some(percent(base_soft, pct).min(self.hard.unwrap_or(Duration::MAX)));
+            // (TmNodeBase% - share) × TmNodeMul%, with the share in permille: 81% when the best
+            // move took 90% of the nodes, 135% at half, 162% at 30%.
+            let share = i32::try_from(best_permille.min(1000)).unwrap_or(1000);
+            let node_pct =
+                (params.tm_node_base() * 10 - share).max(0) * params.tm_node_mul() / 1000;
+            let soft = percent(percent(base_soft, stability_pct), node_pct);
+            self.soft = Some(soft.min(self.hard.unwrap_or(Duration::MAX)));
         }
     }
 
@@ -211,29 +222,45 @@ mod tests {
     }
 
     #[test]
-    fn stability_scales_the_soft_limit_only() {
+    fn stability_and_node_share_scale_the_soft_limit_only() {
         let clock = Limits {
             time: Some(ms(60_000)),
             move_overhead: ms(10),
             ..Limits::default()
         };
         let start = Instant::now();
-        // Soft 1790 ms before scaling: 140% just after a change, 15 points less per iteration
-        // held, 70% at the least. The hard limit (5990 ms) never moves.
-        let cases = [
-            (0, 2_506_000),
-            (1, 2_237_500),
-            (2, 1_969_000),
-            (4, 1_432_000),
-            (5, 1_253_000),
-            (40, 1_253_000),
-        ];
-        for (stability, micros) in cases {
+        let soft_after = |stability, permille| {
             let mut tm = TimeManager::new(&clock, start);
-            tm.scale_for_stability(stability, Params::DEFAULT);
+            tm.rescale(stability, permille, Params::DEFAULT);
+            assert_eq!(tm.hard(), Some(ms(5990)), "the hard limit never moves");
+            tm.soft()
+        };
+        // Soft 1790 ms before scaling. Stability: 140% just after a change, 15 points less per
+        // iteration held, 70% at the least. At a node share of 500‰ the node factor is
+        // (150 - 50) × 1.35 = 135%.
+        let stability_cases = [
+            (0, 3_383_100),
+            (1, 3_020_625),
+            (2, 2_658_150),
+            (4, 1_933_200),
+            (5, 1_691_550),
+            (40, 1_691_550),
+        ];
+        for (stability, micros) in stability_cases {
             let soft = Some(Duration::from_micros(micros));
-            assert_eq!(tm.soft(), soft, "stability {stability}");
-            assert_eq!(tm.hard(), Some(ms(5990)));
+            assert_eq!(soft_after(stability, 500), soft, "stability {stability}");
+        }
+        // Node share at stability 2 (110%, 1969 ms): 81% at 900‰, 162% at 300‰, 67% (from
+        // 67.5) at 1000‰, 202% (from 202.5) at 0‰.
+        let share_cases = [
+            (900, 1_594_890),
+            (300, 3_189_780),
+            (1000, 1_319_230),
+            (0, 3_977_380),
+        ];
+        for (permille, micros) in share_cases {
+            let soft = Some(Duration::from_micros(micros));
+            assert_eq!(soft_after(2, permille), soft, "share {permille}");
         }
         // Scaling never passes the hard limit.
         let short = Limits {
@@ -244,7 +271,7 @@ mod tests {
             ..Limits::default()
         };
         let mut tm = TimeManager::new(&short, start);
-        tm.scale_for_stability(0, Params::DEFAULT);
+        tm.rescale(0, 0, Params::DEFAULT);
         assert!(tm.soft() <= tm.hard());
         // movetime and unlimited searches are never scaled.
         let fixed = Limits {
@@ -255,7 +282,7 @@ mod tests {
         for limits in [fixed, Limits::default()] {
             let mut tm = TimeManager::new(&limits, start);
             let before = tm.soft();
-            tm.scale_for_stability(5, Params::DEFAULT);
+            tm.rescale(5, 100, Params::DEFAULT);
             assert_eq!(tm.soft(), before, "{limits:?}");
         }
     }

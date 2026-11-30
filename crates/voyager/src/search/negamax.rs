@@ -124,6 +124,11 @@ pub(super) struct Searcher<'a> {
     stable_best: Move,
     /// How many completed iterations in a row before the last one ended with `stable_best`.
     stability: u32,
+    /// This thread's nodes under the root move that ended the last root search best (D-31,
+    /// S1.3).
+    best_move_nodes: u64,
+    /// This thread's nodes in the last root search, all moves together.
+    root_nodes: u64,
     /// Whether the search is still pondering, as last seen.
     pondering: bool,
     /// False during the first iteration, which must finish.
@@ -178,6 +183,8 @@ impl<'a> Searcher<'a> {
             clock,
             stable_best: Move::NONE,
             stability: 0,
+            best_move_nodes: 0,
+            root_nodes: 0,
             pondering,
             abort_allowed: false,
             aborted: false,
@@ -223,8 +230,9 @@ impl<'a> Searcher<'a> {
         &self.clock
     }
 
-    /// Best-move stability (D-31, S1.2), after each completed iteration: counts how many
-    /// completed iterations in a row have ended with `best`, and rescales the soft limit.
+    /// After each completed iteration, rescales the soft limit (D-31): by best-move stability
+    /// (S1.2), counting how many completed iterations in a row have ended with `best`, and by
+    /// the share of the root's nodes the best move took (S1.3).
     pub(super) fn note_best_move(&mut self, best: Move) {
         if best == self.stable_best {
             self.stability += 1;
@@ -232,8 +240,13 @@ impl<'a> Searcher<'a> {
             self.stable_best = best;
             self.stability = 0;
         }
-        self.clock
-            .scale_for_stability(self.stability, self.td.params);
+        // The best move's share of the last root search's nodes, in permille.
+        let permille = self
+            .best_move_nodes
+            .saturating_mul(1000)
+            .checked_div(self.root_nodes)
+            .map_or(1000, |share| u32::try_from(share.min(1000)).unwrap_or(1000));
+        self.clock.rescale(self.stability, permille, self.td.params);
     }
 
     /// Whether the search is still pondering. Notices a `ponderhit` first, and starts the clock
@@ -298,7 +311,10 @@ impl<'a> Searcher<'a> {
     fn root(&mut self, depth: i32, root_moves: &MoveList, mut alpha: i32, beta: i32) -> i32 {
         self.td.pv.clear_ply(0);
         let mut best_score = -INFINITE;
+        let start_nodes = self.td.nodes;
+        self.best_move_nodes = 0;
         for (i, &m) in root_moves.as_slice().iter().enumerate() {
+            let move_start = self.td.nodes;
             // The root's moves are never reduced: its order is its own (D-18).
             let window = if i == 0 {
                 Window::Full
@@ -312,6 +328,7 @@ impl<'a> Searcher<'a> {
             if score > best_score {
                 best_score = score;
                 if score > alpha {
+                    self.best_move_nodes = self.td.nodes - move_start;
                     self.td.pv.update(0, m);
                     self.root_best = Some((m, self.td.pv.line(0).get(1).copied()));
                     if score >= beta {
@@ -321,6 +338,7 @@ impl<'a> Searcher<'a> {
                 }
             }
         }
+        self.root_nodes = self.td.nodes - start_nodes;
         best_score
     }
 

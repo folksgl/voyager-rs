@@ -164,6 +164,11 @@ params! {
     tm_stab_step: "TmStabStep" = 15, 0..=50;
     /// The smallest scale, in percent, however long the best move has held (D-31).
     tm_stab_min: "TmStabMin" = 70, 20..=100;
+    /// The node-fraction scale's constant, in percent (D-31): the soft limit is scaled by
+    /// `(base − share) × mul`, the share being the best move's part of the root's nodes.
+    tm_node_base: "TmNodeBase" = 150, 100..=250;
+    /// The node-fraction scale's multiplier, in percent (D-31).
+    tm_node_mul: "TmNodeMul" = 135, 50..=300;
 }
 
 /// The parameters `uci` lists and `setoption` accepts: all of them in a `tune` build, none in
