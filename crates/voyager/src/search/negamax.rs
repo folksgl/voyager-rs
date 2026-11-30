@@ -385,6 +385,7 @@ impl<'a> Searcher<'a> {
     /// Plays the legal move `m` from `ply`, records the new position's key, fills the child's
     /// accumulators from the parent's and counts the node.
     fn play(&mut self, m: Move, ply: usize) -> Undo {
+        self.td.played[ply] = Some(ordering::piece_to(&self.pos, m));
         let delta = eval::delta(&self.pos, m);
         let undo = movegen::make_move(&mut self.pos, m);
         self.td.keys.push(self.pos.key());
@@ -393,6 +394,22 @@ impl<'a> Searcher<'a> {
         // INVARIANT 10: only moves that passed `is_legal` are counted.
         self.td.nodes += 1;
         undo
+    }
+
+    /// Continuation history's contexts at `ply` (S3): the moves played one and two plies up,
+    /// unknown above the root or after a null move.
+    fn quiet_contexts(&self, ply: usize) -> [Option<usize>; 2] {
+        let played = |back: usize| ply.checked_sub(back).and_then(|p| self.td.played[p]);
+        [played(1), played(2)]
+    }
+
+    /// The quiet-ordering view at a node with `contexts` (S3).
+    fn quiet_history(&self, contexts: [Option<usize>; 2]) -> ordering::QuietHistory<'_> {
+        ordering::QuietHistory {
+            butterfly: &self.td.history,
+            continuation: &self.td.continuation,
+            contexts,
+        }
     }
 
     /// Takes back `m`, played by [`Self::play`], and forgets its key. The child's accumulators
@@ -406,6 +423,7 @@ impl<'a> Searcher<'a> {
     /// copies the parent's accumulators to the child, since no piece moved. The null move is
     /// not counted as a node: INVARIANT 10 counts moves that passed `is_legal`.
     fn play_null(&mut self, ply: usize) -> (NullUndo, Option<usize>) {
+        self.td.played[ply] = None;
         let undo = movegen::make_null_move(&mut self.pos);
         let previous = self.td.keys.push_null(self.pos.key());
         let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
@@ -745,12 +763,13 @@ impl<'a> Searcher<'a> {
         // (INVARIANT 12), so one that isn't would have failed `is_legal` anyway.
         let mut moves = [Move::NONE; MoveList::CAPACITY];
         let mut keys = [0_i32; MoveList::CAPACITY];
+        let contexts = self.quiet_contexts(ply);
         let count = ordering::score_moves(
             &self.pos,
             &generated,
             tt_move,
             self.td.killers.get(ply),
-            &self.td.history,
+            &self.quiet_history(contexts),
             &mut moves,
             &mut keys,
         );
@@ -768,7 +787,7 @@ impl<'a> Searcher<'a> {
             // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
             let m = ordering::pick_bulk(
                 &self.pos,
-                &self.td.history,
+                &self.quiet_history(contexts),
                 &mut moves[..count],
                 &mut keys[..count],
                 i,
@@ -825,6 +844,8 @@ impl<'a> Searcher<'a> {
                             self.td.killers.insert(ply, m);
                             let side = self.pos.side_to_move();
                             self.td.history.update(side, m, &moves[..i], depth);
+                            let tried = &moves[..i];
+                            (self.td.continuation).update(contexts, &self.pos, m, tried, depth);
                         }
                         break;
                     }

@@ -140,6 +140,12 @@ is search state learned from search results, not a cached or partial evaluation.
 correction learns that the line's draws sit far from its raw evaluations, which moves the
 pruning along the line, and the test is about repetition, not pruning. WAC holds at 251/300.
 
+**Amended 2026-11-30: S3 and S4 together move zugzwang.004 past its budget.** Each patch alone
+solves it within 25M nodes. Merged, continuation history (S3) and pawn correction history (S4)
+switch it to Qxh4 at 28.6M nodes (depth 32), and it holds through 146M. Both passed their gain
+SPRTs at STC and LTC, so as with S7.2 the smoke budget moves rather than either patch: 25M →
+35M.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

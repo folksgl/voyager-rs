@@ -41,6 +41,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 8 MiB | Explicit `stack_size` for spawned search threads (Rust's default is 2 MiB) | D-24 |
 | ~32 KB / thread | Butterfly history | D-21 |
 | 128 KB / thread | Pawn correction history: 2 × 16,384 `i32` entries in 1/256 cp, indexed by side to move and the pawn key's low 14 bits; a correction is at most ±64 cp, and an update weighs `depth + 1` (at most 16) parts in 256 (S4) | D-22 |
+| ~2.4 MB / thread | Continuation history, `[previous piece][previous to][piece][to]` as `i32`, read at one and two plies (S3) | D-21 |
 | 2 bytes | Mailbox element, `Option<Piece>` via a `PieceKind` niche — 128 B, two cache lines | D-6 |
 | 256 | Move-list bound (pseudo-legal; the quoted 218 is the *legal* maximum and not the relevant bound) | D-15 |
 

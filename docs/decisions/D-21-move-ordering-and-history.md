@@ -72,6 +72,29 @@ itself is unchanged; the numbers are in CONSTANTS.
 - **The root keeps its own list** and promotes the last iteration's best move (D-18). Quiescence
   keeps `tactical_key` alone (D-20). Neither reads history.
 
+## Amendment 2026-11-30: continuation history at one and two plies (S3)
+
+**Amended 2026-11-30: continuation history arrives, at one and two plies.** It uses the
+convention fixed above:
+- **The table.** One per-thread table, `[previous piece][previous to][piece][to]`, with the piece
+  read from the mailbox: 768 × 768 entries, about 2.4 MB.
+- **What a quiet's history is now:** its butterfly entry, plus its continuation entry after the
+  move one ply up (the opponent's reply), plus the one after the move two plies up (the side's
+  own previous move).
+- **One table for both distances.** The same pair of moves means the same thing at either
+  distance, and one table learns from both.
+- **Where the contexts come from.** Each ply's played move is recorded as the path is searched.
+  Above the root, or after a null move, a context is unknown and adds nothing.
+- **Training.** A quiet cutoff trains continuation history exactly as it trains butterfly
+  history: the same `history_bonus(depth)`, the same gravity bound per entry, and the same
+  penalty for the quiets tried first (INVARIANT 22).
+- **Lifetime.** It lasts until `ucinewgame`, like butterfly history.
+- **The quiet band.** Each part stays within ±16,384, so a quiet's sum stays between the killers
+  and the losing captures.
+
+The late read is unchanged: the quiets are keyed from all three parts when the search first
+reaches their band. Countermoves and longer continuation distances remain separate SPRTs.
+
 ## Why
 
 - The v1 set is the smallest ordering that makes PVS worth having; without a TT move and MVV-LVA
