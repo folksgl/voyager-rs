@@ -10,6 +10,7 @@
 
 use super::MAX_PLY;
 use super::Params;
+use super::correction::PawnCorrection;
 use super::ordering::{ButterflyHistory, Killers};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
@@ -117,6 +118,8 @@ pub struct ThreadData {
     pub(crate) singular_extensions: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
+    /// Pawn correction history (D-22, S4), learned across searches until `ucinewgame`.
+    pub(crate) pawn_correction: PawnCorrection,
     /// Two killer moves per ply (D-21), forgotten at every new search.
     pub(crate) killers: Killers,
     /// The game's keys before the root and the search path's below it (D-23). Each search
@@ -149,6 +152,7 @@ impl ThreadData {
             internal_iterative_reductions: true,
             singular_extensions: true,
             history: ButterflyHistory::new(),
+            pawn_correction: PawnCorrection::new(),
             killers: Killers::new(),
             keys: KeyStack::new(),
             params: Params::DEFAULT,
@@ -173,6 +177,7 @@ impl ThreadData {
     pub fn clear(&mut self) {
         self.new_search();
         self.history.clear();
+        self.pawn_correction.clear();
     }
 
     /// Nodes searched in the current search.

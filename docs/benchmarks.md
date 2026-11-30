@@ -149,6 +149,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S1.1 | 1.0.0 | 12 | 7,271,965 | — (unchanged path) | Time management: the soft limit below the hard one (D-31). Fixed-depth searches never read the clock, so the count is unchanged. |
 | S1.2 | 1.0.0 | 12 | 7,271,965 | — (unchanged path) | Best-move stability scales the soft limit (D-31). Fixed-depth searches never read the clock. |
 | S1.3 | 1.0.0 | 12 | 7,271,965 | — (unchanged path) | The best move's share of root nodes scales the soft limit (D-31). Counting root nodes changes no search decision, so the count is unchanged. |
+| S4 | 1.0.0 | 12 | 6,961,779 | 3.797 s (5 runs, spread 6.3%, load 0.37) | Pawn correction history corrects the static evaluation (D-22). |
 
 ## Criterion baselines
 

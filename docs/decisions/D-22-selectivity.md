@@ -117,6 +117,29 @@ SPRT (OpenBench test 16, +7.8 ± 5.4 Elo), which is the judgment the S6.3 amendm
 the smoke suite's budget for the position went from 5M to 25M rather than the margin back to 80.
 The same margin makes the rook roller in `search`'s mate test need depth 5 instead of 4.
 
+**Amended 2026-11-30: pawn correction history corrects the static evaluation search prunes on
+(S4).** Each thread keeps a table per side to move, indexed by the pawn key's low 14 bits
+(D-11's key). An entry is a weighted average of how far a search's score fell from the raw
+evaluation at nodes with that pawn structure.
+- **Training.** A node `depth` deep weighs `depth + 1` parts in 256, at most 16. The target is
+  capped at ±64 cp.
+- **Reading.** Main search and quiescence both add the entry to the net's evaluation before any
+  pruning, stand-pat or `improving` reads it.
+- **The table.** The transposition table keeps the raw evaluation, since the correction goes on
+  learning.
+- **Which nodes train.** Only finished nodes out of check whose best move is quiet (or that have
+  none), with the score outside the mate and tablebase bands. A fail-high trains only if it is
+  above the corrected evaluation, a fail-low only if below: anything else says nothing about the
+  direction of the error.
+- **Lifetime.** It lasts until `ucinewgame`, like history.
+
+D-27's "no lazy evaluation" is untouched. The net is still evaluated in full, and the correction
+is search state learned from search results, not a cached or partial evaluation.
+
+`search`'s twofold test now runs with selectivity off at depth 6. Within the pruned search, the
+correction learns that the line's draws sit far from its raw evaluations, which moves the
+pruning along the line, and the test is about repetition, not pruning. WAC holds at 251/300.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

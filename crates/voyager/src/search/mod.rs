@@ -26,6 +26,7 @@
 //! - D-33's KPK bitbase in [`kpk`]: a drawn king-and-pawn ending below the root is a draw
 //!   without a search
 
+mod correction;
 mod draw;
 pub mod kpk;
 mod limits;
@@ -935,9 +936,26 @@ mod tests {
         // A queen and a rook down, White checks forever: Qe8+ Kh7 Qh5+ Kg8 Qe8+. The second
         // Qe8+ is a twofold strictly after the root. With the halfmove clock at 90 and no
         // history behind it, the scan clamps to the keys on the stack and still finds it.
+        // Selectivity is off: this tests repetition inside the search, and every pruning
+        // change moved the depth at which the pruned search reaches the twofold (6, then 7, 9
+        // and 10 across S2–S4).
         for clock in [0, 90] {
             let fen = format!("6k1/6p1/8/8/8/5K2/r7/q3Q3 w - - {clock} 60");
-            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(6), &Signals::new());
+            let mut td = ThreadData::new();
+            td.delta_pruning = false;
+            td.null_move_pruning = false;
+            td.reverse_futility_pruning = false;
+            td.late_move_reductions = false;
+            td.late_move_pruning = false;
+            td.futility_pruning = false;
+            td.internal_iterative_reductions = false;
+            td.singular_extensions = false;
+            let run = run_with(
+                &fen::parse(&fen).unwrap(),
+                &to_depth(6),
+                &Signals::new(),
+                td,
+            );
             assert_eq!(run.scores.last(), Some(&draw_score(0)), "{fen}");
             assert_eq!(run.result.best, "e1e8".parse().unwrap(), "{fen}");
         }
