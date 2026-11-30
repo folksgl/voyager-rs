@@ -120,6 +120,12 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S2 `4a60c44`: the improving flag in late move pruning alone (test 46) | `2a98262` | gain `[0, 10]` | 6,540 | −0.3 ± 4.7 | −2.97 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
 | 2026-11-30 | S4 rebased onto S1.1 (`73280ea`), at LTC (test 47) | `2a98262` (pinned) | gain `[0, 10]` | 796 | +24.9 ± 11.7 | +2.99 | **H1** (pass) | c8a Spot, 4–6 workers; Spot capacity in us-east-2b ran short for most of the day |
 | 2026-11-30 | S3 rebased onto S1.1 (`6d01bc8`), at LTC (test 48) | `2a98262` (pinned) | gain `[0, 10]` | 1,110 | +16.9 ± 8.7 | +3.19 | **H1** (pass) | c8a Spot, 4–6 workers |
+| 2026-11-30 | S5 (1/2) `4175e04`: capture history orders the tactical moves (test 49) | `f97fe40` (pinned) | gain `[0, 10]` | 4,166 | −2.2 ± 5.8 | −3.08 | **H0** (fail) | c8a Spot, 2–6 workers; Spot capacity short again |
+| 2026-11-30 | S6a (1/2) `cdd49af`: multicut, a singular search above beta cuts the node (test 50) | `f97fe40` (pinned) | gain `[0, 10]` | 18,046 | +4.0 ± 2.8 | +3.20 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S7a (1/2) `203e793`: late move reductions read quiet history (test 51) | `f97fe40` (pinned) | gain `[0, 10]` | 6,544 | −0.3 ± 4.7 | −3.02 | **H0** (fail) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6b (1/2) `503a82d`: double extensions, on S6a (test 53) | `cdd49af` (S6a) | gain `[0, 10]` | 16,536 | +4.1 ± 3.0 | +3.19 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S5q (1/2) `f3ee361`: S5, and quiescence orders its captures by capture history too (test 54) | `f97fe40` (pinned) | gain `[0, 10]` | 1,592 | −9.6 ± 9.1 | −3.03 | **H0** (fail; S5 dropped) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S7a2 (1/2) `569957b`: S7a, with reductions in 1/1,024 ply (test 55) | `f97fe40` (pinned) | gain `[0, 10]` | 6,458 | −0.4 ± 4.7 | −3.09 | **H0** (fail; S7a parked) | c8a Spot, 2–6 workers |
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
@@ -143,6 +149,20 @@ the null-move suite's zugzwang.004 to 28.6M nodes, so its budget rose from 25M t
 **S2 is parked.** The improving flag in reverse futility gained too little to confirm (test 37).
 In late move pruning it helped only on top of that change (tests 39, 44), and alone it did
 nothing (test 46). A combined test of both uses against current `main` remains open.
+
+**S5 is dropped.** Capture history ordering the main search's tactical moves inside their SEE
+bands was neutral to slightly negative (test 49), and it cost about 2% nps. Its one variant,
+which also ordered quiescence's captures by the table, was worse (test 54). The branches
+`s5-capture-history` and `s5q-capture-history-qs` keep both. S5b, the SEE threshold by capture
+history, needed S5 merged and lapses with it.
+
+**S7a is parked.** Late move reductions reading quiet history (history / 8,192 plies off a late
+quiet) changed nothing measurable, in whole plies (test 51) or in 1/1,024 ply (test 55). The
+term returns with stage B's LMR overhaul (S7), where the other terms and S15's SPSA can retune
+the divisor together. The branches `s7a-lmr-history` and `s7a2-lmr-fractional` keep both.
+
+**S6 runs as a stack on one pinned base**, each step tested against the one below it: S6a on
+`base-f97fe40`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`, S6d on `s6c-negative-ext`.
 
 ## SPSA runs (D-29)
 
