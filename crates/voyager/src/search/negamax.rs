@@ -664,12 +664,14 @@ impl<'a> Searcher<'a> {
         }
 
         let check_info = CheckInfo::new(&self.pos);
-        // The node's static evaluation, out of check: the table's, if it has one (D-19).
-        let static_eval = (!check_info.in_check()).then(|| {
+        // The node's raw static evaluation, out of check: the table's, if it has one (D-19). The
+        // table keeps it raw. Search prunes on it corrected for the pawn structure (S4).
+        let raw_eval = (!check_info.in_check()).then(|| {
             tt_eval.unwrap_or_else(|| {
                 eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
             })
         });
+        let static_eval = raw_eval.map(|raw| self.td.pawn_correction.correct(&self.pos, raw));
         if !pv_node
             && !singular_search
             && let Some(static_eval) = static_eval
@@ -815,18 +817,57 @@ impl<'a> Searcher<'a> {
         // INVARIANT 13: the table derives the bound from the original window. A singular
         // search's score is the node's without one move, so it is never stored.
         if !singular_search {
-            self.shared.tt.store(
-                key,
-                ply,
+            self.train_correction(
+                raw_eval,
+                static_eval,
                 best_move,
                 best_score,
-                static_eval,
                 depth,
                 alpha_orig,
                 beta,
             );
+            self.shared.tt.store(
+                key, ply, best_move, best_score, raw_eval, depth, alpha_orig, beta,
+            );
         }
         best_score
+    }
+
+    /// Trains pawn correction history (S4) on a finished node out of check, whose `raw` and
+    /// `corrected` evaluations were the node's, when its best move was quiet (or there was
+    /// none) and the score is outside the mate and tablebase bands. A fail-high trains only if
+    /// it is above the corrected evaluation, a fail-low only if below: each proves the
+    /// correction too small in that direction, and nothing else.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the node's two evaluations, its result and its window, all read once"
+    )]
+    fn train_correction(
+        &mut self,
+        raw: Option<i32>,
+        corrected: Option<i32>,
+        best_move: Move,
+        best_score: i32,
+        depth: i32,
+        alpha: i32,
+        beta: i32,
+    ) {
+        let (Some(raw), Some(corrected)) = (raw, corrected) else {
+            return;
+        };
+        let quiet = best_move == Move::NONE || ordering::is_quiet(best_move);
+        // A fail-high at or below the corrected evaluation, or a fail-low at or above it, says
+        // nothing about which way the correction is off.
+        let uninformative = if best_score >= beta {
+            best_score <= corrected
+        } else {
+            best_score <= alpha && best_score >= corrected
+        };
+        if quiet && !uninformative && best_score.abs() < TB_WIN_IN_MAX_PLY {
+            self.td
+                .pawn_correction
+                .update(&self.pos, raw, best_score, depth);
+        }
     }
 
     /// Quiescence (D-20): the fail-soft value of the position at `ply` under the window
@@ -872,13 +913,15 @@ impl<'a> Searcher<'a> {
         let in_check = check_info.in_check();
         let alpha_orig = alpha;
         let mut best_move = Move::NONE;
-        let (mut best_score, stand_pat) = if in_check {
-            (-INFINITE, None)
+        let (mut best_score, stand_pat, raw_stand_pat) = if in_check {
+            (-INFINITE, None, None)
         } else {
-            let static_eval =
-                eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+            // Corrected for the pawn structure, as in the main search (S4). The table keeps it
+            // raw.
+            let raw = eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+            let static_eval = self.td.pawn_correction.correct(&self.pos, raw);
             alpha = alpha.max(static_eval);
-            (static_eval, Some(static_eval))
+            (static_eval, Some(static_eval), Some(raw))
         };
 
         // A stand-pat at or above beta is already the cutoff: straight to the store.
@@ -946,7 +989,7 @@ impl<'a> Searcher<'a> {
             ply,
             best_move,
             best_score,
-            stand_pat,
+            raw_stand_pat,
             QSEARCH_DEPTH,
             alpha_orig,
             beta,
