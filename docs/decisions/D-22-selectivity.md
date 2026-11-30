@@ -173,6 +173,13 @@ now searched two plies deeper instead of one:
 
 WAC solves 247/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-11-30: negative extensions (S6c).** When the singular search shows the table move
+isn't singular (another move reaches the singular beta) but doesn't cut either, and the table
+says the move fails high (its score is at or above beta), the table move is searched a ply
+*shallower* than its siblings. Other moves come close enough that the node will likely fail high
+without the table move's full depth. This applies at PV nodes too: it shortens a search, never
+skips one. WAC solves 251/300 at 200k nodes, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

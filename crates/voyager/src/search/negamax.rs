@@ -52,9 +52,10 @@
 //! move reaches it, the move is singular. At a non-PV node, one whose singular search fails far
 //! below the margin is searched two plies deeper, a limited number of times per path. If
 //! instead another move fails high even above the node's beta, a non-PV node is cut at once,
-//! without a store (multicut). A singular search is the node without one move, so nothing that
-//! bounds the whole node applies inside it: no table cutoff, no reverse futility, null move or
-//! internal iterative reduction, and no store.
+//! without a store (multicut). One that isn't singular, with a table score at or above beta, is
+//! searched a ply shallower instead. A singular search is the node without one move, so nothing
+//! that bounds the whole node applies inside it: no table cutoff, no reverse futility, null move
+//! or internal iterative reduction, and no store.
 
 use std::time::Instant;
 
@@ -648,7 +649,8 @@ impl<'a> Searcher<'a> {
             return Singular::Extend(0);
         }
         let may_double = i32::from(self.double_extensions[ply]) < params.se_double_limit();
-        singular_verdict(score, singular_beta, beta, pv_node, may_double, params)
+        let (tt_score, pv) = (entry.score, pv_node);
+        singular_verdict(score, singular_beta, beta, tt_score, pv, may_double, params)
     }
 
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
@@ -1234,11 +1236,14 @@ fn singular_beta(tt_score: i32, depth: i32, params: Params) -> i32 {
 /// - At or above `beta`, at a non-PV node and outside the mate and tablebase bands, another move
 ///   fails high even at the singular search's depth: the node is cut at that score (multicut,
 ///   S6a). A PV node is never cut this way, since it must return a principal variation.
-/// - Otherwise nothing changes.
+/// - Otherwise the move isn't singular. If its table score `tt_score` is at or above beta, other
+///   moves come close enough that the node will likely fail high without the table move's full
+///   depth, and it is searched a ply shallower (S6c). If not, nothing changes.
 fn singular_verdict(
     score: i32,
     singular_beta: i32,
     beta: i32,
+    tt_score: i32,
     pv_node: bool,
     may_double: bool,
     params: Params,
@@ -1249,7 +1254,7 @@ fn singular_verdict(
     } else if !pv_node && score >= beta && score.abs() < TB_WIN_IN_MAX_PLY {
         Singular::Cut(score)
     } else {
-        Singular::Extend(0)
+        Singular::Extend(-i32::from(tt_score >= beta))
     }
 }
 
@@ -1588,7 +1593,8 @@ mod tests {
     #[test]
     fn a_singular_search_extends_cuts_or_leaves_the_node() {
         let params = Params::default();
-        let (singular_beta, beta) = (100, 140);
+        // The table score is below beta here: no negative extension until the last table.
+        let (singular_beta, beta, tt_score) = (100, 140, 130);
         // (score, PV node, expected)
         let cases = [
             // Below the singular beta: the table move is singular.
@@ -1615,7 +1621,15 @@ mod tests {
             // Too close to the singular beta to double, or with no doubles left on the path.
             let may_double = score >= singular_beta - params.se_double_margin();
             assert_eq!(
-                singular_verdict(score, singular_beta, beta, pv_node, may_double, params),
+                singular_verdict(
+                    score,
+                    singular_beta,
+                    beta,
+                    tt_score,
+                    pv_node,
+                    may_double,
+                    params
+                ),
                 expected,
                 "{score} {pv_node}"
             );
@@ -1633,9 +1647,37 @@ mod tests {
         ];
         for (score, pv_node, may_double, expected) in cases {
             assert_eq!(
-                singular_verdict(score, singular_beta, beta, pv_node, may_double, params),
+                singular_verdict(
+                    score,
+                    singular_beta,
+                    beta,
+                    tt_score,
+                    pv_node,
+                    may_double,
+                    params
+                ),
                 expected,
                 "{score} {pv_node} {may_double}"
+            );
+        }
+
+        // Negative extensions (S6c): with the table score at or above beta, a move that is
+        // neither singular nor cut is searched a ply shallower, at PV nodes too.
+        // (score, PV node, table score, expected)
+        let cases = [
+            (120, false, 140, Singular::Extend(-1)),
+            (120, true, 150, Singular::Extend(-1)),
+            (250, true, 150, Singular::Extend(-1)),
+            (120, false, 139, Singular::Extend(0)),
+            // Singular and multicut come first.
+            (99, false, 150, Singular::Extend(1)),
+            (140, false, 150, Singular::Cut(140)),
+        ];
+        for (score, pv_node, tt_score, expected) in cases {
+            assert_eq!(
+                singular_verdict(score, singular_beta, beta, tt_score, pv_node, false, params),
+                expected,
+                "{score} {pv_node} {tt_score}"
             );
         }
     }
