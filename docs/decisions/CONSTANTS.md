@@ -65,7 +65,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 106 + 80 × depth | Futility margin, in centipawns: a non-PV node out of check, with alpha outside the mate and tablebase bands, whose static eval plus this is at or below alpha skips its quiet moves once something searched isn't a forced loss, each raising the fail-soft score to that value: `FutBase` (106, `tune` 0–500) and `FutMargin` (80 per ply, `tune` 10–400), both 100 until S7.2 (S6.6) | D-22 |
 | 6 | `FutMaxDepth`: the deepest depth futility pruning is tried at (S6.6); `tune`, 1–16 | D-22 |
 | 4 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7); `tune`, 2–16 | D-22 |
-| 8 | `SeMinDepth`: the shallowest depth at which the table move is tested for a singular extension, below twice the iteration's depth (S6.8); `tune`, 4–16 | D-22 |
+| 6 | `SeMinDepth`: the shallowest depth at which the table move is tested for a singular extension, below twice the iteration's depth (S6.8; 8 until S6d); `tune`, 4–16 | D-22 |
 | 3 | `SeDepthMargin`: how much shallower than the node a lower-bound or exact table entry may be and still be tested for a singular extension (S6.8); `tune`, 1–8 | D-22 |
 | 20 cp | `SeDoubleMargin`: a non-PV node's table move is extended two plies, not one, when the singular search fails more than this below the singular beta (S6b); `tune`, 0–200 | D-22 |
 | 6 | `SeDoubleLimit`: the most double extensions one path from the root may take (S6b); `tune`, 0–16, frozen in SPSA like the depth thresholds | D-22 |
