@@ -1,5 +1,7 @@
 //! Move ordering for the main search (D-21): the table move, winning captures, killers,
-//! quiets by butterfly history, losing captures, and under-promotions last.
+//! quiets by history, losing captures, and under-promotions last. A quiet's history is its
+//! butterfly entry plus its continuation-history entries after the moves one and two plies
+//! before it (S3), read through [`QuietHistory`].
 //!
 //! The primitives come from [`movegen`]: [`movegen::see`] partitions the tactical moves (a
 //! capture or a promotion) into winning (SEE ≥ 0) and losing, and [`movegen::tactical_key`]
@@ -105,6 +107,92 @@ impl ButterflyHistory {
     }
 }
 
+/// The moving piece and destination of `m` in `position`, before `m` is made: a row or column
+/// of [`ContinuationHistory`], `piece × 64 + to`, with `piece` the colour and kind together in
+/// `0..12`.
+pub(crate) fn piece_to(position: &Position, m: Move) -> usize {
+    let piece = position
+        .piece_at(m.from())
+        .map_or(0, |p| p.color.index() * 6 + p.kind.index());
+    piece * 64 + usize::from(m.to().index())
+}
+
+/// The number of [`piece_to`] values.
+const PIECE_TO: usize = 12 * 64;
+
+/// Continuation history (D-21, S3), indexed `[previous piece_to][piece_to]`: how often a quiet
+/// has cut after a given move one or two plies before it. One table serves both distances.
+/// It shares butterfly history's bonus and gravity (INVARIANT 22).
+pub(crate) struct ContinuationHistory {
+    /// Row: the earlier move's [`piece_to`]. Column: the quiet's. On the heap, about 2.4 MB.
+    table: Box<[[i32; PIECE_TO]]>,
+}
+
+impl ContinuationHistory {
+    /// An empty table: every entry 0.
+    pub(crate) fn new() -> Self {
+        Self {
+            table: vec![[0; PIECE_TO]; PIECE_TO].into_boxed_slice(),
+        }
+    }
+
+    /// Sets every entry back to 0.
+    pub(crate) fn clear(&mut self) {
+        self.table.fill([0; PIECE_TO]);
+    }
+
+    /// The entry for a quiet with `piece_to` after the earlier move `context`, or 0 without one
+    /// (the root, or a null move).
+    fn get(&self, context: Option<usize>, piece_to: usize) -> i32 {
+        context.map_or(0, |row| self.table[row][piece_to])
+    }
+
+    /// The quiet `cut` caused a cutoff at `depth` in `position`, after the moves in `tried`
+    /// failed to: for each known context, `cut` gains [`history_bonus`] and each quiet in
+    /// `tried` loses it, as [`ButterflyHistory::update`] does.
+    pub(crate) fn update(
+        &mut self,
+        contexts: [Option<usize>; 2],
+        position: &Position,
+        cut: Move,
+        tried: &[Move],
+        depth: i32,
+    ) {
+        let bonus = history_bonus(depth);
+        for row in contexts.into_iter().flatten() {
+            gravity(&mut self.table[row][piece_to(position, cut)], bonus);
+            for &m in tried {
+                if m != Move::NONE && m != cut && is_quiet(m) {
+                    gravity(&mut self.table[row][piece_to(position, m)], -bonus);
+                }
+            }
+        }
+    }
+}
+
+/// What orders the quiets at one node: butterfly history plus continuation history after the
+/// moves one and two plies before (S3). Each part stays within `±HISTORY_MAX`, so the sum stays
+/// inside the quiet band, between the killers and the losing captures.
+#[derive(Clone, Copy)]
+pub(crate) struct QuietHistory<'a> {
+    /// Butterfly history.
+    pub(crate) butterfly: &'a ButterflyHistory,
+    /// Continuation history.
+    pub(crate) continuation: &'a ContinuationHistory,
+    /// The [`piece_to`] of the moves one and two plies before the node, if known.
+    pub(crate) contexts: [Option<usize>; 2],
+}
+
+impl QuietHistory<'_> {
+    /// The quiet `m`'s history score in `position`.
+    fn get(&self, position: &Position, m: Move) -> i32 {
+        let to = piece_to(position, m);
+        self.butterfly.get(position.side_to_move(), m)
+            + self.continuation.get(self.contexts[0], to)
+            + self.continuation.get(self.contexts[1], to)
+    }
+}
+
 /// Two killer moves per ply (D-21): the last two quiets that caused a cutoff at that ply.
 pub(crate) struct Killers {
     slots: [[Move; 2]; MAX_PLY],
@@ -149,7 +237,7 @@ fn key(
     m: Move,
     tt_move: Option<Move>,
     killers: [Move; 2],
-    history: &ButterflyHistory,
+    history: &QuietHistory<'_>,
 ) -> i32 {
     if Some(m) == tt_move {
         return TT_MOVE;
@@ -172,7 +260,7 @@ fn key(
     } else if m == killers[1] {
         KILLER
     } else {
-        history.get(position.side_to_move(), m)
+        history.get(position, m)
     }
 }
 
@@ -183,7 +271,7 @@ pub(crate) fn score_moves(
     generated: &MoveList,
     tt_move: Option<Move>,
     killers: [Move; 2],
-    history: &ButterflyHistory,
+    history: &QuietHistory<'_>,
     moves: &mut [Move; MoveList::CAPACITY],
     keys: &mut [i32; MoveList::CAPACITY],
 ) -> usize {
@@ -234,7 +322,7 @@ pub(crate) fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
 /// have trained history below this node.
 pub(super) fn pick_bulk(
     position: &Position,
-    history: &ButterflyHistory,
+    history: &QuietHistory<'_>,
     moves: &mut [Move],
     keys: &mut [i32],
     i: usize,
@@ -243,10 +331,9 @@ pub(super) fn pick_bulk(
     let mut best = best_index(keys, i);
     if !*refreshed && keys[best] < KILLER {
         *refreshed = true;
-        let side = position.side_to_move();
         for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
             if is_quiet(m) {
-                *key = history.get(side, m);
+                *key = history.get(position, m);
             }
         }
         best = best_index(keys, i);
@@ -291,6 +378,7 @@ mod tests {
         let m = &list.as_slice()[..5];
         let initial = [GOOD_TACTICAL, 0, 0, 0, KILLER];
         let mut history = ButterflyHistory::new();
+        let continuation = ContinuationHistory::new();
         let mut moves = m.to_vec();
         let mut keys = initial.to_vec();
         let mut refreshed = false;
@@ -305,9 +393,14 @@ mod tests {
                 // Too late: the quiets were keyed when the first of them was picked.
                 *history.entry_mut(Color::White, m[1]) = 100;
             }
+            let view = QuietHistory {
+                butterfly: &history,
+                continuation: &continuation,
+                contexts: [None, None],
+            };
             order.push(pick_bulk(
                 &position,
-                &history,
+                &view,
                 &mut moves,
                 &mut keys,
                 i,
@@ -400,6 +493,34 @@ mod tests {
     }
 
     #[test]
+    fn continuation_history_adds_to_a_quiets_score_after_its_context() {
+        let position = Position::startpos();
+        let (cut, tried) = (find(&position, "g1f3"), find(&position, "b1c3"));
+        let butterfly = ButterflyHistory::new();
+        let mut continuation = ContinuationHistory::new();
+        // The context: some earlier move's piece_to. Any row will do.
+        let context = 5 * 64 + 12;
+        continuation.update([Some(context), None], &position, cut, &[tried, cut], 4);
+        let bonus = history_bonus(4);
+        let score = |contexts, m| {
+            QuietHistory {
+                butterfly: &butterfly,
+                continuation: &continuation,
+                contexts,
+            }
+            .get(&position, m)
+        };
+        // Read through either slot; unknown contexts add nothing.
+        assert_eq!(score([Some(context), None], cut), bonus);
+        assert_eq!(score([None, Some(context)], cut), bonus);
+        assert_eq!(score([Some(context), Some(context)], cut), 2 * bonus);
+        assert_eq!(score([Some(context), None], tried), -bonus);
+        assert_eq!(score([None, None], cut), 0);
+        // Another context learned nothing.
+        assert_eq!(score([Some(context + 1), None], cut), 0);
+    }
+
+    #[test]
     fn killers_keep_the_two_newest_distinct_quiets_per_ply() {
         let position = Position::startpos();
         let [a, b, c] = ["g1f3", "e2e4", "d2d4"].map(|uci| find(&position, uci));
@@ -437,12 +558,18 @@ mod tests {
         movegen::generate(&position, &mut generated);
         let mut moves = [Move::NONE; MoveList::CAPACITY];
         let mut keys = [0; MoveList::CAPACITY];
+        let continuation = ContinuationHistory::new();
+        let view = QuietHistory {
+            butterfly: &history,
+            continuation: &continuation,
+            contexts: [None, None],
+        };
         let count = score_moves(
             &position,
             &generated,
             Some(tt_move),
             killers,
-            &history,
+            &view,
             &mut moves,
             &mut keys,
         );
