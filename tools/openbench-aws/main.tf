@@ -62,12 +62,18 @@ resource "aws_s3_bucket_lifecycle_configuration" "ob" {
   }
 }
 
+# Everything ob-reconfigure copies to the server: the engine and book configurations, the
+# scaler and its settings (scaler.json), and any engine configurations under engines/.
 resource "aws_s3_object" "config" {
-  for_each = toset(["config.json", "Voyager.json", "8moves_v3.pgn.json", "scaler.py"])
-  bucket   = aws_s3_bucket.ob.id
-  key      = "config/${each.key}"
-  source   = "${path.module}/openbench/${each.key}"
-  etag     = filemd5("${path.module}/openbench/${each.key}")
+  for_each = setunion(
+    fileset("${path.module}/openbench", "*.json"),
+    fileset("${path.module}/openbench", "*.py"),
+    fileset("${path.module}/openbench", "engines/*.json"),
+  )
+  bucket = aws_s3_bucket.ob.id
+  key    = "config/${each.key}"
+  source = "${path.module}/openbench/${each.key}"
+  etag   = filemd5("${path.module}/openbench/${each.key}")
 }
 
 # ---------------------------------------------------------------- secrets
@@ -433,5 +439,15 @@ resource "aws_budgets_budget" "ob" {
       notification_type          = "ACTUAL"
       subscriber_email_addresses = [var.budget_email]
     }
+  }
+
+  # Forecasts warn before the month's actual spend gets there. The scaler's ledger
+  # (openbench/scaler.json) is what stops the fleet; this only sends email.
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_email]
   }
 }

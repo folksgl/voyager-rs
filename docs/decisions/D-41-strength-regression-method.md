@@ -80,6 +80,41 @@ The calibration on 2026-11-28 was an identical-engine test, which accepted H0 in
 while one worker was terminated mid-test. Then S4.9's first commit passed its non-regression
 test in 946 games. `docs/sprt.md` records both.
 
+## Amendment 2026-11-29: tighter bounds, long time controls, a higher cap, a spend guard
+
+**Amended 2026-11-29: the top-200 bounds apply, LTC presets exist, and the cap rises.** Two
+things happened: v1.0.0 measured about 3304 on CCRL Blitz (`docs/roadmap.md` § 2), and the
+project now has a budget of $X for 2026-11-30 to 2027-02-28 (D-1).
+
+- **Bounds.** CONSTANTS' tightening schedule applies inside the top 200, and Voyager's rating
+  places it at about page rank 190. So the gain bounds become `[0, 10]` and the non-regression
+  bounds `[-10, 0]` nElo.
+  - Phase 1's patches are worth about +5–25 Elo, roughly 10–50 nElo.
+  - At `[0, 20]`, a +5 Elo step passes only about half the time.
+- **Long time control.** Every test so far ran at 8+0.08. New presets play 40+0.4 at Hash 64:
+  - `ltc` (gain `[0, 10]`);
+  - `ltc-nonreg` (`[-10, 0]`);
+  - `smp-ltc` (both sides at Threads=4, Hash 256).
+
+  Time-management and extension patches are judged at both STC and LTC.
+- **The cap** rises from 20,000 to **100,000 pairs** (200,000 games).
+  - Tighter bounds need more games, and a test cut off at the old cap reads as inconclusive.
+  - The scaler takes the cap from `openbench/scaler.json`, which Terraform uploads. The value
+    baked into the server's bootstrap is now only a fallback.
+- **The nps reference is 2.1M.** This record's earlier amendment says 2,770,000. That was the
+  reference before `bench`'s depth went from 6 to 12; it was 3.39M briefly, then 2.1M from test 12
+  on (`docs/sprt.md`'s Hardware column). `openbench/Voyager.json` and `docs/sprt.md` hold the
+  current value: a c8a.12xlarge's depth-12 `bench` under full load.
+- **A spend guard.** The scaler keeps a ledger of worker vCPU-hours, priced at the Spot bid cap
+  so the estimate runs high. It holds the fleet at 0 past $X in a month or $X in the
+  window. The OpenBench budget alarm rises from $X to $X a month, and still only sends email.
+- **Unchanged:**
+  - the book;
+  - adjudication;
+  - α = β = 0.05;
+  - STC's 8+0.08 at Threads=1, Hash 16;
+  - "no functional patch merges without a passing SPRT".
+
 ## Why
 
 - SPRT guarantees statistical significance without a pre-chosen sample size, which is why virtually

@@ -161,7 +161,32 @@ status() {
     --filter '{"Tags": {"Key": "project", "Values": ["voyager-ob"]}}' \
     --query 'ResultsByTime[0].Total.UnblendedCost.Amount' --output text 2>/dev/null |
     awk '{printf "this month: $%.2f (Cost Explorer lags by up to a day)\n", $1}'
+  [ "$(server_state)" = running ] && on_server "python3 - <<'PY'
+$SPEND_REPORT
+PY" | sed 's/[[:space:]]*$//'
+  return 0
 }
+
+# Prints the scaler's spend ledger against openbench/scaler.json's caps (run on the server).
+SPEND_REPORT='
+import json, time
+try:
+    cfg = json.load(open("/opt/openbench/voyager/scaler.json"))
+except OSError:
+    cfg = {}
+try:
+    months = json.load(open("/var/lib/openbench/spend.json")).get("months", {})
+except (OSError, ValueError):
+    months = {}
+price = float(cfg.get("price_vcpu_h", 0.015))
+month = time.strftime("%Y-%m", time.gmtime())
+start = str(cfg.get("window_start", "0000-00"))
+window = sum(h for m, h in months.items() if m >= start)
+cap = lambda key: ("$%.0f" % cfg[key]) if cfg.get(key) else "none"
+print("fleet spend (the scaler'"'"'s guard, at $%.4f/vCPU-h): this month $%.2f, cap %s; since %s $%.2f, cap %s"
+      % (price, months.get(month, 0.0) * price, cap("monthly_cap_usd"), start, window * price,
+         cap("window_cap_usd")))
+'
 
 # The bench a pushed branch's head commit records in its message (D-39).
 branch_bench() {

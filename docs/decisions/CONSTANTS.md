@@ -90,9 +90,12 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 
 | Value | Meaning | Owner |
 | --- | --- | --- |
-| `[0, 20]` / `[-20, 0]` | SPRT bounds for gainers / non-regressions, in **normalized** Elo (OpenBench's pentanomial SPRT; fastchess `model=normalized` locally), α = β = 0.05. Amended 2026-11-28 from logistic `[0, 10]` / `[-10, 0]`, the same resolution at Voyager's draw rate | D-41 |
-| `[0, 10]` / `[-10, 0]`, then `[0, 6]` / `[-6, 2]` (nElo) | Tightened bounds inside the top 200, then the top 30 (the logistic `[0, 5]`, `[0, 3]` rescaled by about 2.2) | D-41 |
-| ~8s + 0.08s | STC self-play time control, adjudication on | D-41 |
+| `[0, 10]` / `[-10, 0]` | SPRT bounds for gainers / non-regressions, in **normalized** Elo (OpenBench's pentanomial SPRT; fastchess `model=normalized` locally), α = β = 0.05. Amended 2026-11-29 from `[0, 20]` / `[-20, 0]`: the top-200 step of the schedule below, at about 3304 CCRL Blitz. (Amended 2026-11-28 from logistic `[0, 10]` / `[-10, 0]`, the same resolution at Voyager's draw rate.) | D-41 |
+| `[0, 6]` / `[-6, 2]` (nElo) | The next tightening, inside the top 30 (the logistic `[0, 3]` rescaled by about 2.2) | D-41 |
+| 100,000 pairs | SPRT cap: the scaler finishes a test at 200,000 games without a verdict and it is reported as inconclusive (`openbench/scaler.json`). Amended 2026-11-29 from 20,000 pairs | D-41 |
+| ~8s + 0.08s, Hash 16 | STC self-play time control, adjudication on | D-41 |
+| 40s + 0.4s, Hash 64 | LTC self-play time control (`ltc`, `ltc-nonreg`; `smp-ltc` at Threads=4, Hash 256), the same bounds and adjudication. Added 2026-11-29 | D-41 |
+| $X a month, $X in the window | The scaler's spend caps (`openbench/scaler.json`): the $X budget for 2026-11-30 to 2027-02-28, less about $X of fixed costs. Added 2026-11-29 | D-41, D-1 |
 | 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
 | draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |
 | 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs`, searched to depth 12 (`bench::DEPTH`; 6 until version 0.2.0) in a 16 MiB table (`bench::HASH_MB`) cleared before each position | D-39 |

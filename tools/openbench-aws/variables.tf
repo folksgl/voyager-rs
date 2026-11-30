@@ -30,9 +30,9 @@ variable "budget_email" {
 }
 
 variable "budget_usd" {
-  description = "Monthly budget for everything tagged project=voyager-ob."
+  description = "Monthly budget alarm for everything tagged project=voyager-ob: the $X window's $X a month (docs/roadmap.md, section 6). It only sends email; openbench/scaler.json's caps stop the fleet."
   type        = number
-  default     = 30
+  default     = 400
 }
 
 variable "openbench_ref" {

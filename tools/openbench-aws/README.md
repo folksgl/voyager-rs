@@ -7,7 +7,7 @@ plus Spot workers that exist only while a test is active. One test spreads over 
 
 ```
 you ──ssm port-forward──> server (t4g.small, private, gunicorn + SQLite)
-                              │ ob-scaler every 2 min: active test? → workers 5, else 0
+                              │ ob-scaler every 2 min: active test, under the spend caps? → workers 5, else 0
                               │                        idle 2 h?    → the server stops itself
         Spot workers (c8a/c7a.12xlarge, 0..5) ──HTTP inside the VPC──> server
 ```
@@ -64,10 +64,23 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     S3 and `ob reconfigure` imports it:
     - `Voyager.json`: the engine and its presets, imported with `manage.py import_engines`;
     - `8moves_v3.pgn.json`: the book, pinned by its sha;
-    - `config.json`: the pinned client and fastchess refs, login required.
-- **Scaler** (`openbench/scaler.py`, a systemd timer):
-  - Sets the worker group to 5 while any test is approved and unfinished, and to 0 otherwise.
-  - Finishes an SPRT at 40,000 games, D-41's cap, which OpenBench doesn't enforce.
+    - `config.json`: the pinned client and fastchess refs, login required;
+    - `scaler.py` and `scaler.json`: the scaler and its settings.
+- **Scaler** (`openbench/scaler.py`, a systemd timer, settings in `openbench/scaler.json`):
+  - Sets the worker group to `workers` (5) while any test is approved and unfinished, and to 0
+    otherwise.
+  - Finishes an SPRT at `max_games` (200,000 games, D-41's cap of 100,000 pairs), which
+    OpenBench doesn't enforce.
+  - **Spend guard.**
+    - It keeps a ledger of the workers' vCPU-hours (`/var/lib/openbench/spend.json`), priced at
+      `price_vcpu_h`. That is the Spot bid cap, so the estimate runs high.
+    - It holds the workers at 0 once the month reaches `monthly_cap_usd` ($X), or the total
+      since `window_start` reaches `window_cap_usd` ($X: the $X budget less about $X of
+      fixed costs; `docs/roadmap.md` section 6).
+    - A held test stays queued and doesn't keep the server awake.
+    - `ob status` prints the ledger next to Cost Explorer's figure.
+    - To spend past a cap, raise it in `scaler.json` deliberately, then `terraform apply` and
+      `ob reconfigure`.
   - Forgets dead machines.
   - Stops the server after 2 h with no test and no UI request.
 - **Workers** (`worker-bootstrap.sh.tftpl`):
@@ -102,15 +115,18 @@ The stack holds:
 - the worker launch template and Auto Scaling group;
 - S3 for the configuration and backups;
 - Parameter Store entries for the admin, worker and GitHub secrets;
-- a $X/month budget on `project=voyager-ob`.
+- a $X/month budget alarm on `project=voyager-ob` (email only, at 50/80/100% actual and 100%
+  forecast; the scaler's guard is what stops the fleet).
 
 Voyager can be built by OpenBench only from commits after 2026-11-28, which is when
 voyager-nnue became a pinned git dependency and the Makefile appeared.
 
 ## Changing things
 
-- **Engine presets, the book, the scaler:** edit `openbench/`, then `terraform apply`, then
-  `ob reconfigure`.
+- **Engine presets, the book, the scaler and its settings:** edit `openbench/`, then
+  `terraform apply`, then `ob reconfigure`.
+  - `scaler.json` overrides the `OB_WORKERS` and `OB_MAX_GAMES` values that the server's systemd
+    unit was bootstrapped with. Changing either needs no hand edit.
 - **Bootstraps:**
   - Workers pick up a new launch template version at their next launch.
   - The server never gets replaced: `ignore_changes` covers its AMI and user data, because its

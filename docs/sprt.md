@@ -13,7 +13,7 @@ a typical SPRT takes minutes.
 ```sh
 git push origin my-patch                                    # OpenBench builds from GitHub
 tools/openbench-aws/ob up                                   # start the server if it stopped
-tools/openbench-aws/ob test --dev my-patch --preset nonreg  # or default (gain); base is main
+tools/openbench-aws/ob test --dev my-patch --preset nonreg  # or default (gain), ltc, ltc-nonreg; base is main
 tools/openbench-aws/ob ui                                   # watch at http://localhost:8000
 tools/openbench-aws/ob results                              # read finished tests and tunes
 ```
@@ -22,7 +22,9 @@ Both branch heads need a `Bench:` line. The presets in `tools/openbench-aws/open
 carry every setting below (`smp` plays the branch at Threads=4 against `main` at Threads=1), and
 `tools/openbench-aws/README.md` has the rest. Use `default` (gain) for a patch meant to gain and
 `nonreg` for one that must only not lose, such as a refactor that moves `bench` or a feature
-invisible at these settings.
+invisible at these settings. Time-management and extension patches also run `ltc` (or
+`ltc-nonreg`) after passing at STC. `smp-ltc` plays both sides at Threads=4, for patches to
+the parallel search.
 
 `examples/sprt.rs` drives `fastchess` locally with the same settings fixed (`--dry-run` prints
 the command). It is for checking the harness only.
@@ -32,14 +34,15 @@ the command). It is for checking the harness only.
 | Setting | Value |
 | --- | --- |
 | Tool | OpenBench at `8b53673` (its client builds fastchess `87bf681`, AndyGrant's fork) |
-| Time control | 8 s + 0.08 s at the reference speed, 2.1M nps: a c8a.12xlarge's depth-12 `bench` under full load. OpenBench scales each worker's clock by its own bench, plus its 250 ms margin. 1 thread and 16 MiB hash per engine |
-| Bounds | gain `[0, 20]`, non-regression `[-20, 0]`, **normalized** Elo, pentanomial. At Voyager's draw rates one logistic Elo is 1.65–2.2 nElo, so `[0, 20]` is about `[0, 10–12]` Elo |
+| Time control | STC: 8 s + 0.08 s at the reference speed, 2.1M nps: a c8a.12xlarge's depth-12 `bench` under full load. OpenBench scales each worker's clock by its own bench, plus its 250 ms margin. 1 thread and 16 MiB hash per engine. LTC (`ltc`, `ltc-nonreg`): 40 s + 0.4 s, 64 MiB hash. `smp-ltc`: LTC with both engines at 4 threads and 256 MiB |
+| Bounds | gain `[0, 10]`, non-regression `[-10, 0]`, **normalized** Elo, pentanomial (`[0, 20]` / `[-20, 0]` until 2026-11-29; D-41's 2026-11-29 amendment). At Voyager's draw rates one logistic Elo is 1.65–2.2 nElo, so `[0, 10]` is about `[0, 5–6]` Elo |
 | Error rates | α = β = 0.05 (LLR bounds ±2.94) |
 | Openings | `8moves_v3.pgn`, random order, each opening played twice with colours reversed |
 | Adjudication | draw after move 40 once 8 consecutive moves score within 10 cp; resign once 3 consecutive moves score ≥ 600 cp for both engines |
 | Concurrency | one game per physical core: 48 on each c8a.12xlarge worker (no SMT), up to 5 workers |
 | Hardware | c8a (AMD EPYC 9R45, Zen 5) Spot workers. Both engines always share a machine |
-| Cap | 20,000 pairs (40,000 games), enforced by the OpenBench scaler; hitting it is reported as inconclusive |
+| Cap | 100,000 pairs (200,000 games), enforced by the OpenBench scaler from `openbench/scaler.json`; hitting it is reported as inconclusive (20,000 pairs until 2026-11-29) |
+| Spend | the scaler holds the workers at 0 past $X in a month or $X since November 2026 (`openbench/scaler.json`; the $X budget, `docs/roadmap.md` § 6). `ob status` shows its estimate |
 
 **Keep the reference calibrated.** After each test, compare the workers' bench nps (OpenBench's
 machine `base_mnps`) with the 2.1M reference. A change to `bench` that moves its per-position
@@ -90,7 +93,9 @@ Tests 1 and 3 are harness calibrations (an engine against itself, expected H0). 
 | 2026-11-29 | S7.4 `0faecc8`: Syzygy via `pyrrhic-rs`, no tables on the workers (test 18) | `46a875e` | nonreg `[−20, 0]` | 2,244 | −0.5 ± 8.3 | +3.41 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
 **Released as 1.0.0 after test 18** (2026-11-29, `docs/releasing.md`). The next release's ~30 Elo
-count (D-45) starts with test 19.
+count (D-45) starts with the first patch test after it. OpenBench tests 19–28 were the
+performance profile's fixed-games gauntlet against Stash. They tested no patch, so they are
+recorded in `perf-profile/elo/`, not here.
 
 ## SPSA runs (D-29)
 

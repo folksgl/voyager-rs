@@ -8,7 +8,8 @@ built by CI from a tag, and checked before anyone can download it.
 When the gain tests that passed since the last release add up to more than about **30 Elo**
 (D-45). Read them off `docs/sprt.md`'s results table, from the row after the last
 `Released as` marker:
-- count the gain SPRTs (`gain [0, 20]`, verdict H1) at Threads=1;
+- count the gain SPRTs (gain bounds, verdict H1: `[0, 20]` until 2026-11-29, `[0, 10]` since) at
+  Threads=1;
 - leave out the non-regression tests, the failed tests, and SMP tests that measure Threads=4
   against Threads=1;
 - self-play gains overstate gains against other engines and don't add up exactly. "About 30" is
