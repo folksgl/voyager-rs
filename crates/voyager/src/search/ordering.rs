@@ -1,12 +1,18 @@
 //! Move ordering for the main search (D-21): the table move, winning captures, killers,
 //! quiets by history, losing captures, and under-promotions last. A quiet's history is its
 //! butterfly entry plus its continuation-history entries after the moves one and two plies
-//! before it (S3), read through [`QuietHistory`].
+//! before it (S3). A capture's or queen promotion's is its capture-history entry (S5). Both are
+//! read through [`OrderingHistory`].
 //!
 //! The primitives come from [`movegen`]: [`movegen::see`] partitions the tactical moves (a
-//! capture or a promotion) into winning (SEE ≥ 0) and losing, and [`movegen::tactical_key`]
-//! orders each part. SEE never filters a move here: a losing capture is still searched, after
-//! the quiets. Filtering is quiescence's (D-20).
+//! capture or a promotion) into winning (SEE ≥ 0) and losing, and [`movegen::tactical_key`],
+//! weighted so that capture history can outweigh the attacker but not the victim, plus capture
+//! history orders each part. SEE never filters a move here: a losing capture is still searched,
+//! after the quiets. Filtering is quiescence's (D-20).
+//!
+//! Neither history is read at node entry. The bulk pick ([`pick_bulk`]) adds capture history
+//! once the table move is behind it, and keys the quiets once the killers are, which are the
+//! moments a staged picker would generate each (INVARIANT 11).
 //!
 //! History is learned state, so it lives in the thread's [`ThreadData`](super::ThreadData)
 //! (D-24) next to the killers. One scale governs every history update (INVARIANT 22):
@@ -40,6 +46,11 @@ const BAD_TACTICAL: i32 = -(1 << 28);
 /// The key of every under-promotion, capturing or not: last.
 const UNDER_PROMOTION: i32 = -(1 << 29);
 
+/// The weight of [`movegen::tactical_key`] in a tactical move's key (CONSTANTS, D-21, S5). One
+/// victim step of the key (8) is then [`HISTORY_MAX`]: capture history can outweigh the attacker
+/// entirely, and at saturation can only tie a capture of the next victim.
+const CAPTURE_KEY_SCALE: i32 = 2_048;
+
 /// The history bonus for a cutoff found at `depth` (INVARIANT 22): `16 × depth²`, capped at
 /// [`HISTORY_BONUS_MAX`]. A move that failed to cut is penalized by the same amount.
 pub(crate) fn history_bonus(depth: i32) -> i32 {
@@ -58,6 +69,12 @@ fn gravity(entry: &mut i32, bonus: i32) {
 /// en passant is a capture.
 pub(crate) const fn is_quiet(m: Move) -> bool {
     !m.is_capture() && !m.is_promotion()
+}
+
+/// Whether `m` is a tactical move that capture history orders (S5): a capture or a queen
+/// promotion. An under-promotion ranks last whatever happens, so it has no history.
+pub(crate) fn is_keyed_tactical(m: Move) -> bool {
+    !is_quiet(m) && m.promotion().is_none_or(|kind| kind == PieceKind::Queen)
 }
 
 /// Butterfly history (D-21), indexed `[side][from][to]` (INVARIANT 22): how often each quiet
@@ -170,27 +187,100 @@ impl ContinuationHistory {
     }
 }
 
-/// What orders the quiets at one node: butterfly history plus continuation history after the
-/// moves one and two plies before (S3). Each part stays within `±HISTORY_MAX`, so the sum stays
-/// inside the quiet band, between the killers and the losing captures.
+/// The number of capture-history columns: the victim's [`PieceKind::index`], pawn to queen, and
+/// the king's, which no capture takes, for a queen promotion that captures nothing.
+const VICTIMS: usize = 6;
+
+/// Capture history (D-21, S5), indexed `[piece_to][victim]`: how often a capture or queen
+/// promotion has caused a cutoff, by the piece that made it, where it went and what it took.
+/// It shares the quiet tables' bonus and gravity (INVARIANT 22).
+pub(crate) struct CaptureHistory {
+    /// Row: the move's [`piece_to`]. Column: the victim, as [`VICTIMS`] describes. On the heap,
+    /// about 18 KB.
+    table: Box<[[i32; VICTIMS]]>,
+}
+
+impl CaptureHistory {
+    /// An empty table: every entry 0.
+    pub(crate) fn new() -> Self {
+        Self {
+            table: vec![[0; VICTIMS]; PIECE_TO].into_boxed_slice(),
+        }
+    }
+
+    /// Sets every entry back to 0.
+    pub(crate) fn clear(&mut self) {
+        self.table.fill([0; VICTIMS]);
+    }
+
+    /// The entry of the tactical move `m` in `position`, before `m` is made.
+    pub(crate) fn get(&self, position: &Position, m: Move) -> i32 {
+        let (row, column) = Self::index(position, m);
+        self.table[row][column]
+    }
+
+    /// The move `cut` caused a cutoff at `depth` in `position`, after the moves in `tried`
+    /// failed to. `cut` gains [`history_bonus`] if it is a capture or a queen promotion
+    /// ([`is_keyed_tactical`]), and each such move in `tried` loses it, whatever `cut` was.
+    /// Anything else in `tried`, including [`Move::NONE`], is skipped.
+    pub(crate) fn update(&mut self, position: &Position, cut: Move, tried: &[Move], depth: i32) {
+        let bonus = history_bonus(depth);
+        if is_keyed_tactical(cut) {
+            gravity(self.entry_mut(position, cut), bonus);
+        }
+        for &m in tried {
+            if m != Move::NONE && m != cut && is_keyed_tactical(m) {
+                gravity(self.entry_mut(position, m), -bonus);
+            }
+        }
+    }
+
+    fn entry_mut(&mut self, position: &Position, m: Move) -> &mut i32 {
+        let (row, column) = Self::index(position, m);
+        &mut self.table[row][column]
+    }
+
+    fn index(position: &Position, m: Move) -> (usize, usize) {
+        let victim =
+            movegen::captured_kind(position, m).map_or(PieceKind::King.index(), PieceKind::index);
+        (piece_to(position, m), victim)
+    }
+}
+
+/// What orders the moves at one node beyond their bands: butterfly history plus continuation
+/// history after the moves one and two plies before (S3) for a quiet, and capture history for a
+/// capture or queen promotion (S5). Each part stays within `±HISTORY_MAX`, so a quiet's sum
+/// stays inside the quiet band, between the killers and the losing captures, and a tactical
+/// move's key stays inside its own band.
 #[derive(Clone, Copy)]
-pub(crate) struct QuietHistory<'a> {
+pub(crate) struct OrderingHistory<'a> {
     /// Butterfly history.
     pub(crate) butterfly: &'a ButterflyHistory,
     /// Continuation history.
     pub(crate) continuation: &'a ContinuationHistory,
+    /// Capture history.
+    pub(crate) captures: &'a CaptureHistory,
     /// The [`piece_to`] of the moves one and two plies before the node, if known.
     pub(crate) contexts: [Option<usize>; 2],
 }
 
-impl QuietHistory<'_> {
+impl OrderingHistory<'_> {
     /// The quiet `m`'s history score in `position`.
-    fn get(&self, position: &Position, m: Move) -> i32 {
+    fn quiet(&self, position: &Position, m: Move) -> i32 {
         let to = piece_to(position, m);
         self.butterfly.get(position.side_to_move(), m)
             + self.continuation.get(self.contexts[0], to)
             + self.continuation.get(self.contexts[1], to)
     }
+}
+
+/// Which histories [`pick_bulk`] has read at one node so far. Both start unread.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct LateReads {
+    /// Capture history, added to the tactical moves' keys once the table move is taken.
+    pub(crate) tacticals: bool,
+    /// Quiet history, which keys the quiets once the killers are taken.
+    pub(crate) quiets: bool,
 }
 
 /// Two killer moves per ply (D-21): the last two quiets that caused a cutoff at that ply.
@@ -227,17 +317,17 @@ impl Killers {
     }
 }
 
-/// The ordering key of the pseudo-legal `m` (D-21). Higher sorts first, and the bands are
-/// disjoint: the table move; captures and queen promotions with SEE ≥ 0, by
-/// [`movegen::tactical_key`]; the two killers, newest first; the other quiets by history,
-/// within `±HISTORY_MAX`; captures and queen promotions with SEE < 0, by the same key; and
-/// under-promotions.
+/// The ordering key of the pseudo-legal `m` (D-21) at node entry. Higher sorts first, and the
+/// bands are disjoint: the table move; captures and queen promotions with SEE ≥ 0, by
+/// [`movegen::tactical_key`] × [`CAPTURE_KEY_SCALE`]; the two killers, newest first; the other
+/// quiets by history, within `±HISTORY_MAX`; captures and queen promotions with SEE < 0, by
+/// the same key; and under-promotions. Capture history is added later, by [`pick_bulk`].
 fn key(
     position: &Position,
     m: Move,
     tt_move: Option<Move>,
     killers: [Move; 2],
-    history: &QuietHistory<'_>,
+    history: &OrderingHistory<'_>,
 ) -> i32 {
     if Some(m) == tt_move {
         return TT_MOVE;
@@ -253,14 +343,14 @@ fn key(
         } else {
             BAD_TACTICAL
         };
-        return base + movegen::tactical_key(position, m);
+        return base + movegen::tactical_key(position, m) * CAPTURE_KEY_SCALE;
     }
     if m == killers[0] {
         KILLER + 1
     } else if m == killers[1] {
         KILLER
     } else {
-        history.get(position, m)
+        history.quiet(position, m)
     }
 }
 
@@ -271,7 +361,7 @@ pub(crate) fn score_moves(
     generated: &MoveList,
     tt_move: Option<Move>,
     killers: [Move; 2],
-    history: &QuietHistory<'_>,
+    history: &OrderingHistory<'_>,
     moves: &mut [Move; MoveList::CAPACITY],
     keys: &mut [i32; MoveList::CAPACITY],
 ) -> usize {
@@ -311,29 +401,42 @@ pub(crate) fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
     take(moves, keys, i, best)
 }
 
-/// The main search's bulk pick (D-14, D-21): [`pick`], except that the quiets read history
-/// late. The first time the best remaining key falls below the killers, every quiet still in
-/// `moves[i..]` is keyed again from `history` as it stands now, and `refreshed` is set. The
-/// table move and the killers have all been taken by then, because their keys are higher, so
-/// every quiet left is in the history band.
+/// The main search's bulk pick (D-14, D-21): [`pick`], except that history is read late, and
+/// `read` records which reads have happened.
+/// - The first time the best remaining key falls below the table move's, capture history is
+///   added to every capture and queen promotion still in `moves[i..]` (S5). The table move has
+///   been taken by then, because its key is higher, so every tactical move left is keyed by its
+///   band and [`movegen::tactical_key`] alone.
+/// - The first time it falls below the killers, every quiet still in `moves[i..]` is keyed again
+///   from quiet history as it stands now. The killers have all been taken by then, so every
+///   quiet left is in the history band.
 ///
-/// The late read is what lets the staged picker match this sequence exactly (INVARIANT 11).
-/// The picker can't key a quiet before it generates it, and by then the moves searched first
+/// The late reads are what let the staged picker match this sequence exactly (INVARIANT 11).
+/// The picker can't key a move before it generates it, and by then the moves searched first
 /// have trained history below this node.
 pub(super) fn pick_bulk(
     position: &Position,
-    history: &QuietHistory<'_>,
+    history: &OrderingHistory<'_>,
     moves: &mut [Move],
     keys: &mut [i32],
     i: usize,
-    refreshed: &mut bool,
+    read: &mut LateReads,
 ) -> Move {
     let mut best = best_index(keys, i);
-    if !*refreshed && keys[best] < KILLER {
-        *refreshed = true;
+    if !read.tacticals && keys[best] < TT_MOVE {
+        read.tacticals = true;
+        for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
+            if is_keyed_tactical(m) {
+                *key += history.captures.get(position, m);
+            }
+        }
+        best = best_index(keys, i);
+    }
+    if !read.quiets && keys[best] < KILLER {
+        read.quiets = true;
         for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
             if is_quiet(m) {
-                *key = history.get(position, m);
+                *key = history.quiet(position, m);
             }
         }
         best = best_index(keys, i);
@@ -379,9 +482,10 @@ mod tests {
         let initial = [GOOD_TACTICAL, 0, 0, 0, KILLER];
         let mut history = ButterflyHistory::new();
         let continuation = ContinuationHistory::new();
+        let captures = CaptureHistory::new();
         let mut moves = m.to_vec();
         let mut keys = initial.to_vec();
-        let mut refreshed = false;
+        let mut read = LateReads::default();
         let mut order = Vec::new();
         for i in 0..5 {
             if i == 2 {
@@ -393,21 +497,17 @@ mod tests {
                 // Too late: the quiets were keyed when the first of them was picked.
                 *history.entry_mut(Color::White, m[1]) = 100;
             }
-            let view = QuietHistory {
+            let view = OrderingHistory {
                 butterfly: &history,
                 continuation: &continuation,
+                captures: &captures,
                 contexts: [None, None],
             };
             order.push(pick_bulk(
-                &position,
-                &view,
-                &mut moves,
-                &mut keys,
-                i,
-                &mut refreshed,
+                &position, &view, &mut moves, &mut keys, i, &mut read,
             ));
         }
-        assert!(refreshed);
+        assert!(read.quiets);
         assert_eq!(order, [m[0], m[4], m[3], m[2], m[1]]);
 
         // `pick` never reads history: the stable sort of the initial keys.
@@ -415,6 +515,168 @@ mod tests {
         let mut keys = initial.to_vec();
         let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
         assert_eq!(order, [m[0], m[4], m[1], m[2], m[3]]);
+    }
+
+    /// The generated moves of `position` and the ordering keys `score_moves` gives them, with
+    /// `tt_move`, no killers and empty histories.
+    fn entry_keys(position: &Position, tt_move: Option<Move>) -> (Vec<Move>, Vec<i32>) {
+        let mut generated = MoveList::new();
+        movegen::generate(position, &mut generated);
+        let (butterfly, continuation, captures) = (
+            ButterflyHistory::new(),
+            ContinuationHistory::new(),
+            CaptureHistory::new(),
+        );
+        let view = OrderingHistory {
+            butterfly: &butterfly,
+            continuation: &continuation,
+            captures: &captures,
+            contexts: [None, None],
+        };
+        let mut moves = [Move::NONE; MoveList::CAPACITY];
+        let mut keys = [0; MoveList::CAPACITY];
+        let count = score_moves(
+            position,
+            &generated,
+            tt_move,
+            [Move::NONE; 2],
+            &view,
+            &mut moves,
+            &mut keys,
+        );
+        (moves[..count].to_vec(), keys[..count].to_vec())
+    }
+
+    /// Four captures of the e5 queen (by the d4 and f4 pawns, the c4 knight and the e1 queen)
+    /// and the d4 pawn's capture of the c5 rook. All five win by SEE.
+    const CAPTURES: &str = "4k3/8/8/2r1q3/2NP1P2/8/8/4QK2 w - - 0 1";
+
+    #[test]
+    fn the_bulk_pick_adds_capture_history_once_the_table_move_is_taken() {
+        let position = fen::parse(CAPTURES).unwrap();
+        let mv = |uci| find(&position, uci);
+        let tt_move = mv("f1g1");
+        let (mut moves, mut keys) = entry_keys(&position, Some(tt_move));
+        let (butterfly, continuation) = (ButterflyHistory::new(), ContinuationHistory::new());
+        let mut captures = CaptureHistory::new();
+        let mut read = LateReads::default();
+        let mut order = Vec::new();
+        for i in 0..6 {
+            if i == 1 {
+                // What the table move's search taught capture history: enough for queen takes
+                // queen to pass both pawns that take it, not enough for pawn takes rook to.
+                *captures.entry_mut(&position, mv("e1e5")) = 10_000;
+                *captures.entry_mut(&position, mv("d4c5")) = 16_000;
+            }
+            if i == 2 {
+                // Too late: the tactical moves were keyed when the first of them was picked.
+                *captures.entry_mut(&position, mv("c4e5")) = HISTORY_MAX;
+            }
+            let view = OrderingHistory {
+                butterfly: &butterfly,
+                continuation: &continuation,
+                captures: &captures,
+                contexts: [None, None],
+            };
+            order.push(pick_bulk(
+                &position, &view, &mut moves, &mut keys, i, &mut read,
+            ));
+            // The table move is taken without reading anything.
+            assert_eq!(read.tacticals, i >= 1, "pick {i}");
+        }
+        // The two pawns that take the queen tie, and keep generation order.
+        let generated: Vec<Move> = entry_keys(&position, None).0;
+        let pawns: Vec<Move> = generated
+            .iter()
+            .copied()
+            .filter(|&m| m == mv("d4e5") || m == mv("f4e5"))
+            .collect();
+        let expected = [
+            tt_move,
+            mv("e1e5"),
+            pawns[0],
+            pawns[1],
+            mv("d4c5"),
+            mv("c4e5"),
+        ];
+        assert_eq!(order, expected);
+        assert!(!read.quiets);
+
+        // Without a table move, the first pick reads capture history: as if at node entry.
+        let (mut moves, mut keys) = entry_keys(&position, None);
+        let view = OrderingHistory {
+            butterfly: &butterfly,
+            continuation: &continuation,
+            captures: &captures,
+            contexts: [None, None],
+        };
+        let mut read = LateReads::default();
+        let first = pick_bulk(&position, &view, &mut moves, &mut keys, 0, &mut read);
+        assert!(read.tacticals);
+        assert_eq!(first, mv("c4e5"));
+    }
+
+    #[test]
+    fn capture_history_outweighs_the_attacker_but_not_the_victim() {
+        // `tactical_key` lies within [−5, 88].
+        const LOWEST: i32 = -5 * CAPTURE_KEY_SCALE - HISTORY_MAX;
+        const HIGHEST: i32 = 88 * CAPTURE_KEY_SCALE + HISTORY_MAX;
+        let position = fen::parse(CAPTURES).unwrap();
+        let (moves, keys) = entry_keys(&position, None);
+        let key = |uci: &str| keys[moves.iter().position(|m| m.to_string() == uci).unwrap()];
+        // Queen takes queen, with history worth more than four attacker steps, passes pawn
+        // takes queen; pawn takes rook, at saturation, only ties it.
+        assert!(key("e1e5") + 4 * CAPTURE_KEY_SCALE + 1 > key("d4e5"));
+        assert_eq!(key("d4c5") + HISTORY_MAX, key("d4e5"));
+
+        // Whatever its history, a tactical move stays in its band.
+        const {
+            assert!(GOOD_TACTICAL + HIGHEST < TT_MOVE);
+            assert!(GOOD_TACTICAL + LOWEST > KILLER + 1);
+            // Below the lowest quiet: three tables at their floor.
+            assert!(BAD_TACTICAL + HIGHEST < -3 * HISTORY_MAX);
+            assert!(BAD_TACTICAL + LOWEST > UNDER_PROMOTION);
+        };
+    }
+
+    #[test]
+    fn capture_history_rewards_a_tactical_cut_and_penalizes_the_tacticals_tried() {
+        let position = fen::parse("4k3/1P6/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        let [capture, promotion, under, quiet] =
+            ["e4d5", "b7b8q", "b7b8n", "e1d1"].map(|uci| find(&position, uci));
+        let bonus = history_bonus(3);
+
+        // A capture cuts after a queen promotion, an under-promotion and a quiet failed to.
+        let mut captures = CaptureHistory::new();
+        captures.update(
+            &position,
+            capture,
+            &[Move::NONE, promotion, under, quiet],
+            3,
+        );
+        assert_eq!(captures.get(&position, capture), bonus);
+        // The under-promotion shares the queen promotion's entry, but isn't trained: the entry
+        // took one penalty, not two.
+        assert_eq!(captures.get(&position, promotion), -bonus);
+
+        // A quiet cut rewards nothing here, and still penalizes the tactical moves tried.
+        let mut captures = CaptureHistory::new();
+        captures.update(&position, quiet, &[capture, promotion], 3);
+        assert_eq!(captures.get(&position, capture), -bonus);
+        assert_eq!(captures.get(&position, promotion), -bonus);
+
+        // An under-promotion that cuts trains nothing.
+        let mut captures = CaptureHistory::new();
+        captures.update(&position, under, &[], 3);
+        assert_eq!(captures.get(&position, promotion), 0);
+
+        // The victim is its own axis: the same pawn move taking a knight is untouched.
+        captures.update(&position, capture, &[], 3);
+        let knight = fen::parse("4k3/8/8/3n4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        assert_eq!(captures.get(&knight, find(&knight, "e4d5")), 0);
+
+        captures.clear();
+        assert_eq!(captures.get(&position, capture), 0);
     }
 
     #[test]
@@ -502,13 +764,15 @@ mod tests {
         let context = 5 * 64 + 12;
         continuation.update([Some(context), None], &position, cut, &[tried, cut], 4);
         let bonus = history_bonus(4);
+        let captures = CaptureHistory::new();
         let score = |contexts, m| {
-            QuietHistory {
+            OrderingHistory {
                 butterfly: &butterfly,
                 continuation: &continuation,
+                captures: &captures,
                 contexts,
             }
-            .get(&position, m)
+            .quiet(&position, m)
         };
         // Read through either slot; unknown contexts add nothing.
         assert_eq!(score([Some(context), None], cut), bonus);
@@ -559,9 +823,11 @@ mod tests {
         let mut moves = [Move::NONE; MoveList::CAPACITY];
         let mut keys = [0; MoveList::CAPACITY];
         let continuation = ContinuationHistory::new();
-        let view = QuietHistory {
+        let captures = CaptureHistory::new();
+        let view = OrderingHistory {
             butterfly: &history,
             continuation: &continuation,
+            captures: &captures,
             contexts: [None, None],
         };
         let count = score_moves(

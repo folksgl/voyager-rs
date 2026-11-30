@@ -42,6 +42,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ~32 KB / thread | Butterfly history | D-21 |
 | 128 KB / thread | Pawn correction history: 2 × 16,384 `i32` entries in 1/256 cp, indexed by side to move and the pawn key's low 14 bits; a correction is at most ±64 cp, and an update weighs `depth + 1` (at most 16) parts in 256 (S4) | D-22 |
 | ~2.4 MB / thread | Continuation history, `[previous piece][previous to][piece][to]` as `i32`, read at one and two plies (S3) | D-21 |
+| ~18 KB / thread | Capture history, `[piece][to][captured kind]` as `i32`: 768 × 6, the king's column standing for a queen promotion that captures nothing (S5) | D-21 |
 | 2 bytes | Mailbox element, `Option<Piece>` via a `PieceKind` niche — 128 B, two cache lines | D-6 |
 | 256 | Move-list bound (pseudo-legal; the quoted 218 is the *legal* maximum and not the relevant bound) | D-15 |
 
@@ -71,7 +72,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |
-| 2³⁰ / 2²⁸ + key / 2²⁷ + 1, 2²⁷ / history / −2²⁸ + key / −2²⁹ | Ordering bands, high first: table move; SEE ≥ 0 capture or queen promotion, by `tactical_key`; killers, newest first; other quiets by history; SEE < 0 capture or queen promotion; under-promotion. Ties in generation order (S4.7) | D-21 |
+| 2³⁰ / 2²⁸ + key / 2²⁷ + 1, 2²⁷ / history / −2²⁸ + key / −2²⁹ | Ordering bands, high first: table move; SEE ≥ 0 capture or queen promotion, by its key; killers, newest first; other quiets by history; SEE < 0 capture or queen promotion; under-promotion. Ties in generation order (S4.7). A tactical move's key is `tactical_key` × 2,048 plus capture history (S5) | D-21 |
+| 2,048 | `CAPTURE_KEY_SCALE`: the weight of `tactical_key` in a tactical move's key, so one victim step (8) equals `HISTORY_MAX`; capture history can outweigh the attacker and at most tie the next victim (S5) | D-21 |
 | `remaining / 20 + increment / 2` | Base time allocation (`movestogo` divides instead of 20, clamped to 1–20). The soft limit is `TmSoftPct` (60%, `tune` 20–100) of it; the hard limit `TmHardPct` (200%, `tune` 100–500) of it, at most `TmMaxPct` (80%, `tune` 30–95) of the remaining time; both less `Move Overhead`. Until S1.1 (2026-11-30), soft = hard = the base | D-31 |
 | 140%, −15 per iteration, ≥ 70% | Best-move stability's scale on the soft limit after each completed iteration: `TmStabMax` (140%, `tune` 50–300) just after the best move changed, `TmStabStep` (15 points, `tune` 0–50) less per further iteration it holds, at least `TmStabMin` (70%, `tune` 20–100). Never past the hard limit; `movetime` is never scaled. Stubbed at 1.0 until S1.2 (2026-11-30) | D-31 |
 | (150% − share) × 135% | Node-fraction scale on the soft limit after each completed iteration, the share being the best move's part of the last root search's nodes: `TmNodeBase` (150%, `tune` 100–250) and `TmNodeMul` (135%, `tune` 50–300). Multiplies the stability scale; never past the hard limit. Added in S1.3 (2026-11-30) | D-31 |

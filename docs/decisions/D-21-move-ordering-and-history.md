@@ -95,6 +95,30 @@ convention fixed above:
 The late read is unchanged: the quiets are keyed from all three parts when the search first
 reaches their band. Countermoves and longer continuation distances remain separate SPRTs.
 
+## Amendment 2026-11-30: capture history (S5)
+
+**Amended 2026-11-30: captures and queen promotions are ordered by capture history too.**
+- **The table.** One per-thread table, `[piece][to][captured kind]`, with the piece read from the
+  mailbox and the victim from `movegen::captured_kind`: 768 × 6 entries, about 18 KB. A queen
+  promotion that captures nothing uses the king's column, which no capture uses.
+  Under-promotions still rank last and have no entry of their own.
+- **The key.** Inside each SEE band, a tactical move's key is `tactical_key × 2,048` plus its
+  capture history. One victim step of `tactical_key` is then exactly `HISTORY_MAX`: history can
+  outweigh the attacker entirely, and at saturation only ties a capture of the next victim. The
+  bands keep their order whatever the history.
+- **Training.** Every cutoff trains it with the same `history_bonus(depth)` and gravity as the
+  quiet tables (INVARIANT 22). A capture or queen promotion that cuts gains the bonus, and each
+  one searched before the cut loses it, whether the cut was tactical or quiet. A quiet cut still
+  trains the killers and quiet history as before.
+- **A late read, like the quiets'.** At node entry a tactical move is keyed by its band and
+  scaled `tactical_key` alone. Capture history is added the first time the pick reaches the
+  band below the table move, which is when D-14's staged picker would generate the tactical
+  moves. INVARIANT 11 now names both moments. With no table move, that is the first pick.
+- **Lifetime.** It lasts until `ucinewgame`, like the other histories.
+
+SEE still only partitions: the winning threshold stays at 0. Making it depend on capture history
+is a separate SPRT (roadmap S5b). Quiescence keeps `tactical_key` alone (D-20).
+
 ## Why
 
 - The v1 set is the smallest ordering that makes PVS worth having; without a TT move and MVV-LVA

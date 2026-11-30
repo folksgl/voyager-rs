@@ -11,7 +11,7 @@
 use super::MAX_PLY;
 use super::Params;
 use super::correction::PawnCorrection;
-use super::ordering::{ButterflyHistory, ContinuationHistory, Killers};
+use super::ordering::{ButterflyHistory, CaptureHistory, ContinuationHistory, Killers};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
 use crate::eval::Accumulators;
@@ -122,6 +122,8 @@ pub struct ThreadData {
     pub(crate) pawn_correction: PawnCorrection,
     /// Continuation history (D-21, S3), learned across searches until `ucinewgame`.
     pub(crate) continuation: ContinuationHistory,
+    /// Capture history (D-21, S5), learned across searches until `ucinewgame`.
+    pub(crate) captures: CaptureHistory,
     /// The [`piece_to`](super::ordering::piece_to) of the move played at each ply of the
     /// current path, or `None` for a null move: continuation history's contexts (S3).
     pub(crate) played: Box<[Option<usize>]>,
@@ -159,6 +161,7 @@ impl ThreadData {
             history: ButterflyHistory::new(),
             pawn_correction: PawnCorrection::new(),
             continuation: ContinuationHistory::new(),
+            captures: CaptureHistory::new(),
             played: vec![None; MAX_PLY + 1].into_boxed_slice(),
             killers: Killers::new(),
             keys: KeyStack::new(),
@@ -186,6 +189,7 @@ impl ThreadData {
         self.history.clear();
         self.pawn_correction.clear();
         self.continuation.clear();
+        self.captures.clear();
     }
 
     /// Nodes searched in the current search.
@@ -205,6 +209,8 @@ impl ThreadData {
 mod tests {
     use super::*;
     use crate::board::Color;
+    use crate::movegen::{self, MoveList};
+    use crate::notation::fen;
 
     fn mv(token: &str) -> Move {
         token.parse().unwrap()
@@ -254,10 +260,21 @@ mod tests {
         assert_eq!(td.killers.get(4), [Move::NONE; 2]);
         assert_eq!(td.history.get(Color::White, quiet), learned);
 
+        // So does capture history (S5).
+        let position = fen::parse("4k3/8/8/3p4/4P3/8/8/4K3 w - - 0 1").unwrap();
+        let mut list = MoveList::new();
+        movegen::generate(&position, &mut list);
+        let capture = list.as_slice().iter().copied().find(|m| m.is_capture());
+        let capture = capture.unwrap();
+        td.captures.update(&position, capture, &[], 5);
+        td.new_search();
+        assert!(td.captures.get(&position, capture) > 0);
+
         // `ucinewgame` forgets both (INVARIANT 30).
         td.killers.insert(4, quiet);
         td.clear();
         assert_eq!(td.killers.get(4), [Move::NONE; 2]);
         assert_eq!(td.history.get(Color::White, quiet), 0);
+        assert_eq!(td.captures.get(&position, capture), 0);
     }
 }

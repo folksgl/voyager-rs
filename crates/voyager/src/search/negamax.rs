@@ -9,8 +9,8 @@
 //! promotions in MVV-LVA order, filtered by SEE ≥ 0 and delta pruning, with every evasion
 //! searched when the side to move is in check. It probes and stores the table at depth 0.
 //!
-//! Interior nodes order their moves by D-21's scheme ([`super::ordering`]), and a quiet move
-//! that cuts off trains the killers and butterfly history.
+//! Interior nodes order their moves by D-21's scheme ([`super::ordering`]). A quiet move that
+//! cuts off trains the killers and quiet history, and every cutoff trains capture history.
 //!
 //! Every node below the root, quiescence included, first asks whether it is already drawn: by
 //! the fifty-move rule, by repetition (D-23, [`super::repetition`]) or by insufficient material.
@@ -403,13 +403,36 @@ impl<'a> Searcher<'a> {
         [played(1), played(2)]
     }
 
-    /// The quiet-ordering view at a node with `contexts` (S3).
-    fn quiet_history(&self, contexts: [Option<usize>; 2]) -> ordering::QuietHistory<'_> {
-        ordering::QuietHistory {
+    /// The ordering histories at a node with `contexts` (S3, S5).
+    fn ordering_history(&self, contexts: [Option<usize>; 2]) -> ordering::OrderingHistory<'_> {
+        ordering::OrderingHistory {
             butterfly: &self.td.history,
             continuation: &self.td.continuation,
+            captures: &self.td.captures,
             contexts,
         }
+    }
+
+    /// Trains the ordering state on a beta cutoff by `cut` at `ply`, a node `depth` deep, after
+    /// the moves in `tried` failed to cut (D-21). Illegal and pruned moves in `tried` are
+    /// already blanked. A quiet cut trains the killers, butterfly history and continuation
+    /// history after `contexts`, at the expense of the quiets tried. Every cut trains capture
+    /// history, at the expense of the captures and queen promotions tried (S5).
+    fn reward_cutoff(
+        &mut self,
+        ply: usize,
+        cut: Move,
+        tried: &[Move],
+        depth: i32,
+        contexts: [Option<usize>; 2],
+    ) {
+        if ordering::is_quiet(cut) {
+            self.td.killers.insert(ply, cut);
+            let side = self.pos.side_to_move();
+            self.td.history.update(side, cut, tried, depth);
+            (self.td.continuation).update(contexts, &self.pos, cut, tried, depth);
+        }
+        self.td.captures.update(&self.pos, cut, tried, depth);
     }
 
     /// Takes back `m`, played by [`Self::play`], and forgets its key. The child's accumulators
@@ -769,7 +792,7 @@ impl<'a> Searcher<'a> {
             &generated,
             tt_move,
             self.td.killers.get(ply),
-            &self.quiet_history(contexts),
+            &self.ordering_history(contexts),
             &mut moves,
             &mut keys,
         );
@@ -780,18 +803,18 @@ impl<'a> Searcher<'a> {
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
         let mut legal: usize = 0;
-        let mut refreshed = false;
+        let mut read = ordering::LateReads::default();
         let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
         let futile = self.futile(depth, alpha, pv_node, static_eval);
         for i in 0..count {
             // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
             let m = ordering::pick_bulk(
                 &self.pos,
-                &self.quiet_history(contexts),
+                &self.ordering_history(contexts),
                 &mut moves[..count],
                 &mut keys[..count],
                 i,
-                &mut refreshed,
+                &mut read,
             );
             // The singular search's excluded move: never searched, so blanked like a pruned one.
             if m == excluded {
@@ -839,14 +862,8 @@ impl<'a> Searcher<'a> {
                     best_move = m;
                     self.td.pv.update(ply, m);
                     if score >= beta {
-                        if ordering::is_quiet(m) {
-                            // The quiets searched before it failed to cut: they pay for it.
-                            self.td.killers.insert(ply, m);
-                            let side = self.pos.side_to_move();
-                            self.td.history.update(side, m, &moves[..i], depth);
-                            let tried = &moves[..i];
-                            (self.td.continuation).update(contexts, &self.pos, m, tried, depth);
-                        }
+                        // The moves searched before it failed to cut: they pay for it.
+                        self.reward_cutoff(ply, m, &moves[..i], depth, contexts);
                         break;
                     }
                     alpha = score;

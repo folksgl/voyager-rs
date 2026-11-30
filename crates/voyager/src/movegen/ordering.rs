@@ -6,8 +6,9 @@
 //! because an en passant victim isn't on the destination square.
 //!
 //! Quiescence (D-20) orders by [`tactical_key`]: MVV-LVA with a queen promotion counted as
-//! winning a queen. The main search's ordering (D-21) uses the same key on both sides of a SEE
-//! partition, around the table move, the killers and butterfly history, which are search's.
+//! winning a queen. The main search's ordering (D-21) weights the same key and adds capture
+//! history on both sides of a SEE partition, around the table move, the killers and quiet
+//! history, which are search's.
 
 use crate::board::{PieceKind, Position};
 

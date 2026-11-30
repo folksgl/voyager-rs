@@ -61,8 +61,10 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     sort fully, apply the same `is_legal` filter), so swapping it in leaves the `bench` node count
     byte-identical. Because incremental selection sort is not stable, the ordering key must be a
     **total** order â€” ties broken by the move's own value or its generated index. Both paths read
-    butterfly history for the quiets at the same moment: when the search first reaches the band
-    below the killers, not at node entry (amended 2026-11-27). (D-14)
+    history at the same moments, not at node entry: capture history for the captures and queen
+    promotions when the search first reaches the band below the table move (amended 2026-11-30,
+    S5), and quiet history for the quiets when it first reaches the band below the killers
+    (amended 2026-11-27). (D-14)
 12. Evasion generation is verified by set equality, not count equality: for every in-check position,
     evasions filtered by `is_legal` must equal full generation filtered by `is_legal` as a **set**.
     (D-20, D-40)
@@ -99,8 +101,9 @@ decision is). Changing a rule means amending its record, with a stated reason â€
 21. Spawned search threads set `stack_size` explicitly â€” Rust's 2 MiB default is not a budget to
     inherit silently. (D-15, D-24)
 22. A single shared gravity-bounded `history_bonus(depth)` performs every history update, so one scale
-    governs every table. Butterfly history is indexed `[side][from][to]`; continuation history, when
-    it arrives, is `[piece][to]` indexed by the previous move's `[piece][to]`. Ordering reads the
+    governs every table. Butterfly history is indexed `[side][from][to]`; continuation history is
+    `[piece][to]` indexed by the previous move's `[piece][to]`; capture history is `[piece][to]`
+    by the captured kind (S5). Ordering reads the
     moving piece from the mailbox, because a 16-bit `Move` does not carry it. (D-13, D-21)
 
 ## Evaluation
