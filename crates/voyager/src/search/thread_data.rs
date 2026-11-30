@@ -10,7 +10,7 @@
 
 use super::MAX_PLY;
 use super::Params;
-use super::ordering::{ButterflyHistory, Killers};
+use super::ordering::{ButterflyHistory, ContinuationHistory, Killers};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
 use crate::eval::Accumulators;
@@ -117,6 +117,11 @@ pub struct ThreadData {
     pub(crate) singular_extensions: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
+    /// Continuation history (D-21, S3), learned across searches until `ucinewgame`.
+    pub(crate) continuation: ContinuationHistory,
+    /// The [`piece_to`](super::ordering::piece_to) of the move played at each ply of the
+    /// current path, or `None` for a null move: continuation history's contexts (S3).
+    pub(crate) played: Box<[Option<usize>]>,
     /// Two killer moves per ply (D-21), forgotten at every new search.
     pub(crate) killers: Killers,
     /// The game's keys before the root and the search path's below it (D-23). Each search
@@ -149,6 +154,8 @@ impl ThreadData {
             internal_iterative_reductions: true,
             singular_extensions: true,
             history: ButterflyHistory::new(),
+            continuation: ContinuationHistory::new(),
+            played: vec![None; MAX_PLY + 1].into_boxed_slice(),
             killers: Killers::new(),
             keys: KeyStack::new(),
             params: Params::DEFAULT,
@@ -173,6 +180,7 @@ impl ThreadData {
     pub fn clear(&mut self) {
         self.new_search();
         self.history.clear();
+        self.continuation.clear();
     }
 
     /// Nodes searched in the current search.
