@@ -146,6 +146,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S7.2 | 0.2.0 | 12 | 7,281,905 | 5.317 s (5 runs, spread 7.5%, load 0.39) | SPSA-tuned margins become the defaults (D-29). |
 | S7.3 | 0.2.0 | 12 | 7,271,965 | 5.552 s (5 runs, spread 5.6%, load 0.4) | KPK bitbase, draws only (D-33). |
 | S7.4 | 0.2.0 | 12 | 7,271,965 | — (unchanged path) | Syzygy probing (D-33). `bench` never opens tables, so the count is unchanged. |
+| S4 | 1.0.0 | 12 | 6,961,779 | 3.797 s (5 runs, spread 6.3%, load 0.37) | Pawn correction history corrects the static evaluation (D-22). |
 
 ## Criterion baselines
 

@@ -26,6 +26,7 @@
 //! - D-33's KPK bitbase in [`kpk`]: a drawn king-and-pawn ending below the root is a draw
 //!   without a search
 
+mod correction;
 mod draw;
 pub mod kpk;
 mod limits;
@@ -934,9 +935,13 @@ mod tests {
         // A queen and a rook down, White checks forever: Qe8+ Kh7 Qh5+ Kg8 Qe8+. The second
         // Qe8+ is a twofold strictly after the root. With the halfmove clock at 90 and no
         // history behind it, the scan clamps to the keys on the stack and still finds it.
+        // Depth 9: pawn correction history (S4) learns, inside this very search, that the
+        // line's draws sit far from the raw evaluations (about ±1500). Its one pawn structure's
+        // entries reach their 64 cp cap, which moves the static evaluations, and with them the
+        // pruning, all along the line. Shallower searches cut it short of the twofold.
         for clock in [0, 90] {
             let fen = format!("6k1/6p1/8/8/8/5K2/r7/q3Q3 w - - {clock} 60");
-            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(6), &Signals::new());
+            let run = run_from(&fen::parse(&fen).unwrap(), &to_depth(9), &Signals::new());
             assert_eq!(run.scores.last(), Some(&draw_score(0)), "{fen}");
             assert_eq!(run.result.best, "e1e8".parse().unwrap(), "{fen}");
         }
