@@ -105,7 +105,7 @@
             "syzygy_wdl": "DISABLED",
             "upload_pgns": "FALSE",
             "spsa_reporting_type": "BATCHED",
-            "spsa_distribution_type": "SINGLE",
+            "spsa_distribution_type": "MULTIPLE",
             "spsa_alpha": "0.602",
             "spsa_gamma": "0.101",
             "spsa_A_ratio": "0.1",

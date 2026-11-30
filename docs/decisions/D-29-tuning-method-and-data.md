@@ -75,6 +75,23 @@ never a commit in itself.
 The margins are tuned in v1a-40's centipawns. A later net gets its own SPRT first, then a re-tune
 if its evaluation scale differs.
 
+## Amendment 2026-11-30: one perturbation per game pair, not per workload
+
+**Amended 2026-11-30: tunes use OpenBench's `MULTIPLE` distribution.** Test 14 ran with `SINGLE`.
+In that mode OpenBench draws one perturbation per *workload*: 2 × `workload_size` ×
+concurrency rounds, about 768 games on a 48-core worker. All of a workload's games share it
+(`OpenBench/workloads/get_workload.py` and `spsa_utils.py` at `8b53673`). So test 14's "2,500
+iterations" were about 52 independent perturbations: far too few for 21 parameters. That
+explains why its full result lost its SPRT.
+
+It also explains test 14's lopsided W/L. Counted as independent games, the dev side's −665 was
+5.6σ. But the games on each machine were strongly correlated: the per-machine results scatter
+11 times more than binomial noise allows (χ² 44.7 on 4 degrees of freedom). Corrected for that,
+it is −1.7σ, consistent with no bias (Phase 0 item T3, `docs/sprt.md`).
+
+`MULTIPLE` gives each runner of two concurrent games its own perturbation, so a 40,000-game run
+evaluates about 2,500 perturbations, as the settings above intended.
+
 ## Why
 
 - Search parameters have no offline objective and must be measured over games, which is what SPSA is

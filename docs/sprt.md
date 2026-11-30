@@ -131,6 +131,18 @@ All 13 changes together failed (test 15). The nine margin and count changes alon
   small integer, and at `c_end` 0.5 probabilistic rounding turns every perturbation into a
   whole ply; 40,000 games over 21 parameters was too little signal for that.
 - Re-tune after a new net if its eval scale moved: the margins are in the net's centipawns.
-- Test 14's W/L (6,749/7,414, from its dev side) was lopsided for symmetric perturbations, at
-  about 5.6 standard deviations. Random flips keep that from biasing the gradient, but it's
-  unexplained. Look at it first.
+- Use the `MULTIPLE` distribution (the tune preset does since 2026-11-30, D-29). Test 14's
+  `SINGLE` drew one perturbation per workload of about 768 games, so its 40,022 games held about
+  52 independent perturbations, not 2,500.
+- **Test 14's lopsided W/L is explained (Phase 0 T3, 2026-11-30): it is not a bias.** The dev
+  side's W/L was 6,749 / 7,414, which is −665, or 5.6σ if the games were independent.
+  - In `SINGLE` mode they weren't: each machine's games shared a handful of perturbations.
+  - The per-machine W−L, −106, −342, −249, +110 and −78 over 5,952–10,216 games each, scatters
+    11.2 times more than binomial noise (χ² 44.7 on 4 dof).
+  - Corrected for that dispersion, the asymmetry is −1.7σ.
+  - OpenBench's perturbations are exchangeable between the two sides (`spsa_utils.py:156-170`:
+    the same flips, a shared rounding draw, symmetric clipping), so no parameter effect can
+    favour dev in expectation.
+  - No crashes or time losses were recorded on any machine.
+  - The next tune, in `MULTIPLE` mode with about 2,500 independent perturbations, will show a
+    symmetric W/L if this is right.
