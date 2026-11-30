@@ -147,6 +147,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S7.3 | 0.2.0 | 12 | 7,271,965 | 5.552 s (5 runs, spread 5.6%, load 0.4) | KPK bitbase, draws only (D-33). |
 | S7.4 | 0.2.0 | 12 | 7,271,965 | — (unchanged path) | Syzygy probing (D-33). `bench` never opens tables, so the count is unchanged. |
 | S1.1 | 1.0.0 | 12 | 7,271,965 | — (unchanged path) | Time management: the soft limit below the hard one (D-31). Fixed-depth searches never read the clock, so the count is unchanged. |
+| S1.5 | 1.0.0 | 12 | 7,271,965 | — (unchanged path) | Repeating controls: `movestogo` at face value, plus 2 (D-31). Fixed-depth searches never read the clock. |
 
 ## Criterion baselines
 

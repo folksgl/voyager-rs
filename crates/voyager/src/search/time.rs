@@ -1,6 +1,8 @@
 //! Time management (D-31): a soft and a hard limit around one base allocation.
 //!
-//! The base allocation is `remaining / 20 + increment / 2` (CONSTANTS), and the two limits are
+//! The base allocation is `remaining / 20 + increment / 2` (CONSTANTS); with a GUI-supplied
+//! `movestogo`, `remaining / (movestogo + 2)` takes the place of `remaining / 20`, with
+//! `movestogo` capped at 50 (S1.5). The two limits are
 //! fractions of it, set by D-36's registry (amended 2026-11-30, S1):
 //! - **soft:** `TmSoftPct`% of the base. Checked between iterations: never *start* an
 //!   iteration past it.
@@ -21,6 +23,15 @@ const STABILITY: f64 = 1.0;
 
 /// The divisor applied to the remaining time when the GUI sends no `movestogo`.
 const DEFAULT_MOVES_TO_GO: u64 = 20;
+
+/// The largest `movestogo` taken at face value (S1.5). A repeating control's 40 divides the
+/// remaining time by 40, plus the margin below, not by 20 as before.
+const MAX_MOVES_TO_GO: u64 = 50;
+
+/// Moves added to a GUI-supplied `movestogo` before dividing (S1.5), so the last moves before
+/// a time control don't get the whole remaining bank: with one move to go, the base is a third
+/// of the remaining time.
+const MOVES_TO_GO_MARGIN: u64 = 2;
 
 /// `pct`% of `duration`. A registry range keeps `pct` non-negative.
 fn percent(duration: Duration, pct: i32) -> Duration {
@@ -56,9 +67,9 @@ impl TimeManager {
             let hard = move_time.saturating_sub(limits.move_overhead);
             (Some(hard), Some(hard))
         } else if let Some(remaining) = limits.time {
-            let moves_to_go = limits
-                .moves_to_go
-                .map_or(DEFAULT_MOVES_TO_GO, |m| m.clamp(1, DEFAULT_MOVES_TO_GO));
+            let moves_to_go = limits.moves_to_go.map_or(DEFAULT_MOVES_TO_GO, |m| {
+                m.clamp(1, MAX_MOVES_TO_GO) + MOVES_TO_GO_MARGIN
+            });
             let divisor = u32::try_from(moves_to_go).unwrap_or(1);
             let base = (remaining / divisor + limits.increment / 2).min(remaining);
             let hard = percent(base, params.tm_hard_pct())
@@ -139,9 +150,10 @@ mod tests {
             (clock(60_000, 0, None), Some(ms(1790)), Some(ms(5990))),
             // Base 3500.
             (clock(60_000, 1000, None), Some(ms(2090)), Some(ms(6990))),
-            // movestogo divides instead, capped at 20 and floored at 1. Base 6000.
-            (clock(60_000, 0, Some(10)), Some(ms(3590)), Some(ms(11_990))),
-            (clock(60_000, 0, Some(40)), Some(ms(1790)), Some(ms(5990))),
+            // movestogo + 2 divides instead, movestogo capped at 50 and floored at 1. Base 5000.
+            (clock(60_000, 0, Some(10)), Some(ms(2990)), Some(ms(9990))),
+            // A repeating control's movestogo at face value: base 104000 / 52 = 2000.
+            (clock(104_000, 0, Some(80)), Some(ms(1190)), Some(ms(3990))),
             // The base never exceeds the time left (100), and the hard limit takes at most 80%
             // of it.
             (clock(100, 1000, Some(1)), Some(ms(50)), Some(ms(70))),

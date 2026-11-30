@@ -70,7 +70,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |
 | min(16 × depth², 1,536) | `history_bonus(depth)`, the one history scale: +bonus to the quiet that cut, −bonus to each quiet searched before it, applied as `entry += bonus − entry × \|bonus\| / 16,384` (S4.7); both numbers `tune` parameters from stage 6 | D-21 |
 | 2³⁰ / 2²⁸ + key / 2²⁷ + 1, 2²⁷ / history / −2²⁸ + key / −2²⁹ | Ordering bands, high first: table move; SEE ≥ 0 capture or queen promotion, by `tactical_key`; killers, newest first; other quiets by history; SEE < 0 capture or queen promotion; under-promotion. Ties in generation order (S4.7) | D-21 |
-| `remaining / 20 + increment / 2` | Base time allocation (`movestogo` divides instead of 20, clamped to 1–20). The soft limit is `TmSoftPct` (60%, `tune` 20–100) of it; the hard limit `TmHardPct` (200%, `tune` 100–500) of it, at most `TmMaxPct` (80%, `tune` 30–95) of the remaining time; both less `Move Overhead`. Stability multiplier stubbed at 1.0. Until S1.1 (2026-11-30), soft = hard = the base | D-31 |
+| `remaining / 20 + increment / 2` | Base time allocation (`movestogo + 2` divides instead of 20, `movestogo` clamped to 1–50; clamped to 1–20 with no margin until S1.5). The soft limit is `TmSoftPct` (60%, `tune` 20–100) of it; the hard limit `TmHardPct` (200%, `tune` 100–500) of it, at most `TmMaxPct` (80%, `tune` 30–95) of the remaining time; both less `Move Overhead`. Stability multiplier stubbed at 1.0. Until S1.1 (2026-11-30), soft = hard = the base | D-31 |
 | every 1024 nodes | Stop-flag poll interval | D-31, D-37 |
 | 1 | `MultiPV` in v1 | D-18 |
 

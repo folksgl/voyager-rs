@@ -52,6 +52,19 @@ tune them (S15). The stability multiplier stays stubbed at 1.0 until the next st
 This is the first of the deferred improvements this record anticipated. Its SPRTs, at STC and
 LTC, are in `docs/sprt.md` (S1.1).
 
+## Amendment 2026-11-30: repeating controls (S1.5)
+
+**Amended 2026-11-30: a GUI's `movestogo` is taken at face value.** v1 clamped `movestogo` to
+20. Under a repeating 40-move control (CCRL 40/15, CEGT 40/20), the engine therefore spent
+twice the even share early in each period.
+- The base allocation divides the remaining time by `movestogo + 2`, with `movestogo` capped
+  at 50.
+- The margin of 2 keeps the last moves before a control from taking the whole bank: with one
+  move to go, the base is a third of what remains.
+
+Sudden death, with no `movestogo`, keeps its divisor of 20. Its SPRT runs at a repeating
+control, recorded in `docs/sprt.md` (S1.5).
+
 ## Why
 
 - The simple cap is enough to compete and enough to run SPRT, which is all v1 needs from it; the
