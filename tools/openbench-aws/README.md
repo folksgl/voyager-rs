@@ -1,15 +1,16 @@
 # openbench-aws: Voyager's OpenBench on AWS Spot
 
 D-41's harness: an unmodified, pinned [OpenBench](https://github.com/AndyGrant/OpenBench) server,
-plus Spot workers that exist only while a test is active. One test spreads over up to 240 cores
-(5 × 48), so a typical SPRT takes about 40 minutes instead of hours. The cost per game is unchanged
+plus Spot workers that exist only while a test is active. One test spreads over up to 288 cores
+(6 × 48, inside the 300-vCPU Spot quota), so a typical SPRT takes about 40 minutes instead of
+hours. The cost per game is unchanged
 (about $0.012 per core-hour), and the idle cost is about $2 a month.
 
 ```
 you ──ssm port-forward──> server (t4g.small, private, gunicorn + SQLite)
-                              │ ob-scaler every 2 min: active test, under the spend caps? → workers 5, else 0
+                              │ ob-scaler every 2 min: active test, under the spend caps? → workers 6, else 0
                               │                        idle 2 h?    → the server stops itself
-        Spot workers (c8a/c7a.12xlarge, 0..5) ──HTTP inside the VPC──> server
+        Spot workers (c8a.12xlarge, 0..6) ──HTTP inside the VPC──> server
 ```
 
 ## Daily use
@@ -67,8 +68,8 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     - `config.json`: the pinned client and fastchess refs, login required;
     - `scaler.py` and `scaler.json`: the scaler and its settings.
 - **Scaler** (`openbench/scaler.py`, a systemd timer, settings in `openbench/scaler.json`):
-  - Sets the worker group to `workers` (5) while any test is approved and unfinished, and to 0
-    otherwise.
+  - Sets the worker group to `workers` (6) while any test is approved and unfinished, and to 0
+    otherwise. `max_workers` in `variables.tf` bounds the group itself.
   - Finishes an SPRT at `max_games` (200,000 games, D-41's cap of 100,000 pairs), which
     OpenBench doesn't enforce.
   - **Spend guard.**

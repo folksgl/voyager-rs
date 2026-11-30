@@ -59,9 +59,9 @@ variable "worker_types" {
 }
 
 variable "max_workers" {
-  description = "Workers while a test is active. 5 x 48 vCPUs = 240, inside the 256-vCPU Spot quota."
+  description = "The worker group's maximum size. 6 x 48 vCPUs = 288, inside the 300-vCPU Spot quota approved on 2026-11-29. The scaler's working count is openbench/scaler.json's workers."
   type        = number
-  default     = 5
+  default     = 6
 }
 
 variable "idle_minutes" {

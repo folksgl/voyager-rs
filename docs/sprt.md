@@ -7,7 +7,7 @@ settings and opening book, and every result that decided a patch.
 ## Running one
 
 Tests run on Voyager's self-hosted OpenBench (`tools/openbench-aws/`, D-41 amended), never on a
-development machine. While a test is active, up to five c8a Spot workers (240 cores) play it, so
+development machine. While a test is active, up to six c8a Spot workers (288 cores) play it, so
 a typical SPRT takes minutes.
 
 ```sh
@@ -39,7 +39,7 @@ the command). It is for checking the harness only.
 | Error rates | α = β = 0.05 (LLR bounds ±2.94) |
 | Openings | `8moves_v3.pgn`, random order, each opening played twice with colours reversed |
 | Adjudication | draw after move 40 once 8 consecutive moves score within 10 cp; resign once 3 consecutive moves score ≥ 600 cp for both engines |
-| Concurrency | one game per physical core: 48 on each c8a.12xlarge worker (no SMT), up to 5 workers |
+| Concurrency | one game per physical core: 48 on each c8a.12xlarge worker (no SMT), up to 6 workers (288 cores; 5 until 2026-11-29) |
 | Hardware | c8a (AMD EPYC 9R45, Zen 5) Spot workers. Both engines always share a machine |
 | Cap | 100,000 pairs (200,000 games), enforced by the OpenBench scaler from `openbench/scaler.json`; hitting it is reported as inconclusive (20,000 pairs until 2026-11-29) |
 | Spend | the scaler holds the workers at 0 past $X in a month or $X since November 2026 (`openbench/scaler.json`; the $X budget, `docs/roadmap.md` § 6). `ob status` shows its estimate |

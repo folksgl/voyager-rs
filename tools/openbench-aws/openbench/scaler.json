@@ -1,5 +1,5 @@
 {
-    "workers"         : 5,
+    "workers"         : 6,
     "max_games"       : 200000,
     "price_vcpu_h"    : 0.015,
     "monthly_cap_usd" : 400,
