@@ -118,6 +118,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S3 at LTC, **invalid** (test 43): the base had S1.1 and the branch didn't | `2a98262` | gain `[0, 10]` | 14,030 | +1.1 ± 2.7 | −3.01 | H0, void | 6× c8a Spot, nps ref 2.1M |
 | 2026-11-30 | S2b at LTC, on S2a (test 44) | `f5f8795` (S2a) | gain `[0, 10]` | 1,432 | +14.3 ± 8.4 | +3.05 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
 | 2026-11-30 | S2 `4a60c44`: the improving flag in late move pruning alone (test 46) | `2a98262` | gain `[0, 10]` | 6,540 | −0.3 ± 4.7 | −2.97 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 rebased onto S1.1 (`73280ea`), at LTC (test 47) | `2a98262` (pinned) | gain `[0, 10]` | 796 | +24.9 ± 11.7 | +2.99 | **H1** (pass) | c8a Spot, 4–6 workers; Spot capacity in us-east-2b ran short for most of the day |
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
@@ -131,6 +132,9 @@ branches predated S1.1, so each measured its patch minus S1.1's LTC gain (+13.0 
 S4 were rebased onto `main` with S1.1 (`s3-conthist-v2`, `s4-correction-v2`) and re-tested at
 LTC against a pinned base branch, `base-2a98262`, which no merge moves. From here on, every test
 uses a pinned base.
+
+**S4 merged** after its STC (test 41) and LTC (test 47) passes. The first S4 commit is `ed7ee56`.
+The rebased commit's message cites it as `4c3c2ed`, which is wrong.
 
 **S2 is parked.** The improving flag in reverse futility gained too little to confirm (test 37).
 In late move pruning it helped only on top of that change (tests 39, 44), and alone it did
