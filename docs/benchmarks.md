@@ -155,6 +155,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6a | 1.0.0 | 12 | 6,106,432 | 3.511 s (5 runs, spread 5.8%, load 0.38) | A singular search that fails high above beta cuts a non-PV node (multicut, D-22). |
 | S6b | 1.0.0 | 12 | 6,424,636 | 3.552 s (5 runs, spread 2.9%, load 0.37) | Double extensions for a table move far better than the rest, at most 6 per path (D-22). |
 | S6c | 1.0.0 | 12 | 6,029,432 | 3.236 s (5 runs, spread 0.7%, load 0.38) | A table move that isn't singular, with a table score at or above beta, is searched a ply shallower (D-22). |
+| S6d | 1.0.0 | 12 | 7,399,932 | 4.022 s (5 runs, spread 1.1%, load 0.39) | Singular extensions from depth 6, not 8 (D-22). |
 
 ## Criterion baselines
 

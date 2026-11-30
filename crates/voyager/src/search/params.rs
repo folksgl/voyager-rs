@@ -142,7 +142,7 @@ params! {
     /// (D-22, internal iterative reductions).
     iir_min_depth: "IirMinDepth" = 4, 2..=16;
     /// The shallowest depth at which the table move is tested for a singular extension (D-22).
-    se_min_depth: "SeMinDepth" = 8, 4..=16;
+    se_min_depth: "SeMinDepth" = 6, 4..=16;
     /// How much shallower than the node the table entry may be and still be tested for a
     /// singular extension (D-22).
     se_depth_margin: "SeDepthMargin" = 3, 1..=8;

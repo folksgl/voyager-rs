@@ -180,6 +180,12 @@ says the move fails high (its score is at or above beta), the table move is sear
 without the table move's full depth. This applies at PV nodes too: it shortens a search, never
 skips one. WAC solves 251/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-11-30: singular extensions from depth 6 (S6d).** `SeMinDepth` goes from 8 to 6,
+with `SeDepthMargin` unchanged at 3, so the table entry must be at least 3 deep. It is a
+hand-picked value, judged by its own SPRT, not left to SPSA. `docs/sprt.md` says to keep depth
+thresholds out of the next tune, since probabilistic rounding turns each perturbation into a
+whole ply. WAC solves 255/300 at 200k nodes, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it
