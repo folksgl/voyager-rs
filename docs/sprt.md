@@ -99,6 +99,18 @@ count (D-45) starts with the first patch test after it. OpenBench tests 19–28 
 performance profile's fixed-games gauntlet against Stash. They tested no patch, so they are
 recorded in `perf-profile/elo/`, not here.
 
+| Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict | Hardware |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2026-11-30 | Calibration: main vs itself at the new bounds (test 29) | `e96135a` | gain `[0, 10]` | 3,786 | −2.5 ± 6.2 | −2.95 | **H0** (expected) | 6× c8a Spot (us-east-2b), nps ref 2.1M; resolved in about 10 min |
+| 2026-11-30 | S1.1 (1/2) `42e0e5e`: the soft time limit below the hard one (test 30) | `e96135a` | gain `[0, 10]` | 1,452 | +17.2 ± 10.0 | +3.10 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.1 at LTC, 40+0.4, Hash 64 (test 34) | `b52440b` | gain `[0, 10]` | 1,552 | +13.0 ± 8.0 | +2.98 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.5 `07fbcd9`: `movestogo` at face value plus 2, cyclic 40/20 (test 35) | `42e0e5e` (S1.1) | gain `[0, 10]` | 948 | −16.9 ± 11.3 | −2.95 | **H0** (fail; dropped) | 6× c8a Spot, nps ref 2.1M |
+
+S1.5 failed because the old clamp was consistent with the rest of time management. Under
+sudden death, `remaining / 20` is already about twice the even share of the moves really left,
+and the soft limit's 60% is calibrated around that. Clamping `movestogo` at 20 gives a 40-move
+period the same ratio, and dividing by `movestogo + 2` halved it. The clamp stays.
+
 ## SPSA runs (D-29)
 
 SPSA runs as OpenBench's tune workload (`ob tune --dev BRANCH`, on a branch whose Makefile sets
