@@ -13,7 +13,9 @@ Each run:
 3. Sets the worker Auto Scaling group's desired capacity: `workers` while any test is active and
    neither spend cap is reached, 0 otherwise. A test held by a cap stays queued, and doesn't keep
    the server awake.
-4. Forgets Machine rows unseen for a day. Every Spot worker registers a new one.
+4. Forgets Machine rows unseen for a day that no result refers to. Every Spot worker registers a
+   new one. OpenBench protects a machine with results (`Result.machine` is PROTECT), and trying
+   to delete one raised and killed the run before the idle check, so the server never stopped.
 5. Asks for this server to stop, by exiting with status 3, once nothing has been active and
    nobody has used the web UI for OB_IDLE_MINUTES. The systemd unit runs this as the
    `openbench` user (the database's owner) and does the shutdown itself, as root.
@@ -206,9 +208,13 @@ def main():
     set_workers(group, WORKERS if running else 0)
 
     stale = timezone.now() - datetime.timedelta(days=1)
-    forgotten, _ = Machine.objects.filter(updated__lt=stale).delete()
-    if forgotten:
-        log('forgot %d stale machine(s)' % forgotten)
+    try:
+        # `machine` is Result.machine's related_name: only machines no result refers to.
+        forgotten, _ = Machine.objects.filter(updated__lt=stale, machine__isnull=True).delete()
+        if forgotten:
+            log('forgot %d stale machine(s)' % forgotten)
+    except Exception as error:  # never let housekeeping block the idle check below
+        log('could not forget stale machines: %s' % error)
 
     # Every request writes the access log, workers' included, so it counts as a person using
     # the web UI only while no worker is up.
