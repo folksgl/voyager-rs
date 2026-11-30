@@ -24,7 +24,9 @@ carry every setting below (`smp` plays the branch at Threads=4 against `main` at
 `nonreg` for one that must only not lose, such as a refactor that moves `bench` or a feature
 invisible at these settings. Time-management and extension patches also run `ltc` (or
 `ltc-nonreg`) after passing at STC. `smp-ltc` plays both sides at Threads=4, for patches to
-the parallel search.
+the parallel search. `cyclic` plays a repeating 40 moves in 20 s (at the reference speed), for
+time-management changes that only a `movestogo` exercises, such as CCRL 40/15 and CEGT 40/20
+send.
 
 `examples/sprt.rs` drives `fastchess` locally with the same settings fixed (`--dry-run` prints
 the command). It is for checking the harness only.
