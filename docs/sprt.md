@@ -105,11 +105,36 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S1.1 (1/2) `42e0e5e`: the soft time limit below the hard one (test 30) | `e96135a` | gain `[0, 10]` | 1,452 | +17.2 ± 10.0 | +3.10 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
 | 2026-11-30 | S1.1 at LTC, 40+0.4, Hash 64 (test 34) | `b52440b` | gain `[0, 10]` | 1,552 | +13.0 ± 8.0 | +2.98 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
 | 2026-11-30 | S1.5 `07fbcd9`: `movestogo` at face value plus 2, cyclic 40/20 (test 35) | `42e0e5e` (S1.1) | gain `[0, 10]` | 948 | −16.9 ± 11.3 | −2.95 | **H0** (fail; dropped) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | Calibration at LTC, 40+0.4, Hash 64: main vs itself (test 31) | `e96135a` | gain `[0, 10]` | 6,670 | −0.2 ± 3.8 | −3.01 | **H0** (expected) | 6× c8a Spot, nps ref 2.1M; about 3.5 h while sharing the fleet with up to seven tests |
+| 2026-11-30 | S1.2 (1/2) `04ab5a3`: best-move stability scales the soft limit (test 32) | `42e0e5e` (S1.1) | gain `[0, 10]` | 5,010 | +6.9 ± 5.3 | +3.19 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.3 (1/2) `0eae299`: the best move's node share scales the soft limit (test 33) | `04ab5a3` (S1.2) | gain `[0, 10]` | 5,966 | +6.0 ± 4.8 | +3.01 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.2 at LTC (test 36) | `42e0e5e` (S1.1) | gain `[0, 10]` | 7,778 | +4.4 ± 3.5 | +2.97 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2a `f5f8795`: improving flag in reverse futility (test 37) | `88e8ea8` | gain `[0, 10]` | 16,940 | +1.6 ± 2.9 | −3.09 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.3 at LTC (test 38) | `04ab5a3` (S1.2) | gain `[0, 10]` | 2,238 | +9.9 ± 6.7 | +3.03 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2b `0faf44b`: late move pruning at two thirds when not improving, on S2a (test 39) | `f5f8795` (S2a) | gain `[0, 10]` | 2,560 | +10.5 ± 7.3 | +3.00 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S3 (1/2) `440ddef`: continuation history at one and two plies (test 40) | `88e8ea8` | gain `[0, 10]` | 1,154 | +21.1 ± 11.3 | +3.08 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 (1/2) `ed7ee56`: pawn correction history (test 41) | `88e8ea8` | gain `[0, 10]` | 1,792 | +14.7 ± 9.5 | +2.95 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 at LTC, **invalid** (test 42): the base had S1.1 and the branch didn't | `2a98262` | gain `[0, 10]` | 3,918 | +6.8 ± 5.2 | +2.99 | H1, void | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S3 at LTC, **invalid** (test 43): the base had S1.1 and the branch didn't | `2a98262` | gain `[0, 10]` | 14,030 | +1.1 ± 2.7 | −3.01 | H0, void | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2b at LTC, on S2a (test 44) | `f5f8795` (S2a) | gain `[0, 10]` | 1,432 | +14.3 ± 8.4 | +3.05 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2 `4a60c44`: the improving flag in late move pruning alone (test 46) | `2a98262` | gain `[0, 10]` | 6,540 | −0.3 ± 4.7 | −2.97 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
 and the soft limit's 60% is calibrated around that. Clamping `movestogo` at 20 gives a 40-move
 period the same ratio, and dividing by `movestogo + 2` halved it. The clamp stays.
+
+**S1.2 and S1.3 merged** after their STC and LTC passes (tests 32, 33, 36, 38).
+
+**Tests 42 and 43 are void.** S1.1 was merged into `main` while they were being queued. Their
+branches predated S1.1, so each measured its patch minus S1.1's LTC gain (+13.0 ± 8.0). S3 and
+S4 were rebased onto `main` with S1.1 (`s3-conthist-v2`, `s4-correction-v2`) and re-tested at
+LTC against a pinned base branch, `base-2a98262`, which no merge moves. From here on, every test
+uses a pinned base.
+
+**S2 is parked.** The improving flag in reverse futility gained too little to confirm (test 37).
+In late move pruning it helped only on top of that change (tests 39, 44), and alone it did
+nothing (test 46). A combined test of both uses against current `main` remains open.
 
 ## SPSA runs (D-29)
 
