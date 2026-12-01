@@ -129,6 +129,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S6a at LTC, 40+0.4, Hash 64 (test 52) | `f97fe40` (pinned) | gain `[0, 10]` | 10,944 | +3.8 ± 3.0 | +2.95 | **H1** (pass) | c8a Spot, 2–6 workers |
 | 2026-11-30 | S6b at LTC, on S6a (test 56) | `cdd49af` (S6a) | gain `[0, 10]` | 2,538 | +8.9 ± 6.3 | +2.96 | **H1** (pass) | c8a Spot, 2–6 workers |
 | 2026-11-30 | S6c (1/2) `93a2ecd`: negative extensions, on S6b (test 57) | `503a82d` (S6b) | gain `[0, 10]` | 15,110 | +1.4 ± 3.0 | −3.11 | **H0** (fail; dropped) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6d (1/2) `614a62a`: singular extensions from depth 6, on S6b (test 58) | `503a82d` (S6b) | gain `[0, 10]` | 2,750 | +10.0 ± 7.1 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-12-01 | S6d at LTC, on S6b (test 59) | `503a82d` (S6b) | gain `[0, 10]` | 16,198 | +3.3 ± 2.5 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
@@ -169,8 +171,12 @@ the divisor together. The branches `s7a-lmr-history` and `s7a2-lmr-fractional` k
 
 **S6a and S6b merged** after their STC and LTC passes (tests 50, 52, 53, 56): multicut and double
 extensions. **S6c is dropped.** The negative extension gained too little to confirm at STC
-(test 57). S6d, `SeMinDepth` 6, was built on S6c and is re-tested on S6b as `s6d2-se-min-depth`
-(`614a62a`).
+(test 57). S6d, `SeMinDepth` 6, was built on S6c and re-tested on S6b as `s6d2-se-min-depth`
+(`614a62a`). **S6d merged** after its STC and LTC passes (tests 58, 59).
+
+**S5, S6 and S7a, as planned on 2026-11-30, are done.** S6 merged three of its four steps:
+multicut, double extensions and `SeMinDepth` 6. Their LTC gains, each over the step below it,
+were +3.8, +8.9 and +3.3. S5 and S7a failed in two forms each.
 
 ## SPSA runs (D-29)
 
