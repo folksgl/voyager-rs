@@ -62,6 +62,14 @@ rebuilding the corpus harmless to the signature.
 part of what `bench` signs. Changing either moves the node count and is a functional change. The net
 is never loaded at runtime, so `bench` stays reproducible from the repository alone.
 
+**Amended 2026-12-01: a second command-line mode, `genfens`.** `voyager "genfens N seed S book
+None"` prints `N` seeded opening FENs as `info string genfens <FEN>` lines and exits. That is the
+contract of OpenBench's `Client/genfens.py` at `8b53673`, which builds every DATAGEN game's opening
+this way and accepts nothing else. The reason is D-29's 2026-12-01 amendment: the net's self-play
+data comes from DATAGEN. Like `bench`, the mode lives at the top of the library
+(`src/genfens.rs`), prints only from `main.rs`, and depends only on its argument. It leaves
+`bench` alone: the positions, depth, table and signature are unchanged.
+
 ## Why
 
 - The `info` set is the primary debugging instrument, and an instrument that is incomplete gets
