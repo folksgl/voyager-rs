@@ -49,6 +49,18 @@ parameter in D-36's registry, on the same workers, with `tune_presets.default`'s
 - **The result.** Copy the final values, rounded, into the registry's defaults. That's a
   functional commit with a new `Bench:`, and it gets a `default` SPRT against `main`.
 
+**Self-play data (DATAGEN, D-29).** `ob datagen --dev BRANCH --games N` creates and approves a
+DATAGEN workload: the branch plays itself at 5,000 nodes a move, from openings its own `genfens`
+mode makes (D-39), with D-41's adjudication and `datagen_presets.default`'s other settings. Each
+worker uploads its games' PGNs, with every move's score and depth as a `{score/depth}` comment.
+It holds every worker until it ends, and it costs money, so it needs the user's go-ahead. The
+SPRT game cap doesn't apply to it; the spend caps do. When it has finished, `ob pgns ID` fetches
+the server's `PGNs/ID.pgn.tar` (a tar of `.pgn.bz2` members) through `s3://BUCKET/pgns/`
+(expired after 14 days) into `~/chess/nnue/data/pgns/`, and checks it. OpenBench serves the
+archive only once the workload is finished, so split a large run into several workloads and
+fetch each as it ends. `ob pgns ID --remove` then frees the server's 16 GB disk.
+`nnue-tools pgn` turns the archive into training records (`~/chess/nnue/docs/TRAINING.md`).
+
 `ob results [N]` prints the last N tests (default 5) from the server's database: verdict, LLR,
 games, pentanomial and Elo, or for a tune its progress and each parameter's current value. `ob
 status` shows the server, the workers and this month's cost. `ob down` stops everything at once.

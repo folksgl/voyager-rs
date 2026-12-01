@@ -26,7 +26,8 @@ locals {
 # ---------------------------------------------------------------- storage
 
 # config/ holds what the server imports (the engine, the book, OpenBench's config, the scaler);
-# backups/ the nightly copy of OpenBench's SQLite database.
+# backups/ the nightly copy of OpenBench's SQLite database; pgns/ the DATAGEN PGN archives
+# `ob pgns` hands from the server to the training machine.
 resource "aws_s3_bucket" "ob" {
   bucket = local.bucket
 }
@@ -58,6 +59,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "ob" {
     }
     expiration {
       days = 30
+    }
+  }
+  rule {
+    id     = "expire-old-pgns"
+    status = "Enabled"
+    filter {
+      prefix = "pgns/"
+    }
+    expiration {
+      days = 14
     }
   }
 }
@@ -232,6 +243,7 @@ resource "aws_iam_role_policy" "server" {
         Condition = { StringLike = { "s3:prefix" = ["config/*"] } }
       },
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.ob.arn}/backups/*" },
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.ob.arn}/pgns/*" },
       { Effect = "Allow", Action = ["autoscaling:DescribeAutoScalingGroups"], Resource = "*" },
       {
         Effect    = "Allow"
