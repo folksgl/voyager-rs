@@ -126,6 +126,9 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S6b (1/2) `503a82d`: double extensions, on S6a (test 53) | `cdd49af` (S6a) | gain `[0, 10]` | 16,536 | +4.1 ± 3.0 | +3.19 | **H1** (pass) | c8a Spot, 2–6 workers |
 | 2026-11-30 | S5q (1/2) `f3ee361`: S5, and quiescence orders its captures by capture history too (test 54) | `f97fe40` (pinned) | gain `[0, 10]` | 1,592 | −9.6 ± 9.1 | −3.03 | **H0** (fail; S5 dropped) | c8a Spot, 2–6 workers |
 | 2026-11-30 | S7a2 (1/2) `569957b`: S7a, with reductions in 1/1,024 ply (test 55) | `f97fe40` (pinned) | gain `[0, 10]` | 6,458 | −0.4 ± 4.7 | −3.09 | **H0** (fail; S7a parked) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6a at LTC, 40+0.4, Hash 64 (test 52) | `f97fe40` (pinned) | gain `[0, 10]` | 10,944 | +3.8 ± 3.0 | +2.95 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6b at LTC, on S6a (test 56) | `cdd49af` (S6a) | gain `[0, 10]` | 2,538 | +8.9 ± 6.3 | +2.96 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6c (1/2) `93a2ecd`: negative extensions, on S6b (test 57) | `503a82d` (S6b) | gain `[0, 10]` | 15,110 | +1.4 ± 3.0 | −3.11 | **H0** (fail; dropped) | c8a Spot, 2–6 workers |
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
@@ -162,7 +165,12 @@ term returns with stage B's LMR overhaul (S7), where the other terms and S15's S
 the divisor together. The branches `s7a-lmr-history` and `s7a2-lmr-fractional` keep both.
 
 **S6 runs as a stack on one pinned base**, each step tested against the one below it: S6a on
-`base-f97fe40`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`, S6d on `s6c-negative-ext`.
+`base-f97fe40`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`.
+
+**S6a and S6b merged** after their STC and LTC passes (tests 50, 52, 53, 56): multicut and double
+extensions. **S6c is dropped.** The negative extension gained too little to confirm at STC
+(test 57). S6d, `SeMinDepth` 6, was built on S6c and is re-tested on S6b as `s6d2-se-min-depth`
+(`614a62a`).
 
 ## SPSA runs (D-29)
 
