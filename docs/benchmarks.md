@@ -155,6 +155,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6a | 1.0.0 | 12 | 6,106,432 | 3.511 s (5 runs, spread 5.8%, load 0.38) | A singular search that fails high above beta cuts a non-PV node (multicut, D-22). |
 | S6b | 1.0.0 | 12 | 6,424,636 | 3.552 s (5 runs, spread 2.9%, load 0.37) | Double extensions for a table move far better than the rest, at most 6 per path (D-22). |
 | S6d | 1.0.0 | 12 | 7,879,387 | 4.343 s (5 runs, spread 4.4%, load 0.37) | Singular extensions from depth 6, not 8, on S6b (D-22). |
+| N1 (v1c-20) | 1.0.0 | 12 | 7,320,640 | 4.392 s (5 runs, spread 3.5%, load 0.37) | Net v1c-20 replaces v1a-40: 20 superbatches with the WDL taper to 0.5, on the lichess 79.1M set (D-25, D-41). |
 
 ## Criterion baselines
 
