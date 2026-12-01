@@ -20,7 +20,8 @@ than being forced public by a crate boundary. See
 | `uci`      | `src/uci/`      | UCI protocol codec covering all of `docs/uci.md` in both directions: `Command` and `Response` each parse and render, and `resolve` (D-38's move-token resolution by generation). No I/O, no state. |
 | `control`  | `src/control/`  | Game control: the `Game` (root, moves, repetition keys), the D-36 `Options`, and the `Engine`, which owns the search thread's lifecycle (`go`/`stop`/`ponderhit`/`quit`, one `bestmove` per `go`). Commands arrive on a channel and responses leave on one; `Engine::run` is the control loop. |
 | `bench`    | `src/bench.rs`  | D-39's committed `bench` position set: 50 real-game FENs, chosen once by a recorded stride rule over the position corpus and pinned, and `run`, which searches them to the fixed depth for `voyager bench`. |
-| —          | `src/main.rs`   | The `voyager` binary: `voyager bench` prints the signature and exits; otherwise a stdin reader thread parses lines into commands for `control::Engine::run`, and a writer thread is stdout's only owner. **The only I/O in the workspace.**                                                                                                         |
+| `genfens`  | `src/genfens.rs` | OpenBench's data-generation hook: seeded random openings (8 or 9 random plies, kept when a depth-8 search scores them within 400 cp) for `voyager "genfens N seed S book None"`, which DATAGEN workloads run. |
+| —          | `src/main.rs`   | The `voyager` binary: `voyager bench` prints the signature and exits, `voyager "genfens …"` prints openings and exits; otherwise a stdin reader thread parses lines into commands for `control::Engine::run`, and a writer thread is stdout's only owner. **The only I/O in the workspace.**                                                                                                         |
 
 Modules layer one way, and the binary target sits on top of all of them:
 

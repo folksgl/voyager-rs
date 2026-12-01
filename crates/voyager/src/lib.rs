@@ -18,6 +18,7 @@ pub mod bench;
 pub mod board;
 pub mod control;
 pub mod eval;
+pub mod genfens;
 pub mod movegen;
 pub mod notation;
 pub mod search;

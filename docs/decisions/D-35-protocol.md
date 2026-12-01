@@ -64,6 +64,14 @@ to be resolved in one direction or the other. Sanctioning exactly one extension,
 command, is the narrowest resolution available: the alternative readings either invent a top-level
 command or push perft into a second binary that D-5 forbids.
 
+## Amendment 2026-12-01: `genfens` is a process argument, not a command
+
+OpenBench's DATAGEN client runs the engine as `voyager "genfens N seed S book None" quit`
+(`Client/genfens.py` at `8b53673`) and reads `info string genfens <FEN>` lines from it (D-39's
+2026-12-01 amendment, D-29's self-play data). Like `voyager bench`, that is a separate invocation
+that never reads stdin. The UCI surface is unchanged: no command is added, `go perft` remains the
+only extension, and a `genfens` line sent over UCI is ignored like any unknown line.
+
 ## Constrains
 
 How soon the engine can be tested at all, and everything else in this group.

@@ -6,8 +6,10 @@
 //! - game state, options and the search lifecycle in `control`
 //!
 //! **Modes.** `voyager bench` runs D-39's functional signature (`voyager::bench`), prints
-//! one line per position and then the totals, and exits. Any other invocation speaks UCI on
-//! stdin and stdout.
+//! one line per position and then the totals, and exits. `voyager "genfens N seed S book None"`
+//! is `OpenBench`'s data-generation hook (`voyager::genfens`): it prints `N` lines of
+//! `info string genfens <FEN>` and exits, ignoring the `quit` argument `OpenBench` adds. Any
+//! other invocation speaks UCI on stdin and stdout.
 //!
 //! **Threads.** Three threads, joined by two channels of typed values:
 //! - The **reader** (`uci-reader`) is D-37's dedicated stdin reader. It parses each line into a
@@ -40,8 +42,12 @@ fn main() -> Result<()> {
     // Parsed once, before the first command, so a bad net fails at startup rather than at
     // the first `go`.
     let net = Arc::new(voyager::eval::net::load()?);
-    if std::env::args().nth(1).as_deref() == Some("bench") {
+    let mode = std::env::args().nth(1);
+    if mode.as_deref() == Some("bench") {
         return bench(&net);
+    }
+    if let Some(request) = mode.as_deref().filter(|m| m.starts_with("genfens ")) {
+        return genfens(&net, request);
     }
 
     let (commands, incoming) = mpsc::channel::<Input>();
@@ -86,6 +92,21 @@ fn bench(net: &voyager::eval::Network) -> Result<()> {
     writeln!(out, "Nodes/second: {nps}")?;
     out.flush()?;
     Ok(())
+}
+
+/// `voyager "genfens N seed S book None"`: one `info string genfens <FEN>` line per opening.
+/// `Rust`'s stdout flushes at each newline, so `OpenBench`'s client sees every line as it comes.
+fn genfens(net: &voyager::eval::Network, text: &str) -> Result<()> {
+    let request = voyager::genfens::parse_request(text)?;
+    let options = voyager::genfens::Options::default();
+    let mut out = std::io::stdout();
+    let mut failed = None;
+    voyager::genfens::generate(net, &request, &options, |fen| {
+        if failed.is_none() {
+            failed = writeln!(out, "info string genfens {fen}").err();
+        }
+    })?;
+    failed.map_or(Ok(()), |e| Err(e.into()))
 }
 
 /// The reader: splits `input` into lines, parses each, and sends the result on.

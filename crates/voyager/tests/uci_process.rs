@@ -3,7 +3,8 @@
 //! `uci_protocol.rs` checks the library's decisions. This file checks what only the running
 //! process can show: the reader, control and writer threads together. That means whole lines
 //! on stdout, a prompt exit on `quit` while stdin is still open, a clean exit on EOF with the
-//! last `bestmove` drained, and no crash on malformed bytes.
+//! last `bestmove` drained, and no crash on malformed bytes. It also runs the binary's
+//! `genfens` mode as `OpenBench` does.
 
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Write};
@@ -234,4 +235,24 @@ fn malformed_input_is_never_fatal() {
     assert_eq!(count(&lines, "info string bad arguments for `go`"), 1);
     // §2.5 rule 13: a line with no command keyword is ignored, not reported.
     assert_eq!(count(&lines, "info string unknown"), 0, "{lines:#?}");
+}
+
+#[test]
+fn genfens_prints_the_requested_openings_and_exits() {
+    // OpenBench's DATAGEN client runs exactly this: the request, then a `quit` argument.
+    let output = Command::new(env!("CARGO_BIN_EXE_voyager"))
+        .args(["genfens 4 seed 1 book None", "quit"])
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.status);
+    let text = String::from_utf8(output.stdout).unwrap();
+    let fens: Vec<&str> = text
+        .lines()
+        .map(|line| line.strip_prefix("info string genfens ").unwrap())
+        .collect();
+    assert_eq!(fens.len(), 4, "{text}");
+    for fen in fens {
+        voyager::notation::fen::parse(fen).unwrap();
+    }
 }
