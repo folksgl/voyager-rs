@@ -67,6 +67,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 4 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7); `tune`, 2–16 | D-22 |
 | 8 | `SeMinDepth`: the shallowest depth at which the table move is tested for a singular extension, below twice the iteration's depth (S6.8); `tune`, 4–16 | D-22 |
 | 3 | `SeDepthMargin`: how much shallower than the node a lower-bound or exact table entry may be and still be tested for a singular extension (S6.8); `tune`, 1–8 | D-22 |
+| 20 cp | `SeDoubleMargin`: a non-PV node's table move is extended two plies, not one, when the singular search fails more than this below the singular beta (S6b); `tune`, 0–200 | D-22 |
+| 6 | `SeDoubleLimit`: the most double extensions one path from the root may take (S6b); `tune`, 0–16, frozen in SPSA like the depth thresholds | D-22 |
 | 3 × depth | Singular margin, in centipawns: the table move is extended by a ply when a search of the node without it, at `(depth − 1) / 2`, can't reach the table score minus this. `SeMargin` (3 per ply, `tune` 0–10; 2 until S7.2) (S6.8) | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |

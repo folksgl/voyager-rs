@@ -146,6 +146,33 @@ switch it to Qxh4 at 28.6M nodes (depth 32), and it holds through 146M. Both pas
 SPRTs at STC and LTC, so as with S7.2 the smoke budget moves rather than either patch: 25M →
 35M.
 
+**Amended 2026-11-30: a singular search that fails high above beta cuts the node (S6a,
+multicut).** The singular search was asked one question: did any other move reach the singular
+beta? A fail-high was discarded. It now also answers a second. When its score reaches the
+node's own beta, a move other than the table move fails high even at `(depth − 1) / 2`, and the
+table move is presumably at least as good. The node then returns that score at once:
+- **Non-PV nodes only.** A PV node must return a principal variation, and the cut has none.
+- **No store.** The cut goes back through no store, as null move's does (INVARIANT 13). The
+  score came from a reduced search of the node without its best move, so it is no bound the
+  table should keep.
+- **Outside the mate and tablebase bands.** A mate found by the reduced search proves nothing
+  about the node.
+
+The extension itself is unchanged: +1 when the singular search fails low, nothing otherwise. WAC
+solves 247/300 at 200k nodes, and the null-move suite still solves.
+
+**Amended 2026-11-30: double extensions (S6b).** A table move whose singular search fails far
+below the singular beta is not just better than the rest but much better. At a non-PV node it is
+now searched two plies deeper instead of one:
+- **How far.** More than `SeDoubleMargin` (20 cp) below the singular beta.
+- **How often.** At most `SeDoubleLimit` (6) double extensions on one path from the root. The
+  count is path state on the searcher. Each node sets its child's count before searching a
+  move, the null move included, so it always describes the path being searched.
+- **Not at PV nodes**, whose extensions stay at one ply.
+- The `ply < 2 × root depth` guard still bounds every extended line.
+
+WAC solves 247/300 at 200k nodes, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

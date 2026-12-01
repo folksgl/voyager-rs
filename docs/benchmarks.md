@@ -152,6 +152,8 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S4 | 1.0.0 | 12 | 6,961,779 | 3.797 s (5 runs, spread 6.3%, load 0.37) | Pawn correction history corrects the static evaluation (D-22). |
 | S3 | 1.0.0 | 12 | 6,901,094 | 3.913 s (5 runs, spread 3.1%, load 0.38) | Continuation history at one and two plies orders the quiets (D-21). |
 | S3 + S4 | 1.0.0 | 12 | 6,786,597 | 3.709 s (5 runs, spread 1.0%, load 0.37) | `main` with both continuation history (D-21) and pawn correction history (D-22). |
+| S6a | 1.0.0 | 12 | 6,106,432 | 3.511 s (5 runs, spread 5.8%, load 0.38) | A singular search that fails high above beta cuts a non-PV node (multicut, D-22). |
+| S6b | 1.0.0 | 12 | 6,424,636 | 3.552 s (5 runs, spread 2.9%, load 0.37) | Double extensions for a table move far better than the rest, at most 6 per path (D-22). |
 
 ## Criterion baselines
 
