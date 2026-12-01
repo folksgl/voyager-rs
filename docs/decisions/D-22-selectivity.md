@@ -173,6 +173,13 @@ now searched two plies deeper instead of one:
 
 WAC solves 247/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-11-30: singular extensions from depth 6 (S6d).** `SeMinDepth` goes from 8 to 6,
+with `SeDepthMargin` unchanged at 3, so the table entry must be at least 3 deep. It is a
+hand-picked value, judged by its own SPRT, not left to SPSA. `docs/sprt.md` says to keep depth
+thresholds out of the next tune, since probabilistic rounding turns each perturbation into a
+whole ply. It stacks on S6b: S6c, the negative extension, failed its STC and was dropped. WAC
+solves 253/300 at 200k nodes, and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it
