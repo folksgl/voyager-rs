@@ -480,13 +480,11 @@ impl FromStr for Move {
 /// under D-12 this array holds moves before the legality filter runs.
 const CAPACITY: usize = 256;
 
-/// One ply's worth of generated moves, on the stack.
+/// One ply's worth of generated moves: a fixed array, never an allocation (INVARIANT 20).
 ///
-/// No allocation, ever — INVARIANT 20 forbids it in search, and D-15 puts one of these in
-/// each recursion frame instead. In Stage 1 it holds moves only: D-15's parallel `[i32; 256]`
-/// score array lives inside D-14's move picker, which does not exist until S4.9, and adding
-/// it now would triple the per-ply stack cost (512 B to 1,536 B) for S1.10's deep non-bulk
-/// perft with nothing reading it (rec 1.10).
+/// It holds moves only. The search keeps one per ply in its heap `ThreadData`, beside a
+/// parallel array of packed ordering keys, and reuses them node after node (D-15, amended
+/// 2026-12-02). Perft and the other callers make one on the stack.
 pub struct MoveList {
     /// The generated moves; only the first `len` are meaningful.
     moves: [Move; CAPACITY],

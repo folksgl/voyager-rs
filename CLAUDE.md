@@ -109,6 +109,14 @@ first, A/B in ABBA order. Any change claimed as a speedup goes through it. It re
 above 0.5 load. Wait for the load in a background Bash call (`until awk '{exit !($1 < 0.4)}'
 /proc/loadavg; do sleep 5; done; <timing command>`), not a foreground sleep.
 
+`tools/speed/ab.sh BASE NEW [RUNS]` wraps it for a speedup: the load wait, timing.rs over a
+**fresh copy** of each binary per run (`tools/speed/fresh.sh`; where the page cache placed a
+binary moved `bench` by up to 30% between identical files), then `perf stat` instruction and
+cycle counts. Give it binaries copied out of the build directory, never a path a build will
+overwrite, and build nothing while it runs. Results go in `docs/benchmarks.md`'s Speedups table.
+A/Bs compare two plain `cargo build --release` binaries. `make` builds the profile-guided binary
+that OpenBench tests and the releases ship (`tools/release/pgo.py`, D-2), with the same `bench`.
+
 Every functional patch needs a passing SPRT (INVARIANT 36); results go in `docs/sprt.md`.
 **Never run an SPRT on this machine** (`examples/sprt.rs`, the local fastchess driver, is for
 harness checks only). Run it on the self-hosted OpenBench: push the branch, then
@@ -123,8 +131,10 @@ one. A functional commit also adds a row to `docs/benchmarks.md`. A speedup leav
 ## Releases
 
 `docs/releasing.md` is D-45's procedure. A pushed `vX.Y.Z` tag runs `release.yml`, which builds
-Linux and Windows v3/v4 binaries plus a vendored source tarball, bench-checks them against the
-tag's `Bench:` line, and creates a **draft** release. Publishing it is the user's call, and so is
-pushing the tag. `tools/release/notices.py --check` is INVARIANT 6's licence gate: a new
+profile-guided Linux and Windows v3/v4 binaries plus a vendored source tarball, bench-checks them
+against the tag's `Bench:` line, and creates a **draft** release. Publishing it is the user's
+call, and so is pushing the tag. After a change to the release machinery, run the dry run
+(`gh workflow run release.yml --ref BRANCH`), which builds and checks everything without creating
+a release. `tools/release/notices.py --check` is INVARIANT 6's licence gate: a new
 dependency with an unlisted licence fails CI, and adding an id to its allowlist is a licensing
 decision, not a fix.

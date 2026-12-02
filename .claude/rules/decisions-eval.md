@@ -19,6 +19,10 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`; the sentinel layout i
 - The accumulator stack is per-thread in `ThreadData`; `Position` and `Undo` never carry eval state.
   Every incremental update is checked against a full refresh under `debug_assert!` (D-9, D-24, D-25).
 - `evaluate`'s result is clamped strictly inside the normal-eval band (D-26).
+- Updates are **eager**: `play` updates both perspectives beside `make_move`. Lazy updates measured
+  11% more cycles, because the eager update hides the child's table prefetch (D-25). King-bucket
+  refreshes go through `RefreshCache`, which is bit-identical to a full refresh (D-25). Kernel
+  speed (the fixed-count update, SIMD) is the crate's: change it in `nnue/`, then move the `rev`.
 - `eval(pos) == eval(mirror(pos))` exactly (side-to-move relative; `mirror()` swaps the side to move), tested over D-43's position corpus (D-28).
 - Contempt never enters the evaluation; it belongs at `draw_score(ply)` (D-28, D-30).
 - The net is embedded with `include_bytes!`, hash-checked, with provenance committed beside it. A new

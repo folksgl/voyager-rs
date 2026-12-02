@@ -34,8 +34,11 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - **make/unmake is not in this module.** `Move` is a `movegen` type, so for the same reason as
   `is_pseudo_legal` they are free functions `movegen::make_move(&mut Position, Move) -> Undo` and
   `movegen::unmake_move(&mut Position, Move, Undo)`, in `movegen/make.rs` (D-9 amended, D-5).
-  What lives here is what they reach for: `put`/`remove` and the state setters, which maintain the
-  three keys and the material counts themselves, and `Position::assert_consistent`.
+  What lives here is what they reach for: `put`/`remove`/`move_piece` and the state setters,
+  which maintain the three keys and the material counts themselves, and
+  `Position::assert_consistent`. Unmake puts the pieces back through their `_unhashed` variants
+  and `Position::restore` sets the saved keys and state from `Undo`; the debug recompute is what
+  checks the keys now (D-9's 2026-12-02 amendment).
 - The en-passant square is cleared first and set last, around every board or side-to-move change.
   INVARIANT 9's hashing predicate reads the board *and* the side to move, so `set_en_passant` is
   order-sensitive and both `make_move` and `unmake_move` are written to that order (D-11).

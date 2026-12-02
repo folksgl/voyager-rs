@@ -37,5 +37,14 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
 - The NNUE accumulator stack lives in `ThreadData`. Search advances it next to `make_move` and pops
   it next to `unmake_move`; `Undo` never carries it (D-9, D-25).
 - Search arithmetic is `i32`, storage `i16` (D-26).
+- Move lists are per ply in `ThreadData`, with a parallel array of packed `i64` keys
+  (`key × 256 + (255 − index)`, so the maximum is unique and ties go to the earliest generated);
+  nothing is zeroed per node (D-15). Outside check a node generates in D-14's stages: the table
+  move first, then `ordering::stage_tacticals` (tacticals plus the quiet table move and killers),
+  then `stage_quiets` only when the picker reaches the quiet band. The sequence must equal the
+  bulk path's exactly (INVARIANT 11): `ordering`'s corpus differential checks it, and `bench`
+  must not move.
+- The table's buckets are `voyager_sys::CacheLines`, and `play` prefetches the child's bucket as
+  the move is made (D-19, INVARIANT 1). No `unsafe` in this module: it goes in `voyager-sys`.
 - A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
   pre-selectivity engine the stage-6 gains were measured from.

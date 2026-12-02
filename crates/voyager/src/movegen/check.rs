@@ -7,7 +7,9 @@
 //! a blocking piece, so the inverse degenerates into recomputation"), and D-9's amendment keeps
 //! them out of the `Undo` token for the same reason: recomputed state has no inverse to apply.
 //! They live in this value instead, built at node entry and handed to
-//! [`is_legal`](super::is_legal), which cannot be called without one.
+//! [`is_legal`](super::is_legal), which cannot be called without one. A question that needs
+//! the checkers alone, whether a move the search would reduce gives check, goes to `in_check`,
+//! which skips the pins and the check mask.
 //!
 //! # How it is computed
 //!
