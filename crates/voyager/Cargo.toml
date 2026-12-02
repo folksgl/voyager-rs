@@ -26,6 +26,9 @@ bench = false
 pext = []
 # The SPSA search-parameter registry. Compiled out of releases: D-29, D-36, INVARIANT 31.
 tune = []
+# Search statistics, printed by `bench` to stderr. Write-only, never in a release: D-39,
+# INVARIANT 40.
+stats = []
 
 [dependencies]
 anyhow.workspace = true

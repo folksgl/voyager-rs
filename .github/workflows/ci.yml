@@ -100,3 +100,11 @@ jobs:
       # verdict: no suite result overrides an SPRT.
       - name: smoke suites (WAC, null-move positions)
         run: cargo test --release -p voyager --test smoke_suites -- --ignored --nocapture
+      # INVARIANT 40 (D-39): the search statistics are write-only, so a `stats` build searches
+      # exactly the release build's tree. Last in the job: the stats build replaces the binary.
+      - name: the stats build's bench equals the release build's
+        run: |
+          target/release/voyager bench | grep '^Nodes searched' > release-bench.txt
+          cargo build --release -p voyager --features stats
+          target/release/voyager bench 2>/dev/null | grep '^Nodes searched' > stats-bench.txt
+          diff release-bench.txt stats-bench.txt

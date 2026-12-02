@@ -46,5 +46,9 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   must not move.
 - The table's buckets are `voyager_sys::CacheLines`, and `play` prefetches the child's bucket as
   the move is made (D-19, INVARIANT 1). No `unsafe` in this module: it goes in `voyager-sys`.
+- The `stats` feature's counters (`search::stats`, D-39) are **write-only** (INVARIANT 40):
+  nothing in the search may read them, so a `stats` build's `bench` equals the release build's,
+  which CI checks. Without the feature `Stats` is zero-sized and every call compiles away. A
+  search-block patch adds the counters it needs in its own commit.
 - A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
   pre-selectivity engine the stage-6 gains were measured from.

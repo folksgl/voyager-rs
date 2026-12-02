@@ -185,6 +185,14 @@ twice Stockfish's count.
     4–12, and the worst and best positions.
   - `--stockfish BIN` measures Stockfish again, and fails unless the file is reproduced.
   - `--json OUT` saves the measurement, to compare a patch with its parent.
+- **Where the nodes go.** A `stats` build (D-39, INVARIANT 40) counts events, and attributes each
+  node to the context it was searched under: a null move, a verification, a singular search, a
+  re-search, a losing capture, a late root move, an aspiration re-search.
+  - Build it in its own target directory, `CARGO_TARGET_DIR=target/stats cargo build --release
+    -p voyager --features stats`, and pass it as `compare.py --stats target/stats/release/voyager`.
+  - compare.py fails if its `bench` differs from the release build's.
+  - Subtree sizes are inclusive, so nested contexts overlap: each bounds what removing that
+    context could save. The innermost attributions add up to `bench`.
 
 | Commit | `bench` | × Stockfish | EBF, depths 4–12 | Seldepth | Change |
 | --- | --- | --- | --- | --- | --- |

@@ -78,6 +78,9 @@ pub struct Summary {
     pub nodes: u64,
     /// Wall-clock time for the whole run.
     pub elapsed: Duration,
+    /// The search statistics, summed over every position (D-39's `stats` build).
+    #[cfg(feature = "stats")]
+    pub stats: search::Stats,
 }
 
 /// Why `bench` could not run.
@@ -134,6 +137,8 @@ pub fn run(
                 };
                 let start = Instant::now();
                 let mut nodes = 0;
+                #[cfg(feature = "stats")]
+                let mut stats = search::Stats::default();
                 for (index, record) in POSITIONS.iter().enumerate() {
                     let position = fen::parse(record).map_err(|error| BenchError::Position {
                         index,
@@ -143,11 +148,15 @@ pub fn run(
                     td.clear();
                     search::search(&position, &[], &limits, shared, &mut td, |_| {});
                     nodes += td.nodes();
+                    #[cfg(feature = "stats")]
+                    stats.merge(&td.stats);
                     each(index, td.nodes());
                 }
                 Ok(Summary {
                     nodes,
                     elapsed: start.elapsed(),
+                    #[cfg(feature = "stats")]
+                    stats,
                 })
             })
             .map_err(|error| BenchError::Spawn(error.to_string()))?;
@@ -277,6 +286,30 @@ mod tests {
             };
             search::search(&position, &[], &limits, shared, &mut td, |_| {});
             assert_eq!(seen[index], (index, td.nodes()), "position {index}");
+        }
+    }
+
+    /// D-39's `stats` build (INVARIANT 40), over the bench positions at depth 7, the shallowest
+    /// that reaches a null-move verification. About a minute unoptimized, and only CI's
+    /// `--all-features` run builds it:
+    /// - each node is attributed to exactly one context, so the attributions add up to the node
+    ///   count, and a context's subtrees hold at least the nodes attributed to it;
+    /// - every context is entered and every event counted. One that stays at zero is a call
+    ///   site never wired, or one a change cut off.
+    #[cfg(feature = "stats")]
+    #[test]
+    fn stats_attribute_every_node_once_and_reach_every_counter() {
+        let (summary, _) = per_position(7);
+        let stats = summary.stats;
+        assert_eq!(stats.attributed(), summary.nodes);
+        for &context in search::Context::ALL {
+            let [interior, quiescence] = stats.nodes_in(context);
+            let (entries, inclusive) = stats.subtree(context);
+            assert!(entries > 0, "{context:?} never entered");
+            assert!(inclusive >= interior + quiescence, "{context:?}");
+        }
+        for &event in search::Event::ALL {
+            assert!(stats.events(event) > 0, "{event:?} never counted");
         }
     }
 

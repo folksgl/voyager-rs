@@ -46,7 +46,7 @@ gone, and the corpus replaced them.)
 ## Conventions
 
 - Version, edition, deps, and lints are inherited from the root manifest (`x.workspace = true`, `[lints] workspace = true`).
-- Cargo features (`pext`, `tune`) are declared once, in `crates/voyager/Cargo.toml`, and used as `#[cfg(feature = ...)]`. There is no feature chain to forward.
+- Cargo features (`pext`, `tune`, `stats`) are declared once, in `crates/voyager/Cargo.toml`, and used as `#[cfg(feature = ...)]`. There is no feature chain to forward.
 - `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment. `crates/voyager-sys` restates them with `unsafe_code = "deny"` and item-scoped allows, each block under a `// SAFETY:` comment.
 - Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.

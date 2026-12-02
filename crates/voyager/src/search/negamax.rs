@@ -62,6 +62,7 @@ use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::kpk;
 use super::ordering::{self, Quiets, pick};
 use super::smp::{self, Role};
+use super::stats::{Context, Event};
 use super::syzygy;
 use super::thread_data::PlyMoves;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
@@ -304,8 +305,16 @@ impl<'a> Searcher<'a> {
             }
             _ => (-INFINITE, INFINITE),
         };
+        // Statistics only (INVARIANT 40): the first pass is the main search's subtree, the rest
+        // aspiration re-searches.
+        let mut context = Context::Main;
         loop {
+            let pass = self.td.stats.enter(context, depth, true, self.td.nodes);
             let score = self.root(depth, root_moves, alpha, beta);
+            let inside =
+                (score > alpha || alpha == -INFINITE) && (score < beta || beta == INFINITE);
+            self.td.stats.leave(pass, self.td.nodes, inside);
+            context = Context::Aspiration;
             debug_assert_eq!(self.td.keys.depth(), 0, "the key stack is back at the root");
             if self.aborted {
                 return Iteration::Aborted;
@@ -340,7 +349,12 @@ impl<'a> Searcher<'a> {
             } else {
                 Window::Scout(0)
             };
+            let late = (i > 0)
+                .then(|| (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes));
             let score = self.search_move(m, 0, depth, alpha, beta, window);
+            if let Some(late) = late {
+                self.td.stats.leave(late, self.td.nodes, score > alpha);
+            }
             if self.aborted {
                 return 0;
             }
@@ -376,6 +390,7 @@ impl<'a> Searcher<'a> {
         window: Window,
     ) -> i32 {
         let undo = self.play(m, ply);
+        self.td.stats.node(false);
         let score = match window {
             Window::Full => -self.negamax(ply + 1, depth - 1, -beta, -alpha),
             Window::Scout(reduction) => {
@@ -385,12 +400,23 @@ impl<'a> Searcher<'a> {
                 } else {
                     reduction
                 };
+                if reduction > 0 {
+                    self.td.stats.count(Event::LmrReduced);
+                }
                 let mut score = -self.negamax(ply + 1, depth - 1 - reduction, -alpha - 1, -alpha);
                 if !self.aborted && reduction > 0 && score > alpha {
+                    let pv = beta - alpha > 1;
+                    let lmr = (self.td.stats).enter(Context::LmrResearch, depth, pv, self.td.nodes);
                     score = -self.negamax(ply + 1, depth - 1, -alpha - 1, -alpha);
+                    self.td.stats.leave(lmr, self.td.nodes, score > alpha);
                 }
                 if !self.aborted && score > alpha && score < beta {
-                    -self.negamax(ply + 1, depth - 1, -beta, -alpha)
+                    let pvs =
+                        (self.td.stats).enter(Context::PvsResearch, depth, true, self.td.nodes);
+                    let score = -self.negamax(ply + 1, depth - 1, -beta, -alpha);
+                    let exact = score > alpha && score < beta;
+                    self.td.stats.leave(pvs, self.td.nodes, exact);
+                    score
                 } else {
                     score
                 }
@@ -498,8 +524,11 @@ impl<'a> Searcher<'a> {
 
         let reduction = params.nmp_base() + depth / params.nmp_divisor();
         self.double_extensions[ply + 1] = self.double_extensions[ply];
+        self.td.stats.count(Event::NmpTried);
         let undo = self.play_null(ply);
+        let null = (self.td.stats).enter(Context::NullMove, depth, false, self.td.nodes);
         let score = -self.negamax(ply + 1, depth - 1 - reduction, -beta, -beta + 1);
+        self.td.stats.leave(null, self.td.nodes, score >= beta);
         self.unplay_null(undo);
         if self.aborted {
             return Some(0);
@@ -507,21 +536,32 @@ impl<'a> Searcher<'a> {
         if score < beta {
             return None;
         }
+        self.td.stats.count(Event::NmpFailHigh);
         let score = if score >= TB_WIN_IN_MAX_PLY {
             beta
         } else {
             score
         };
         if depth < params.nmp_verify_depth() {
+            self.td.stats.count(Event::NmpCut);
             return Some(score);
         }
         // Deep enough for a zugzwang to hide in the reduced search: the node itself must also
         // fail high at the same reduced depth, with no null move anywhere below it.
+        self.td.stats.count(Event::NmpVerified);
         self.verifying = true;
+        let verification =
+            (self.td.stats).enter(Context::Verification, depth, false, self.td.nodes);
         let verified = self.negamax(ply, depth - reduction, beta - 1, beta);
+        self.td
+            .stats
+            .leave(verification, self.td.nodes, verified >= beta);
         self.verifying = false;
         if self.aborted {
             return Some(0);
+        }
+        if verified >= beta {
+            self.td.stats.count(Event::NmpCut);
         }
         (verified >= beta).then_some(score)
     }
@@ -641,15 +681,21 @@ impl<'a> Searcher<'a> {
             return Singular::Extend(0);
         }
         let singular_beta = singular_beta(entry.score, depth, params);
+        self.td.stats.count(Event::SeTested);
         self.excluded[ply] = tt_move;
+        let search = (self.td.stats).enter(Context::Singular, depth, pv_node, self.td.nodes);
         let score = self.negamax(ply, (depth - 1) / 2, singular_beta - 1, singular_beta);
+        let searched = self.td.nodes;
         self.excluded[ply] = Move::NONE;
         self.td.pv.clear_ply(ply);
         if self.aborted {
+            self.td.stats.leave(search, searched, false);
             return Singular::Extend(0);
         }
         let may_double = i32::from(self.double_extensions[ply]) < params.se_double_limit();
-        singular_verdict(score, singular_beta, beta, pv_node, may_double, params)
+        let verdict = singular_verdict(score, singular_beta, beta, pv_node, may_double, params);
+        (self.td.stats).leave(search, searched, verdict != Singular::Extend(0));
+        verdict
     }
 
     /// Mate-distance pruning (D-22): narrows `(alpha, beta)` to the scores still reachable at
@@ -688,6 +734,7 @@ impl<'a> Searcher<'a> {
         if depth <= 0 || ply >= MAX_PLY - 1 {
             return self.qsearch(ply, alpha, beta);
         }
+        self.td.stats.count(Event::InteriorEntered);
         self.td.pv.clear_ply(ply);
         self.td.seldepth = self.td.seldepth.max(u32::try_from(ply).unwrap_or(u32::MAX));
         if self.should_abort() {
@@ -715,10 +762,15 @@ impl<'a> Searcher<'a> {
         let mut tt_move = None;
         let mut tt_eval = None;
         if let Some(hit) = tt_entry {
+            self.td.stats.count(Event::TtHit);
             if !pv_node && !singular_search && hit.depth >= depth && cuts(&hit, alpha, beta) {
+                self.td.stats.count(Event::TtCut);
                 return hit.score;
             }
             tt_move = hit.best_move(&self.pos);
+            if tt_move.is_some() {
+                self.td.stats.count(Event::TtMove);
+            }
             tt_eval = hit.static_eval;
         }
 
@@ -747,14 +799,22 @@ impl<'a> Searcher<'a> {
         let check_info = CheckInfo::new(&self.pos);
         // The node's raw static evaluation, out of check: the table's, if it has one (D-19). The
         // table keeps it raw. Search prunes on it corrected for the pawn structure (S4).
-        let raw_eval =
-            (!check_info.in_check()).then(|| tt_eval.unwrap_or_else(|| self.evaluate(ply)));
+        let raw_eval = if check_info.in_check() {
+            None
+        } else if tt_eval.is_some() {
+            self.td.stats.count(Event::EvalFromTt);
+            tt_eval
+        } else {
+            self.td.stats.count(Event::EvalComputed);
+            Some(self.evaluate(ply))
+        };
         let static_eval = raw_eval.map(|raw| self.td.pawn_correction.correct(&self.pos, raw));
         if !pv_node
             && !singular_search
             && let Some(static_eval) = static_eval
         {
             if let Some(score) = self.reverse_futility_pruned(depth, beta, static_eval) {
+                self.td.stats.count(Event::RfpCut);
                 return score;
             }
             if let Some(score) = self.null_move_pruned(ply, depth, beta, static_eval) {
@@ -769,14 +829,27 @@ impl<'a> Searcher<'a> {
             (depth, 0)
         } else {
             let reduced = depth - self.internal_iterative_reduction(depth, tt_move);
+            if reduced < depth {
+                self.td.stats.count(Event::IirReduced);
+            }
             let verdict = self.singular(ply, reduced, beta, pv_node, tt_entry, tt_move);
             if self.aborted {
                 return 0;
             }
             match verdict {
-                Singular::Extend(plies) => (reduced, plies),
+                Singular::Extend(plies) => {
+                    match plies {
+                        1 => self.td.stats.count(Event::SeExtended),
+                        2.. => self.td.stats.count(Event::SeDoubleExtended),
+                        _ => {}
+                    }
+                    (reduced, plies)
+                }
                 // Multicut: returned without a store, as null move's cut is (INVARIANT 13).
-                Singular::Cut(score) => return score,
+                Singular::Cut(score) => {
+                    self.td.stats.count(Event::MulticutCut);
+                    return score;
+                }
             }
         };
         let contexts = self.quiet_contexts(ply);
@@ -806,6 +879,7 @@ impl<'a> Searcher<'a> {
             let m = if i == 0
                 && let Some(m) = tt_first
             {
+                self.td.stats.count(Event::TtMoveFirst);
                 m
             } else {
                 if !generated {
@@ -839,6 +913,13 @@ impl<'a> Searcher<'a> {
                     let moves = &mut list.as_mut_slice()[i..end];
                     let (kept, mut skipped) =
                         ordering::drop_quiets(moves, &mut keys[i..end], excluded);
+                    let reason = if futile.is_some() {
+                        Event::FutilityDrop
+                    } else {
+                        Event::LmpDrop
+                    };
+                    self.td.stats.count(reason);
+                    self.td.stats.add(Event::QuietDropped, end - (i + kept));
                     end = i + kept;
                     // Fail-soft, as delta pruning (D-20): a skipped quiet could reach at most this.
                     // Quiets not generated yet are skipped too, and are looked for only when the
@@ -878,14 +959,20 @@ impl<'a> Searcher<'a> {
                     // The picker has reached the band below the killers: D-14's second stage.
                     quiets = Quiets::Keyed;
                     end = ordering::stage_quiets(&self.pos, &history, list, keys, staged);
+                    self.td.stats.count(Event::QuietsGenerated);
                 };
                 // The singular search's excluded move: never searched, so blanked out.
                 if m == excluded || !movegen::is_legal(&self.pos, &check_info, m) {
+                    if m != excluded {
+                        self.td.stats.count(Event::Illegal);
+                    }
                     self.td.plies[ply].blank(i);
                     continue;
                 }
                 m
             };
+            // Statistics only (INVARIANT 40): a move the picker took from the losing band.
+            let losing = generated && ordering::is_losing_tactical(self.td.plies[ply].keys[i]);
             let window = if legal == 0 {
                 Window::Full
             } else {
@@ -897,7 +984,14 @@ impl<'a> Searcher<'a> {
             let extended = depth + extension;
             self.double_extensions[ply + 1] =
                 self.double_extensions[ply] + u8::from(extension >= 2);
+            self.td.stats.count(Event::MoveSearched);
+            let losing = losing.then(|| {
+                (self.td.stats).enter(Context::LosingCapture, depth, pv_node, self.td.nodes)
+            });
             let score = self.search_move(m, ply, extended, alpha, beta, window);
+            if let Some(losing) = losing {
+                self.td.stats.leave(losing, self.td.nodes, score > alpha);
+            }
             legal += 1;
             if self.aborted {
                 return 0;
@@ -908,6 +1002,7 @@ impl<'a> Searcher<'a> {
                     best_move = m;
                     self.td.pv.update(ply, m);
                     if score >= beta {
+                        self.count_cutoff(legal, Some(m) == tt_move);
                         if ordering::is_quiet(m) {
                             // The quiets searched before it failed to cut: they pay for it.
                             self.td.killers.insert(ply, m);
@@ -944,6 +1039,15 @@ impl<'a> Searcher<'a> {
         // INVARIANT 13: the table derives the bound from the original window. A singular
         // search's score is the node's without one move, so it is never stored.
         if !singular_search {
+            self.td.stats.count(
+                match (pv_node, best_score >= beta, best_score > alpha_orig) {
+                    (true, true, _) => Event::PvFailHigh,
+                    (true, false, true) => Event::PvExact,
+                    (true, false, false) => Event::PvFailLow,
+                    (false, true, _) => Event::NonPvFailHigh,
+                    (false, false, _) => Event::NonPvFailLow,
+                },
+            );
             self.train_correction(
                 raw_eval,
                 static_eval,
@@ -1009,12 +1113,17 @@ impl<'a> Searcher<'a> {
     ///
     /// The ply cap is the depth cap: at `MAX_PLY - 1` the static evaluation is returned, even
     /// in check. Quiescence never extends the principal variation.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one node's steps in the order they run, with their statistics (INVARIANT 40)"
+    )]
     fn qsearch(&mut self, ply: usize, mut alpha: i32, beta: i32) -> i32 {
         self.td.pv.clear_ply(ply);
         self.td.seldepth = self.td.seldepth.max(u32::try_from(ply).unwrap_or(u32::MAX));
         if self.should_abort() {
             return 0;
         }
+        self.td.stats.count(Event::QEntered);
         if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
             return fifty_move_score(&self.pos, ply);
         }
@@ -1028,11 +1137,15 @@ impl<'a> Searcher<'a> {
 
         let pv_node = beta - alpha > 1;
         let tt_entry = self.shared.tt.probe(self.pos.key(), ply);
+        if tt_entry.is_some() {
+            self.td.stats.count(Event::QTtHit);
+        }
         if let Some(hit) = tt_entry
             && !pv_node
             && hit.depth >= QSEARCH_DEPTH
             && cuts(&hit, alpha, beta)
         {
+            self.td.stats.count(Event::QTtCut);
             return hit.score;
         }
 
@@ -1045,9 +1158,12 @@ impl<'a> Searcher<'a> {
         } else {
             // The table's raw evaluation if it has one, as in `negamax` (D-19), corrected for
             // the pawn structure (S4). The table keeps it raw.
-            let raw = tt_entry
-                .and_then(|hit| hit.static_eval)
-                .unwrap_or_else(|| self.evaluate(ply));
+            let raw = if let Some(raw) = tt_entry.and_then(|hit| hit.static_eval) {
+                raw
+            } else {
+                self.td.stats.count(Event::QEvalComputed);
+                self.evaluate(ply)
+            };
             let static_eval = self.td.pawn_correction.correct(&self.pos, raw);
             alpha = alpha.max(static_eval);
             (static_eval, Some(static_eval), Some(raw))
@@ -1072,10 +1188,12 @@ impl<'a> Searcher<'a> {
                         .flatten()
                     {
                         // Fail-soft: the move could have reached at most this.
+                        self.td.stats.count(Event::QDeltaSkipped);
                         best_score = best_score.max(futility);
                         continue;
                     }
                     if movegen::see(&self.pos, m) < 0 {
+                        self.td.stats.count(Event::QSeeSkipped);
                         continue;
                     }
                 }
@@ -1083,7 +1201,9 @@ impl<'a> Searcher<'a> {
                     continue;
                 }
 
+                self.td.stats.count(Event::QMoveSearched);
                 let undo = self.play(m, ply);
+                self.td.stats.node(true);
                 let score = -self.qsearch(ply + 1, -beta, -alpha);
                 self.unplay(m, undo);
                 legal += 1;
@@ -1095,6 +1215,7 @@ impl<'a> Searcher<'a> {
                     if score > alpha {
                         best_move = m;
                         if score >= beta {
+                            self.td.stats.count(Event::QBetaCut);
                             break;
                         }
                         alpha = score;
@@ -1105,6 +1226,8 @@ impl<'a> Searcher<'a> {
             if in_check && legal == 0 {
                 return mated(ply);
             }
+        } else {
+            self.td.stats.count(Event::QStandPatCut);
         }
 
         // INVARIANT 29, as in `negamax`.
@@ -1148,12 +1271,30 @@ impl<'a> Searcher<'a> {
     ) -> (usize, Quiets) {
         let PlyMoves { list, keys } = &mut self.td.plies[ply];
         if check_info.in_check() {
+            self.td.stats.count(Event::EvasionsGenerated);
             movegen::evasions(&self.pos, check_info, list);
             ordering::score_moves(&self.pos, list.as_slice(), tt_move, killers, keys);
             (list.len(), Quiets::Unkeyed)
         } else {
+            self.td.stats.count(Event::TacticalsGenerated);
             let end = ordering::stage_tacticals(&self.pos, list, keys, tt_move, killers);
             (end, Quiets::Ungenerated)
+        }
+    }
+
+    /// Statistics only (INVARIANT 40): a beta cutoff by the `legal`-th move searched, the table
+    /// move or not.
+    fn count_cutoff(&mut self, legal: usize, by_tt_move: bool) {
+        let stats = &mut self.td.stats;
+        stats.count(Event::BetaCut);
+        stats.count(match legal {
+            0 | 1 => Event::CutAt1,
+            2 => Event::CutAt2,
+            3 | 4 => Event::CutAt3To4,
+            _ => Event::CutAt5Plus,
+        });
+        if by_tt_move {
+            stats.count(Event::CutByTtMove);
         }
     }
 

@@ -100,6 +100,9 @@ fn bench(net: &voyager::eval::Network, hash_mb: usize) -> Result<()> {
     writeln!(out, "Nodes searched: {}", summary.nodes)?;
     writeln!(out, "Nodes/second: {nps}")?;
     out.flush()?;
+    // A `stats` build's counters (D-39, INVARIANT 40) go to stderr: stdout stays the signature's.
+    #[cfg(feature = "stats")]
+    write!(std::io::stderr().lock(), "{}", summary.stats)?;
     Ok(())
 }
 

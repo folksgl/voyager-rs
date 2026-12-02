@@ -25,6 +25,8 @@
 //!   [`ThreadSet`], and the threads share only the table
 //! - D-33's KPK bitbase in [`kpk`]: a drawn king-and-pawn ending below the root is a draw
 //!   without a search
+//! - search statistics in `stats`: write-only counters a `stats` build's `bench` prints, and a
+//!   release build compiles away (D-39, INVARIANT 40)
 
 mod correction;
 mod draw;
@@ -37,6 +39,7 @@ mod reductions;
 mod repetition;
 mod signals;
 mod smp;
+mod stats;
 pub mod syzygy;
 mod thread_data;
 mod time;
@@ -50,6 +53,10 @@ pub(crate) use params::{Param, Params, REGISTRY};
 pub use signals::{POLL_INTERVAL, Signals, due_to_poll};
 pub(crate) use smp::SEARCH_STACK;
 pub use smp::{ThreadSet, search_threads};
+#[cfg(feature = "stats")]
+pub use stats::Stats;
+#[cfg(all(test, feature = "stats"))]
+pub(crate) use stats::{Context, Event};
 pub use thread_data::ThreadData;
 pub use time::TimeManager;
 pub use tt::{Bound, TranspositionTable, TtHit};

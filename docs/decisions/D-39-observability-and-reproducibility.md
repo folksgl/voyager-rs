@@ -70,6 +70,17 @@ data comes from DATAGEN. Like `bench`, the mode lives at the top of the library
 (`src/genfens.rs`), prints only from `main.rs`, and depends only on its argument. It leaves
 `bench` alone: the positions, depth, table and signature are unchanged.
 
+**Amended 2026-12-02: a `stats` build.** The `stats` Cargo feature compiles search statistics
+into the engine (`search::stats`). They count events: table cutoffs, pruning, the order cutoffs
+come in. And they count nodes, by the context each was searched under: a null move, its
+verification, a singular search, a re-search, a losing capture, a late root move, an aspiration
+re-search. `voyager bench` prints them to stderr after the totals, so its stdout and its single
+`Nodes searched` line are unchanged. They are the search block's measuring instrument (the
+roadmap's § 5), read through `tools/selectivity/compare.py --stats`. They are write-only: nothing
+in the search reads them, so a `stats` build's `bench` equals the release build's, and CI checks
+it (INVARIANT 40). Without the feature they compile to nothing, and like `tune` it is never
+enabled in a release or an OpenBench build.
+
 ## Why
 
 - The `info` set is the primary debugging instrument, and an instrument that is incomplete gets

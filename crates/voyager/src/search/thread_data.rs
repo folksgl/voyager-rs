@@ -14,6 +14,7 @@ use super::correction::PawnCorrection;
 use super::ordering::{ButterflyHistory, ContinuationHistory, Killers, Packed};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
+use super::stats::Stats;
 use crate::eval::{Accumulators, RefreshCache};
 use crate::movegen::{Move, MoveList};
 
@@ -167,6 +168,10 @@ pub struct ThreadData {
     pub(crate) params: Params,
     /// Late move reductions' table, rebuilt from [`Self::params`] at every new search.
     pub(crate) reductions: Reductions,
+    /// The current search's statistics, reset with the node count (D-39's `stats` build).
+    /// Without the feature they are zero-sized and record nothing. Nothing in the search reads
+    /// them (INVARIANT 40).
+    pub(crate) stats: Stats,
 }
 
 impl ThreadData {
@@ -198,6 +203,7 @@ impl ThreadData {
             keys: KeyStack::new(),
             params: Params::DEFAULT,
             reductions: Reductions::new(Params::DEFAULT),
+            stats: Stats::new(),
         })
     }
 
@@ -212,6 +218,7 @@ impl ThreadData {
         self.nodes = 0;
         self.tbhits = 0;
         self.seldepth = 0;
+        self.stats.clear();
     }
 
     /// Forgets everything, including learned state. `ucinewgame` does this (INVARIANT 30).

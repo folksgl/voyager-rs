@@ -157,3 +157,8 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     a row by hand, because a hand-fixed row is a test that agrees with whatever the fixer believed.
     Only tests read it; the engine never does. (`derived.db` and `chess_analysis.db`, which this
     rule used to protect, no longer exist.) (D-43)
+40. Search statistics are write-only. The `stats` feature's counters (`search::stats`) never feed
+    back into the search, so a `stats` build searches exactly the release build's tree and its
+    `bench` prints the same `Nodes searched`: CI builds both and compares. Without the feature
+    they compile to nothing, a zero-sized `Stats`, and no release or OpenBench build enables
+    it. (D-39)

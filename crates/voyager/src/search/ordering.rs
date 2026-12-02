@@ -73,6 +73,14 @@ fn rekey(packed: Packed, key: i32) -> Packed {
     floor(key) | (packed & 0xFF)
 }
 
+/// Whether `packed` is in the losing-tactical band: a capture or promotion with SEE < 0. Read at
+/// a move's index after the pick, when [`pick_bulk`] has checked its SEE. The band is
+/// [`BAD_TACTICAL`] plus a tactical key, far below every history value and above
+/// [`UNDER_PROMOTION`].
+pub(super) fn is_losing_tactical(packed: Packed) -> bool {
+    (floor(BAD_TACTICAL)..floor(BAD_TACTICAL / 2)).contains(&packed)
+}
+
 /// The history bonus for a cutoff found at `depth` (INVARIANT 22): `16 × depth²`, capped at
 /// [`HISTORY_BONUS_MAX`]. A move that failed to cut is penalized by the same amount.
 pub(crate) fn history_bonus(depth: i32) -> i32 {
@@ -527,6 +535,26 @@ mod tests {
             .copied()
             .find(|m| m.to_string() == uci)
             .unwrap_or_else(|| panic!("{uci} is not generated"))
+    }
+
+    #[test]
+    fn only_the_losing_tactical_band_is_losing() {
+        let cases = [
+            (BAD_TACTICAL, true),
+            (BAD_TACTICAL + 900, true),
+            (TT_MOVE, false),
+            (GOOD_TACTICAL, false),
+            (GOOD_TACTICAL + 900, false),
+            (KILLER, false),
+            (QUIET_UNKEYED, false),
+            (-3 * HISTORY_MAX, false),
+            (UNDER_PROMOTION, false),
+        ];
+        for (key, losing) in cases {
+            for index in [0, 255] {
+                assert_eq!(is_losing_tactical(pack(key, index)), losing, "key {key}");
+            }
+        }
     }
 
     #[test]
