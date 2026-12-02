@@ -139,7 +139,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N1.8 `24feacb`: net v1d-40 (40 superbatches, full cosine, WDL weight to 0.2) replaces v1a-30 (test 66) | `2ce3947` (pinned) | gain `[0, 10]` | 1,046 | +22.0 ± 11.8 | +2.95 | **H1** (pass; sets the WDL end, not merged) | 6× c8a.8xlarge Spot in us-east-2a, preempting the T9.4 DATAGEN pilot |
 | 2026-12-02 | N1.8 `299f1e4`: net v1e-40 (40 superbatches, full cosine, WDL weight to 0.1) replaces v1a-30 (test 67) | `2ce3947` (pinned) | gain `[0, 10]` | 1,922 | +14.8 ± 9.3 | +3.14 | **H1** (pass; not merged) | as test 66 |
 | 2026-12-02 | N2.4 `db66f0d`: net v2s30-40 (v1a-30, then 40 superbatches on LC0's 404.2M positions, WDL to 0.1) replaces v1a-30 (test 69) | `2ce3947` (pinned) | gain `[0, 10]` | 556 | +54.8 ± 18.9 | +3.49 | **H1** (pass) | as test 66 |
-| 2026-12-02 | N2.4 `a1c1219`: net v2m-60 (superbatch 60 of 80 on the 483.3M sf-lc0 mix) replaces v1a-30 (test 70) | `2ce3947` (pinned) | gain `[0, 10]` | 382 | +74.8 ± 23.6 | +3.09 | **H1** (pass; LTC next) | as test 66 |
+| 2026-12-02 | N2.4 `a1c1219`: net v2m-60 (superbatch 60 of 80 on the 483.3M sf-lc0 mix) replaces v1a-30 (test 70) | `2ce3947` (pinned) | gain `[0, 10]` | 382 | +74.8 ± 23.6 | +3.09 | **H1** (pass) | as test 66 |
+| 2026-12-02 | N2.4 at LTC, 40+0.4, Hash 64: net v2m-60 replaces v1a-30 (test 71) | `2ce3947` (pinned) | gain `[0, 10]` | 344 | +67.5 ± 19.2 | +2.95 | **H1** (pass; merged) | as test 66 |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
@@ -167,8 +168,8 @@ LTC and a merge only if no N2 candidate is adopted.
 
 **N2.4: Leela-scored data.** Both nets that add LC0's 404.2M Leela-scored positions beat
 `v1a-30` by far more than any lichess-only net: the mixed run (`v2m-60`) by +74.8 and the staged
-one (`v2s30-40`, fine-tuned from `v1a-30` on LC0 alone) by +54.8. `v2m-60`, the higher, gets the
-LTC (test 71).
+one (`v2s30-40`, fine-tuned from `v1a-30` on LC0 alone) by +54.8. `v2m-60`, the higher, passed
+its LTC too (test 71, +67.5) and is merged: it is Voyager's net from `main` at the N2 merge on.
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
