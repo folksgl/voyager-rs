@@ -1156,7 +1156,8 @@ fn qsearch_moves(
     if check_info.in_check() {
         movegen::evasions(position, check_info, &mut generated);
     } else {
-        movegen::generate(position, &mut generated);
+        // `generate`'s tactical moves in its order, so ties keep the same generation order.
+        movegen::generate_tacticals(position, &mut generated);
     }
     let mut count = 0;
     for &m in generated.as_slice() {
