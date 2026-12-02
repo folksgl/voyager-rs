@@ -169,6 +169,10 @@ The starting point, `01f4e4e` (S6d's engine with net `v1a-40`): **4.459 s** medi
 3.2%, load 0.38), 53,116 M instructions, 21,196 M cycles and 146.7 M branch misses. That is
 about 6,740 instructions and 2,690 cycles per node.
 
+Rows P1.1 to P5.1 were timed with net `v1a-40`, at bench 7,879,387. When N1 merged net `v1a-30`
+(bench 7,437,697), P1.5 and P5.1 were rebased and each checked byte-identical on it. Their
+instruction and cycle deltas held: P1.5 −7.99% instructions and −10.5% cycles, P5.1 −19.8% cycles.
+
 | Commit | Change | Parent median | Median | Ratio | Instructions | Runs, spread, load |
 | --- | --- | --- | --- | --- | --- | --- |
 
@@ -221,3 +225,4 @@ session, not with this table.
 | P1.1 | Quiets keyed by history only when the picker reaches them | 4.492 s | 4.390 s | 1.023× (8 of 9 pairs) | −5.10% | 9; spread 5.7% / 15.7%; load 0.38 |
 | P1.3 | Quiescence generates only the tactical moves | 4.558 s | 4.361 s | 1.045× (9 of 9 pairs) | −2.17% | 9; spread 21.4% / 7.8%; load 0.38 |
 | P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |
+| P5.1 | TT on 2 MiB huge pages (`voyager-sys`), child's bucket prefetched after `make_move` | 3.777 s | 3.114 s | 1.213× (9 of 9 pairs) | −0.89% | 9; spread 11.6% / 6.2%; load 0.39. Prefetch alone 1.162× (5 of 5), huge pages on top 1.070× (5 of 5); 1.224× at `bench 256` (7 of 7) |

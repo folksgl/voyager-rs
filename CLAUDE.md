@@ -1,8 +1,9 @@
 # Voyager
 
 A UCI chess engine: **one crate**, `crates/voyager`, with a lib target and the `voyager` bin
-target. See README.md for the module map. Version 1.0.0 is released (`CHANGELOG.md`); work now
-goes through SPRTs, new nets and releases rather than a build plan.
+target. Its only `unsafe` code is the leaf package `crates/voyager-sys` (INVARIANT 1). See
+README.md for the module map. Version 1.0.0 is released (`CHANGELOG.md`); work now goes through
+SPRTs, new nets and releases rather than a build plan.
 
 ## Invariants
 
@@ -15,7 +16,8 @@ goes through SPRTs, new nets and releases rather than a build plan.
 - `Position`'s bitboards and mailbox are private to `board::position`. Construction and
   mutation (`empty`, `put`, the setters, the legality checks) are `pub(crate)` — the public API
   is the read accessors. This is what the single-crate layout buys; don't give it back.
-- A new **package** is warranted only by dependencies the engine must not link (D-5). A
+- A new **package** is warranted only by dependencies the engine must not link (D-5), or by
+  `unsafe` that a profile demands, which goes in a leaf like `crates/voyager-sys` (INVARIANT 1). A
   developer tool that links nothing forbidden is an **example** (`crates/voyager/examples/`,
   outside the `src/` I/O grep): perft, the magic searcher, the timing harness, the SPRT driver
   and the KPK generator. A new **module** is the answer to everything else.
@@ -45,7 +47,7 @@ gone, and the corpus replaced them.)
 
 - Version, edition, deps, and lints are inherited from the root manifest (`x.workspace = true`, `[lints] workspace = true`).
 - Cargo features (`pext`, `tune`) are declared once, in `crates/voyager/Cargo.toml`, and used as `#[cfg(feature = ...)]`. There is no feature chain to forward.
-- `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment.
+- `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment. `crates/voyager-sys` restates them with `unsafe_code = "deny"` and item-scoped allows, each block under a `// SAFETY:` comment.
 - Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.
 - Chess Programming Wiki pages (a curated subset) are in `../reference/`. The `chess-wiki` skill indexes them; consult it rather than recalling engine techniques. The decision records' `refs:` cite the full wiki, and most of those pages aren't in the subset (D-42's `Win_at_Chess.md`, for one). Fetch those from chessprogramming.org.

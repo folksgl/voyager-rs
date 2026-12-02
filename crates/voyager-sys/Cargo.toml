@@ -1,0 +1,28 @@
+[package]
+name = "voyager-sys"
+description = "Voyager's only unsafe code: cache prefetch and huge-page memory for the transposition table."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+# Huge pages are asked for with `madvise`, on Linux only. libc is already in the engine's
+# closure through pyrrhic-rs, so this adds no package and no licence (INVARIANT 6).
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
+# INVARIANT 1: the one package that opts out of the workspace's `unsafe_code = "forbid"`, which
+# no inner `allow` can override. It denies `unsafe` crate-wide instead and allows it item by
+# item, and every block names the invariant it relies on in a `// SAFETY:` comment. The rest
+# of the workspace table is restated here.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"

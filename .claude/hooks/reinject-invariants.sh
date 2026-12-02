@@ -9,7 +9,8 @@ voyager-rs invariants (from CLAUDE.md, re-injected after compaction):
 - src/main.rs is the ONLY place that owns I/O. std::io appears nowhere else in src/.
 - Position's bitboards and mailbox are private to board::position; empty/put/setters/
   legality checks are pub(crate). The public API is the read accessors — don't widen it.
-- A new PACKAGE needs deps the engine must not link; none exists. Dev tools are examples/
+- A new PACKAGE needs deps the engine must not link (none exists), or unsafe a profile demands:
+  crates/voyager-sys is that leaf, the only unsafe (INVARIANT 1). Dev tools are examples/
   (perft, magic_search, timing, sprt, kpk_gen). A new MODULE is the answer to everything else.
 - uci is a codec (Command: FromStr, Response: Display, plus D-38 resolve) — no I/O, no state.
 - control owns game state and the search lifecycle; exactly one bestmove per go (INVARIANT 32).

@@ -89,6 +89,29 @@ The implementation (S4.4) also fixes what the record left open; the numbers are 
   (D-22), not a v1 choice;
 - `hashfull` samples the first 1000 entries.
 
+**Amended 2026-12-02: huge pages and a prefetch.** The buckets live in
+`voyager_sys::CacheLines` rather than a `Vec<Bucket>`. They are the same 64-byte lines of
+`AtomicU64`, zeroed:
+- on Linux, on an anonymous mapping aligned to 2 MiB and advised `MADV_HUGEPAGE`, so the table
+  needs one TLB entry per 2 MiB rather than one per 4 KiB page;
+- elsewhere, an ordinary allocation aligned to a line.
+
+Every page is still written as the table is built. The search prefetches the child's bucket right
+after `make_move`, and after the null move, so the load overlaps the accumulator update and the
+child's probe finds the line in cache. Entries, replacement, verification and the store site are
+unchanged, and so is `bench`.
+
+The reason is a profile. At `bench`'s 16 MiB, which fits in the development machine's 32 MiB L3,
+the probe was 27% of search cycles: the L3 latency plus a TLB miss on most probes. Measured on
+D-44's protocol against the parent commit:
+- 1.213× at 16 MiB, 9 of 9 ABBA pairs faster, cycles −20%;
+- of that, the prefetch alone gave 1.162×, and huge pages 1.070× on top of it;
+- 1.224× at 256 MiB (`voyager bench 256`), 7 of 7 pairs. Part of that is the clear: `bench`
+  clears the table before each of its 50 positions, and a flat line of eight words clears in
+  fewer instructions than the old nested entries did.
+
+The leaf crate is D-2's first allowlist member (INVARIANT 1).
+
 ## Why
 
 - Verification is not optional: D-11 fixes the key at 64 bits and the table is indexed by its low

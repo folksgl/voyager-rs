@@ -55,6 +55,17 @@ net project's inference crate, which Voyager links as a dependency and which car
 member. The AVX2 baseline keeps its reason: the inference crate is compiled for `x86-64-v3` with
 the rest of the engine.
 
+**Amended 2026-12-02: the allowlist's first member.** `crates/voyager-sys` opts out of the workspace
+lint table for the transposition table's two memory primitives:
+- a cache prefetch. `_mm_prefetch` is safe in itself, but as a `#[target_feature]` function it
+  still needs an `unsafe` call.
+- a zeroed array of cache lines on memory Linux can back with transparent huge pages (`mmap`,
+  `madvise`).
+
+The reason is a profile. At `bench`'s 16 MiB the table probe was 27% of search cycles, nearly all
+of it waiting on the load. The change measured 1.213× faster on D-44's protocol (9 of 9 ABBA pairs,
+cycles −20%), with `bench` unchanged (D-19's amendment). Attack-table indexing is still not a member.
+
 ## Why
 
 - Rust gives memory safety by default everywhere that is not a hot path, and the hot paths are few

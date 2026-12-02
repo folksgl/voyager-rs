@@ -162,3 +162,10 @@ D-41's harness (D-29, amended the same day), driven by `tools/openbench-aws/ob t
 gone from the layout above. **This layout now anticipates no package beyond `crates/voyager`.** The
 rule stands: a tool whose dependencies the engine must not link still gets a package, and a tool
 that links nothing forbidden is an example.
+
+**Amended 2026-12-02: one workspace package for `unsafe`.** The engine depends on
+`crates/voyager-sys`, INVARIANT 1's leaf: the only `unsafe` code in the workspace, for the
+transposition table's prefetch and huge pages (D-2, D-19). It is the case the rejected
+"pre-emptive split" left open: extracted when a profile asked for it, and only that leaf. It links
+nothing the engine didn't already link (`libc` came with `pyrrhic-rs`). Every other rule stands, and
+a new module is still the answer to everything else.

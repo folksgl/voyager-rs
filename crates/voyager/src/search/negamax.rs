@@ -406,6 +406,8 @@ impl<'a> Searcher<'a> {
         self.td.played[ply] = Some(ordering::piece_to(&self.pos, m));
         let delta = eval::delta(&self.pos, m);
         let undo = movegen::make_move(&mut self.pos, m);
+        // The child probes its bucket first thing: the load overlaps the accumulator update.
+        self.shared.tt.prefetch(self.pos.key());
         self.td.keys.push(self.pos.key());
         let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
         child[0].update_from(&parent[ply], self.shared.net, &self.pos, &delta);
@@ -443,6 +445,7 @@ impl<'a> Searcher<'a> {
     fn play_null(&mut self, ply: usize) -> (NullUndo, Option<usize>) {
         self.td.played[ply] = None;
         let undo = movegen::make_null_move(&mut self.pos);
+        self.shared.tt.prefetch(self.pos.key());
         let previous = self.td.keys.push_null(self.pos.key());
         let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
         child[0].clone_from(&parent[ply]);

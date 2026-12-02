@@ -10,13 +10,15 @@ decision is). Changing a rule means amending its record, with a stated reason �
 
 ## Workspace and build
 
-1. `unsafe_code = "forbid"` is workspace-wide, and under D-5's single-crate layout that covers the
-   whole engine. Keep it that way: D-2 notes the engine may reach playing strength with zero
-   `unsafe`. If a hot path ever genuinely needs it — unchecked magic-table indexing is the only
-   candidate — extract **that leaf only** into a small crate that opts out of
-   `[lints] workspace = true` and declares its own table with `deny` locally, at that point and not
-   before. `forbid` outranks any inner `allow`, so the opt-out is the only route. Every `unsafe`
-   block carries a `// SAFETY:` comment naming the invariant it relies on. (D-2, D-5)
+1. `unsafe_code = "forbid"` is workspace-wide and covers the whole engine crate. The allowlist has
+   one member, `crates/voyager-sys` (2026-12-02): the transposition table's cache prefetch and its
+   huge-page memory, which safe Rust can't express. It opts out of `[lints] workspace = true`,
+   declares its own table with `deny` locally and allows `unsafe` item by item. `forbid` outranks
+   any inner `allow`, so the opt-out is the only route. It stays a leaf, with no engine dependency
+   and no chess logic. Any other hot path that genuinely needs `unsafe` (unchecked magic-table
+   indexing is the remaining candidate) goes into a leaf like it, with a profile as the reason,
+   never into `crates/voyager`. Every `unsafe` block carries a `// SAFETY:` comment naming the
+   invariant it relies on. (D-2, D-5, D-19)
 2. `PEXT` is never the default sliding-attack path; it stays behind a compile-time feature, and any
    `PEXT` path needs a magic-bitboard comparison before it ships — the Zen 3 development machine
    would hide a Zen 1–2 regression. (D-2, D-7)

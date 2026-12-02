@@ -99,7 +99,10 @@ def gate(meta: dict) -> list[str]:
 
 
 def binary_closure(meta: dict) -> set[str]:
-    """Package ids reachable from `voyager` through normal dependencies."""
+    """Package ids reachable from `voyager` through normal dependencies, outside the workspace.
+
+    A workspace package (`voyager-sys`) is Voyager's own code under Voyager's licence, which the
+    notices state first, so it isn't listed as third-party."""
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
     root = next(p["id"] for p in meta["packages"] if p["name"] == "voyager" and p["source"] is None)
     seen, stack = set(), [root]
@@ -111,8 +114,8 @@ def binary_closure(meta: dict) -> set[str]:
         for dep in nodes[pid]["deps"]:
             if any(k["kind"] is None for k in dep["dep_kinds"]):
                 stack.append(dep["pkg"])
-    seen.discard(root)
-    return seen
+    workspace = {p["id"] for p in meta["packages"] if p["source"] is None}
+    return seen - workspace
 
 
 def notices(packages: list[dict]) -> str:

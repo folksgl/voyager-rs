@@ -1,7 +1,9 @@
 //! The transposition table (D-19): the only search data threads share (INVARIANT 19).
 //!
 //! The table is a flat array of 64-byte [buckets](Bucket), one cache line each, and every bucket
-//! holds four 16-byte entries. An entry is two `AtomicU64` words:
+//! holds four 16-byte entries. The array is `voyager_sys::CacheLines`, on memory Linux backs
+//! with huge pages, and [`TranspositionTable::prefetch`] starts loading a bucket ahead of its
+//! probe (D-19, amended 2026-12-02). An entry is two `AtomicU64` words:
 //!
 //! | Word | Contents |
 //! | --- | --- |
@@ -35,6 +37,8 @@
 use std::fmt;
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
+use voyager_sys::{CacheLine, CacheLines, LINE_WORDS};
+
 use crate::board::{Key, Position};
 use crate::eval::score::{MATE, MATE_IN_MAX_PLY, MAX_PLY};
 use crate::movegen::{self, Move};
@@ -42,14 +46,17 @@ use crate::movegen::{self, Move};
 /// Entries per bucket (CONSTANTS, D-19).
 const ENTRIES: usize = 4;
 
-/// One cache line of four entries, each `[data, check]`.
+/// One cache line of four entries, each `[data, check]`: words `2i` and `2i + 1` of the line.
 ///
-/// The alignment is the bucket's own (D-19), because a bare `Vec<AtomicU64>` can't promise it.
-#[derive(Default)]
-#[repr(align(64))]
-struct Bucket([[AtomicU64; 2]; ENTRIES]);
+/// The alignment is the line's own (D-19), because a bare `Vec<AtomicU64>` can't promise it.
+type Bucket = CacheLine;
 
-const _: () = assert!(size_of::<Bucket>() == 64 && align_of::<Bucket>() == 64);
+const _: () = assert!(LINE_WORDS == 2 * ENTRIES);
+
+/// The entries of `bucket`, each `[data, check]`.
+fn entries(bucket: &Bucket) -> &[[AtomicU64; 2]] {
+    bucket.0.as_chunks::<2>().0
+}
 
 /// How many entries `hashfull` samples. 250 buckets, so the count is already in permille.
 const HASHFULL_SAMPLE: usize = 1000;
@@ -245,8 +252,8 @@ impl TtHit {
 
 /// A shared transposition table.
 pub struct TranspositionTable {
-    /// The entries.
-    buckets: Vec<Bucket>,
+    /// The entries, on memory huge pages can back (D-19).
+    buckets: CacheLines,
     /// The size the table was asked for, in mebibytes.
     megabytes: usize,
     /// Incremented once per search and stored in each entry for replacement (D-19).
@@ -274,8 +281,7 @@ impl TranspositionTable {
     #[must_use]
     pub fn new(megabytes: usize) -> Self {
         let len = (megabytes.saturating_mul(1 << 20) / size_of::<Bucket>()).max(1);
-        let mut buckets = Vec::with_capacity(len);
-        buckets.resize_with(len, Bucket::default);
+        let buckets = CacheLines::zeroed(len);
         Self {
             buckets,
             megabytes,
@@ -291,7 +297,7 @@ impl TranspositionTable {
 
     /// Empties the table and resets its age. `ucinewgame` requires this (INVARIANT 30).
     pub fn clear(&self) {
-        for word in self.buckets.iter().flat_map(|b| b.0.iter().flatten()) {
+        for word in self.buckets.iter().flat_map(|b| &b.0) {
             word.store(0, Ordering::Relaxed);
         }
         self.age.store(0, Ordering::Relaxed);
@@ -321,11 +327,17 @@ impl TranspositionTable {
         &self.buckets[index as usize]
     }
 
+    /// Starts loading `key`'s bucket into the cache, so that a probe soon after finds it there.
+    /// The search calls it as soon as a move is made, ahead of the child's probe.
+    pub fn prefetch(&self, key: Key) {
+        voyager_sys::prefetch(self.bucket(key));
+    }
+
     /// Looks up `key` from a node `ply` plies from the root.
     #[must_use]
     pub fn probe(&self, key: Key, ply: usize) -> Option<TtHit> {
         let bucket = self.bucket(key);
-        bucket.0.iter().find_map(|entry| {
+        entries(bucket).iter().find_map(|entry| {
             let data = Data(entry[0].load(Ordering::Relaxed));
             let check = entry[1].load(Ordering::Relaxed);
             let bound = data.bound()?;
@@ -381,7 +393,7 @@ impl TranspositionTable {
         let mut same = None;
         let mut empty = None;
         let mut weakest = (0, i32::MAX);
-        for (i, entry) in bucket.0.iter().enumerate() {
+        for (i, entry) in entries(bucket).iter().enumerate() {
             let data = Data(entry[0].load(Ordering::Relaxed));
             if data.bound().is_none() {
                 empty = empty.or(Some(i));
@@ -416,8 +428,9 @@ impl TranspositionTable {
             (None, Some(i)) => i,
             (None, None) => weakest.0,
         };
-        bucket.0[slot][0].store(data.0, Ordering::Relaxed);
-        bucket.0[slot][1].store(key.bits() ^ data.0, Ordering::Relaxed);
+        let entry = &entries(bucket)[slot];
+        entry[0].store(data.0, Ordering::Relaxed);
+        entry[1].store(key.bits() ^ data.0, Ordering::Relaxed);
     }
 
     /// How full the table is, in permille, as `info hashfull` reports it: the share of the
@@ -428,7 +441,7 @@ impl TranspositionTable {
         let sampled = self.buckets.iter().take(HASHFULL_SAMPLE / ENTRIES);
         let total = sampled.len() * ENTRIES;
         let used = sampled
-            .flat_map(|b| &b.0)
+            .flat_map(entries)
             .map(|entry| Data(entry[0].load(Ordering::Relaxed)))
             .filter(|d| d.bound().is_some() && d.generation() == generation)
             .count();
@@ -565,12 +578,12 @@ mod tests {
         let data_b = Data::pack(quiet(Square::D2, Square::D4), -10, None, 5, Bound::Lower, 0).0;
         let bucket = tt.bucket(a);
         // A's data word with B's check word: a store from B landed between A's two writes.
-        bucket.0[0][0].store(data_a, Ordering::Relaxed);
-        bucket.0[0][1].store(b.bits() ^ data_b, Ordering::Relaxed);
+        entries(bucket)[0][0].store(data_a, Ordering::Relaxed);
+        entries(bucket)[0][1].store(b.bits() ^ data_b, Ordering::Relaxed);
         assert_eq!(tt.probe(a, 0), None);
         assert_eq!(tt.probe(b, 0), None);
         // The check word completes, and the entry becomes readable.
-        bucket.0[0][1].store(a.bits() ^ data_a, Ordering::Relaxed);
+        entries(bucket)[0][1].store(a.bits() ^ data_a, Ordering::Relaxed);
         assert!(tt.probe(a, 0).is_some());
     }
 
@@ -609,8 +622,8 @@ mod tests {
         let slot_of = |k: Key| {
             let bucket = tt.bucket(k);
             (0..ENTRIES).find(|&i| {
-                let data = bucket.0[i][0].load(Ordering::Relaxed);
-                bucket.0[i][1].load(Ordering::Relaxed) ^ data == k.bits() && data != 0
+                let data = entries(bucket)[i][0].load(Ordering::Relaxed);
+                entries(bucket)[i][1].load(Ordering::Relaxed) ^ data == k.bits() && data != 0
             })
         };
 
@@ -672,8 +685,8 @@ mod tests {
         );
         assert_eq!(hit.static_eval, None);
         assert_eq!(
-            tt.bucket(a).0[0][0].load(Ordering::Relaxed)
-                ^ tt.bucket(a).0[0][1].load(Ordering::Relaxed),
+            entries(tt.bucket(a))[0][0].load(Ordering::Relaxed)
+                ^ entries(tt.bucket(a))[0][1].load(Ordering::Relaxed),
             a.bits()
         );
         // A real new move replaces the old one.

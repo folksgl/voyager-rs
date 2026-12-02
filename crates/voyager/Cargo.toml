@@ -32,6 +32,7 @@ anyhow.workspace = true
 pyrrhic-rs.workspace = true
 thiserror.workspace = true
 voyager-nnue.workspace = true
+voyager-sys.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
