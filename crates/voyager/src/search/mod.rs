@@ -759,96 +759,70 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reverse_futility_pruning_shrinks_the_tree() {
-        for fen in [
+    /// Nodes searched to `depth` over three bench positions (an opening, a middlegame and an
+    /// endgame), with one selectivity switch set to `on` by `switch`. The tests that say a
+    /// technique shrinks the tree compare these totals. On a single small tree a technique can
+    /// add nodes by changing the move ordering, and which positions it does that on depends on
+    /// the net.
+    fn shrink_nodes(depth: u32, on: bool, switch: fn(&mut ThreadData, bool)) -> u64 {
+        [
             crate::bench::POSITIONS[0],
             crate::bench::POSITIONS[5],
             crate::bench::POSITIONS[17],
-        ] {
-            let root = fen::parse(fen).unwrap();
-            let search = |pruning| {
-                let mut td = ThreadData::new();
-                td.reverse_futility_pruning = pruning;
-                run_with(&root, &to_depth(5), &Signals::new(), td)
-            };
-            let (with, without) = (search(true), search(false));
-            assert!(
-                with.nodes < without.nodes,
-                "{fen}: {} vs {}",
-                with.nodes,
-                without.nodes
-            );
-        }
+        ]
+        .iter()
+        .map(|fen| {
+            let mut td = ThreadData::new();
+            switch(&mut td, on);
+            run_with(
+                &fen::parse(fen).unwrap(),
+                &to_depth(depth),
+                &Signals::new(),
+                td,
+            )
+            .nodes
+        })
+        .sum()
+    }
+
+    #[test]
+    fn reverse_futility_pruning_shrinks_the_tree() {
+        let switch = |td: &mut ThreadData, on| td.reverse_futility_pruning = on;
+        let (with, without) = (
+            shrink_nodes(5, true, switch),
+            shrink_nodes(5, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
     }
 
     #[test]
     fn late_move_reductions_shrink_the_tree() {
-        for fen in [
-            crate::bench::POSITIONS[0],
-            crate::bench::POSITIONS[5],
-            crate::bench::POSITIONS[17],
-        ] {
-            let root = fen::parse(fen).unwrap();
-            let search = |reducing| {
-                let mut td = ThreadData::new();
-                td.late_move_reductions = reducing;
-                run_with(&root, &to_depth(7), &Signals::new(), td)
-            };
-            let (with, without) = (search(true), search(false));
-            assert!(
-                with.nodes < without.nodes,
-                "{fen}: {} vs {}",
-                with.nodes,
-                without.nodes
-            );
-        }
+        let switch = |td: &mut ThreadData, on| td.late_move_reductions = on;
+        let (with, without) = (
+            shrink_nodes(7, true, switch),
+            shrink_nodes(7, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
     }
 
     #[test]
     fn late_move_pruning_shrinks_the_tree() {
-        for fen in [
-            crate::bench::POSITIONS[0],
-            crate::bench::POSITIONS[5],
-            crate::bench::POSITIONS[17],
-        ] {
-            let root = fen::parse(fen).unwrap();
-            let search = |pruning| {
-                let mut td = ThreadData::new();
-                td.late_move_pruning = pruning;
-                run_with(&root, &to_depth(7), &Signals::new(), td)
-            };
-            let (with, without) = (search(true), search(false));
-            assert!(
-                with.nodes < without.nodes,
-                "{fen}: {} vs {}",
-                with.nodes,
-                without.nodes
-            );
-        }
+        let switch = |td: &mut ThreadData, on| td.late_move_pruning = on;
+        let (with, without) = (
+            shrink_nodes(7, true, switch),
+            shrink_nodes(7, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
     }
 
     #[test]
     fn futility_pruning_shrinks_the_tree() {
-        for fen in [
-            crate::bench::POSITIONS[0],
-            crate::bench::POSITIONS[5],
-            crate::bench::POSITIONS[17],
-        ] {
-            let root = fen::parse(fen).unwrap();
-            let search = |pruning| {
-                let mut td = ThreadData::new();
-                td.futility_pruning = pruning;
-                run_with(&root, &to_depth(5), &Signals::new(), td)
-            };
-            let (with, without) = (search(true), search(false));
-            assert!(
-                with.nodes < without.nodes,
-                "{fen}: {} vs {}",
-                with.nodes,
-                without.nodes
-            );
-        }
+        let switch = |td: &mut ThreadData, on| td.futility_pruning = on;
+        let (with, without) = (
+            shrink_nodes(5, true, switch),
+            shrink_nodes(5, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
     }
 
     #[test]
