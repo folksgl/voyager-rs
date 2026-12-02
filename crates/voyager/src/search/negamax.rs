@@ -798,7 +798,6 @@ impl<'a> Searcher<'a> {
             &generated,
             tt_move,
             self.td.killers.get(ply),
-            &self.quiet_history(contexts),
             &mut moves,
             &mut keys,
         );
