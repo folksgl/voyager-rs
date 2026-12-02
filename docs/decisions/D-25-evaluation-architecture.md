@@ -126,6 +126,16 @@ D-43.
 - **What's next.** The plan's next lever, if the SPRT says refreshes still cost strength, is the
   `k4` layout, which has fewer rank-1 buckets.
 
+**Measured 2026-12-02 (arch 1, net `v1a-30`): updates stay eager.** The speed track tried lazy updates: a
+child's entry records only the move's feature changes, and is filled when its ply evaluates, from
+the nearest filled entry above it (branch `speed/lazy-acc`). The kernels wrap in `i16`, so the result
+is bit-identical, and `bench` didn't change. It ran 7.05% fewer instructions, since a node the
+transposition table cuts never updates, but took 11% more cycles (pinned, five interleaved runs). The
+eager update runs while the child's table bucket, prefetched as the move is made (D-19), is still
+in flight. Done lazily, the child first waits for the probe and then updates. Prefetching from a
+predicted key before the move is made cut the loss to 7%. Lazy updates pay only once something
+else hides the probe.
+
 ## Departure
 
 Keeping `evaluate` free of a trait boundary still departs from the recommendation. A `dyn` boundary
