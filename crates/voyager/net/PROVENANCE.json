@@ -3,21 +3,21 @@
     "name": "voyager-nnue",
     "version": "0.1.0"
   },
-  "created": "2026-12-01",
+  "created": "2026-12-02",
   "data": {
     "binpacks": {
       "train_sf.binpack": {
-        "bytes": 2595210757,
-        "entries": 79090556,
-        "sha256": "1ccbe44e4241dc43e4d00f4db8a543364c2986be769d4843a217632c0f9356c6"
+        "bytes": 3809308975,
+        "entries": 116144544,
+        "sha256": "36aae4efb4e0d4eae468eb08f19abc040cd642904216288a9c874d6b2d56acdb"
       },
       "val_sf.binpack": {
-        "bytes": 30066447,
-        "entries": 903442,
-        "sha256": "58ffc5dc0653735ed5ac2febb7e25194d7d371dfedfd44fa54e1972135966a7c"
+        "bytes": 43445569,
+        "entries": 1305839,
+        "sha256": "c593318ed9d96605a14436c61e44273a096d5cf083a94c7b051a5b67dc84f375"
       }
     },
-    "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261002)",
+    "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261203)",
     "holdout_months": [
       "2025-10",
       "2025-11"
@@ -31,23 +31,23 @@
       "filter": {
         "label_m1": 60,
         "m1": 40,
-        "m2": 50,
+        "m2": 100000,
         "score_limit": 3000
       },
       "keys": {
-        "binpack": "12f0c71a908c9626",
+        "binpack": "4784b3b01ad218e1",
         "calib_run": "cal-614b5b06292a",
-        "curate": "1abfc3bf894cb5e0",
-        "emit": "a1968b573f61c8f4",
+        "curate": "18ea12aee18058c3",
+        "emit": "0cfca122d9c0672f",
         "extract": "421f196db0cc48ce",
         "labels": "sf19-b2497913-n40000-h16-t1-three1",
         "main_run": "main-e24ec67e9939",
-        "pilot_binpack": "08714ef0c2b5d10c",
-        "pilot_curate": "73d97290b127216a",
-        "pilot_emit": "4ec208ccec5456ff",
+        "pilot_binpack": "99f2d17028b36b6c",
+        "pilot_curate": "7a5a1d5cd7d597a2",
+        "pilot_emit": "0de3a4d164a4f1cf",
         "select": "bebb51ac7b7edcbc"
       },
-      "profile": "full",
+      "profile": "full-m40-nom2",
       "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
       "select": {
         "pc_y": [
@@ -65,8 +65,8 @@
         "w_old": 0.6
       }
     },
-    "train_positions": 79090556,
-    "val_positions": 903442
+    "train_positions": 116144544,
+    "val_positions": 1305839
   },
   "labels": {
     "bench_signature": 2497913,
@@ -81,10 +81,10 @@
     "arch_id": 1,
     "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
     "bytes": 803896,
-    "file": "v1a-30.vynn",
+    "file": "v1f-40.vynn",
     "format_version": 1,
     "license": "MIT OR Apache-2.0",
-    "sha256": "3cb7f65f7bfc3a736f48b2aa98867c7b5a0e0bfbfce0e493c6439360dda19c0a"
+    "sha256": "8e2371276ef84565cc9b7871d6f89c029ce632ed34391bc606d310ee7ffa40e2"
   },
   "results": {
     "check": {
@@ -111,11 +111,11 @@
     "float_vs_quantized": {
       "eval_cp_percentiles": {
         "above_31487": 0,
-        "max": 2437.0,
-        "min": -1589.0,
-        "p1": -517.0,
-        "p50": -2.0,
-        "p99": 604.0
+        "max": 2665.0,
+        "min": -1819.0,
+        "p1": -562.0,
+        "p50": 0.0,
+        "p99": 651.0
       },
       "eval_scale": 280.0,
       "gate": {
@@ -130,27 +130,27 @@
         }
       },
       "integer_minus_snapped_float_cp": {
-        "max": 1.0146325558352842,
-        "mean": 0.5050183914297509,
-        "p99": 0.9966577114518049
+        "max": 1.014576295074157,
+        "mean": 0.5054149735754704,
+        "p99": 0.9963522686767874
       },
       "positions": 200000,
       "quant_minus_float_cp": {
-        "max": 37.112030911476225,
-        "mean": 4.591050331944125,
-        "p99": 15.092821308435624
+        "max": 31.714508060945718,
+        "mean": 5.209499964490235,
+        "p99": 16.7887559612414
       },
       "snapped_minus_float_cp": {
-        "max": 36.553647885863526,
-        "mean": 4.585943629661716,
-        "p99": 15.130763857125544
+        "max": 32.24154751745414,
+        "mean": 5.2081241479637175,
+        "p99": 16.738897592471062
       },
-      "val_loss": 0.002404671699980974,
+      "val_loss": 0.00299367698056771,
       "wdl": 0.0
     }
   },
   "source": {
-    "commit": "bf3f292cf47b3e6404d4bef4f9b504a8527b45f6",
+    "commit": "0b47c688677b795e9ef3be4967ee50721e9f71f2",
     "project": "voyager-nnue workspace (~/chess/nnue)"
   },
   "test_vectors": {
@@ -158,28 +158,32 @@
     "file": "test_vectors.tsv"
   },
   "trainer": {
+    "checkpoint": {
+      "dir": "checkpoints/v1f/v1f-40",
+      "superbatch": 40
+    },
     "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",
     "config": {
       "batch-size": "16384",
       "batches-per-superbatch": "6104",
-      "data": "data/train.bin",
+      "data": "data/train-m40n.bin",
       "eval-scale": "280",
       "lr": "0.001",
       "lr-final": "0.000001",
-      "net-id": "v1a",
-      "out": "checkpoints/v1a",
-      "save-rate": "5",
+      "net-id": "v1f",
+      "out": "checkpoints/v1f",
+      "save-rate": "10",
       "seed": "20261002",
       "superbatches": "40",
       "threads": "4",
-      "wdl-end": "0.3",
+      "wdl-end": "0.2",
       "wdl-start": "0.0"
     },
     "license": "MIT",
     "name": "bullet",
     "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
     "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
-    "raw_weights_sha256": "7832f33c9f88a4b7eab520f9447c64927f6649161218ba38e6f0843e9490600d",
+    "raw_weights_sha256": "7a758097344c953fc5325405fc343f61be173e3359edbdd8e414001cc6200ca3",
     "repository": "https://github.com/jw1912/bullet"
   }
 }

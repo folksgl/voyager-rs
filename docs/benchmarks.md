@@ -156,6 +156,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6b | 1.0.0 | 12 | 6,424,636 | 3.552 s (5 runs, spread 2.9%, load 0.37) | Double extensions for a table move far better than the rest, at most 6 per path (D-22). |
 | S6d | 1.0.0 | 12 | 7,879,387 | 4.343 s (5 runs, spread 4.4%, load 0.37) | Singular extensions from depth 6, not 8, on S6b (D-22). |
 | N1 (v1a-30) | 1.0.0 | 12 | 7,437,697 | 4.244 s (5 runs, spread 2.6%, load 0.38) | Net v1a-30 replaces v1a-40: superbatch 30 of v1a's 40-superbatch schedule on the lichess 79.1M set (D-25, D-41). |
+| D1.3 (v1f-40) | 1.0.0 | 12 | 6,100,468 | 3.863 s (5 runs, spread 15.0%, load 0.38 rising to 1.14) | Net v1f-40 replaces v1a-30: N1.8's recipe (WDL weight 0 → 0.2) on the lichess M₁ 40 / M₂ off re-filter, 116.1M positions (D-25, D-41). |
 
 ## Speedups
 
