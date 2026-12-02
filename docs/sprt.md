@@ -131,6 +131,18 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-11-30 | S6c (1/2) `93a2ecd`: negative extensions, on S6b (test 57) | `503a82d` (S6b) | gain `[0, 10]` | 15,110 | +1.4 ± 3.0 | −3.11 | **H0** (fail; dropped) | c8a Spot, 2–6 workers |
 | 2026-11-30 | S6d (1/2) `614a62a`: singular extensions from depth 6, on S6b (test 58) | `503a82d` (S6b) | gain `[0, 10]` | 2,750 | +10.0 ± 7.1 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
 | 2026-12-01 | S6d at LTC, on S6b (test 59) | `503a82d` (S6b) | gain `[0, 10]` | 16,198 | +3.3 ± 2.5 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-12-02 | N1 `8c8e3e2`: net v1a-30 (superbatch 30 of `v1a`'s 40) replaces v1a-40 (test 60) | `2376ac1` (pinned) | gain `[0, 10]` | 4,850 | +7.0 ± 5.5 | +2.96 | **H1** (pass) | 6× c8a Spot; queued about 8 h for Spot capacity in us-east-2b |
+| 2026-12-02 | N1 `7e3add6`: net v1b-20 (20 superbatches, the cosine completed) replaces v1a-40 (test 61) | `2376ac1` (pinned) | gain `[0, 10]` | 1,402 | −13.6 ± 11.1 | −3.16 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 62–63 |
+| 2026-12-02 | N1 `88a907e`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `2376ac1` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
+| 2026-12-02 | N1 `20f78b6`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `2376ac1` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
+
+**N1: the first net-against-net tests** (`~/chess/nnue/docs/PLAN-nnue-strength.md`). Each
+candidate replaces only the embedded net on `base-2376ac1`, with the same `voyager-nnue` rev. Of
+four candidates from the lichess set, only `v1a-30` passed STC. That is the same run as v1a-40,
+stopped at superbatch 30 with the WDL weight at about 0.22. A full 20-superbatch schedule lost
+(test 61), and so did raising the final WDL weight to 0.5 (test 62, badly). Stopping earlier, at
+superbatch 20, didn't help (test 63). So the last ten superbatches of v1a's schedule, where the
+WDL weight rises from 0.22 to 0.3, cost strength, and a higher WDL weight costs more.
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
