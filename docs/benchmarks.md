@@ -157,6 +157,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6d | 1.0.0 | 12 | 7,879,387 | 4.343 s (5 runs, spread 4.4%, load 0.37) | Singular extensions from depth 6, not 8, on S6b (D-22). |
 | N1 (v1a-30) | 1.0.0 | 12 | 7,437,697 | 4.244 s (5 runs, spread 2.6%, load 0.38) | Net v1a-30 replaces v1a-40: superbatch 30 of v1a's 40-superbatch schedule on the lichess 79.1M set (D-25, D-41). |
 | N2.4 (v2m-60) | 1.0.0 | 12 | 6,640,761 | 3.489 s (5 runs, spread 2.3%, load 0.42) | Net v2m-60 replaces v1a-30: superbatch 60 of v2m's 80 on the sf-lc0 mix of 483.3M positions (D-25, D-41). |
+| D1 (v1f-40) | 1.0.0 | 12 | 6,100,468 | pending: the machine was busy (load above 1.5) | Net v1f-40 replaces v2m-60: N1.8's recipe (40 superbatches, WDL weight up to 0.2) on D1's looser lichess re-filter of 116.1M positions (D-25, D-41). |
 
 ## Speedups
 

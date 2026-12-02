@@ -5,177 +5,86 @@
   },
   "created": "2026-12-02",
   "data": {
-    "mix": {
-      "file": {
-        "path": "data/sf-lc0.bin",
-        "records": 483289314,
-        "sha256": "3148e354fe759ba28aaab0b085112ac01bc2984932b814f34c202ebfbf4e627b"
+    "binpacks": {
+      "train_sf.binpack": {
+        "bytes": 3809308975,
+        "entries": 116144544,
+        "sha256": "36aae4efb4e0d4eae468eb08f19abc040cd642904216288a9c874d6b2d56acdb"
       },
-      "id": "sf-lc0",
-      "shuffle": {
-        "inputs": {
-          "data/lc0.bin": 404198758,
-          "data/train.bin": 79090556
-        },
-        "seed": 20261202,
-        "tool": "nnue-tools shuffle data/sf-lc0.bin 20261202 data/train.bin data/lc0.bin"
+      "val_sf.binpack": {
+        "bytes": 43445569,
+        "entries": 1305839,
+        "sha256": "c593318ed9d96605a14436c61e44273a096d5cf083a94c7b051a5b67dc84f375"
       }
     },
-    "sources": [
-      {
-        "binpacks": {
-          "train_sf.binpack": {
-            "bytes": 2595210757,
-            "entries": 79090556,
-            "sha256": "1ccbe44e4241dc43e4d00f4db8a543364c2986be769d4843a217632c0f9356c6"
-          },
-          "val_sf.binpack": {
-            "bytes": 30066447,
-            "entries": 903442,
-            "sha256": "58ffc5dc0653735ed5ac2febb7e25194d7d371dfedfd44fa54e1972135966a7c"
-          }
-        },
-        "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261002)",
-        "holdout_months": [
-          "2025-10",
-          "2025-11"
+    "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261203)",
+    "holdout_months": [
+      "2025-10",
+      "2025-11"
+    ],
+    "months": {
+      "first": "2014-01",
+      "last": "2025-11"
+    },
+    "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
+    "pipeline": {
+      "filter": {
+        "label_m1": 60,
+        "m1": 40,
+        "m2": 100000,
+        "score_limit": 3000
+      },
+      "keys": {
+        "binpack": "4784b3b01ad218e1",
+        "calib_run": "cal-614b5b06292a",
+        "curate": "18ea12aee18058c3",
+        "emit": "0cfca122d9c0672f",
+        "extract": "421f196db0cc48ce",
+        "labels": "sf19-b2497913-n40000-h16-t1-three1",
+        "main_run": "main-e24ec67e9939",
+        "pilot_binpack": "99f2d17028b36b6c",
+        "pilot_curate": "7a5a1d5cd7d597a2",
+        "pilot_emit": "0de3a4d164a4f1cf",
+        "select": "bebb51ac7b7edcbc"
+      },
+      "profile": "full-m40-nom2",
+      "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
+      "select": {
+        "pc_y": [
+          0.0,
+          0.4,
+          1.0,
+          1.0,
+          0.75
         ],
-        "months": {
-          "first": "2014-01",
-          "last": "2025-11"
-        },
-        "origin": "Lichess Elite Database (database.nikonoel.fr): lichess.org games (CC0), 2400+ vs 2200+, no bullet",
-        "pipeline": {
-          "filter": {
-            "label_m1": 60,
-            "m1": 40,
-            "m2": 50,
-            "score_limit": 3000
-          },
-          "keys": {
-            "binpack": "12f0c71a908c9626",
-            "calib_run": "cal-614b5b06292a",
-            "curate": "1abfc3bf894cb5e0",
-            "emit": "a1968b573f61c8f4",
-            "extract": "421f196db0cc48ce",
-            "labels": "sf19-b2497913-n40000-h16-t1-three1",
-            "main_run": "main-e24ec67e9939",
-            "pilot_binpack": "08714ef0c2b5d10c",
-            "pilot_curate": "73d97290b127216a",
-            "pilot_emit": "4ec208ccec5456ff",
-            "select": "bebb51ac7b7edcbc"
-          },
-          "profile": "full",
-          "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
-          "select": {
-            "pc_y": [
-              0.0,
-              0.4,
-              1.0,
-              1.0,
-              0.75
-            ],
-            "recency_from": "2021-12",
-            "seed": 20200512,
-            "train_target": 226600000,
-            "val_target": 2500000,
-            "w_new": 1.0,
-            "w_old": 0.6
-          }
-        },
-        "train_positions": 79090556,
-        "val_positions": 903442
-      },
-      {
-        "binpacks": {
-          "train_lc0.binpack": {
-            "bytes": 8443766767,
-            "entries": 405198758,
-            "sha256": "02599548e4057dd5eeb4d182d139ea4d90b688ab2f1527e5706e4920429517f8"
-          }
-        },
-        "conversion": "binpack_tool dump (a data tool built against nnue-pytorch's data_loader headers, GPL-3.0; not distributed) -> nnue-tools convert -> nnue-tools shuffle (seed 20261201) -> the last 1,000,000 records held out as data/lc0-val.bin (a position-level holdout: positions from the same game can fall on both sides)",
-        "license": "ODbL 1.0 (database) / DbCL 1.0 (contents)",
-        "origin": "Leela Chess Zero training data (storage.lczero.org/files/training_data/), runs test80 and test91, until 2026-10-01",
-        "pipeline": {
-          "filter": {
-            "m1": 40,
-            "native": {
-              "kld_max": 1.5,
-              "q_st_max": null,
-              "reject_offpolicy": true,
-              "repair_max": 0.2,
-              "rq_bq_max": 0.15,
-              "visits_min": null
-            },
-            "score_limit": 3000,
-            "score_map": "wdl_cp"
-          },
-          "keys": {
-            "binpack": "f35be8375fef1d9a",
-            "curate": "2442d36a9a8c6022",
-            "decode": "b633c1efd72499fd",
-            "emit": "b872aee6a062feec",
-            "labels": "sf19-b2497913-h16-t1-eq1",
-            "lichess_emit": "a1968b573f61c8f4",
-            "lichess_select": "bebb51ac7b7edcbc",
-            "main_run": "lc0-9b4ec395e937",
-            "manifest": "3581bc6c87ce31fd",
-            "pilot_report": "3e6cd6a45f16d72a",
-            "pilot_run": "lc0cal-0f3fed6a2ec1",
-            "pool": "e530c714351e5a37"
-          },
-          "profile": "lc0",
-          "project": "Voyager NNUE curation pipeline (~/chess/training, AWS us-east-2)",
-          "rescore": {
-            "best_move": true,
-            "best_score": true,
-            "deblunder": true,
-            "deblunder_threshold": 0.1,
-            "deblunder_width": 0.03,
-            "rescorer_commit": "a69c7fb1f2aefce9a8f22e6fa867e466c1d3687e",
-            "syzygy": "3-4-5"
-          },
-          "sources": {
-            "test80": {
-              "target_positions": 1100000000
-            },
-            "test91": {
-              "target_positions": 400000000
-            }
-          }
-        },
-        "train_positions": 404198758,
-        "val_positions": 1000000
+        "recency_from": "2021-12",
+        "seed": 20200512,
+        "train_target": 226600000,
+        "val_target": 2500000,
+        "w_new": 1.0,
+        "w_old": 0.6
       }
-    ]
-  },
-  "labels": [
-    {
-      "bench_signature": 2497913,
-      "engine": "Stockfish 19",
-      "hash_mb": 16,
-      "nodes": 40000,
-      "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
-      "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
-      "threads": 1
     },
-    {
-      "engine": "Leela Chess Zero: the search values (W/L) recorded in its test80/test91 training data, rescored by the lczero rescorer (Syzygy 3-5, deblunder; commit in data.pipeline.rescore)",
-      "filter_engine": "Stockfish 19 (bench 2497913) static and depth-1 evaluations, used only for the M1 filter (m1 40); none of its scores are labels",
-      "fit_k": "114.6 on 5M training positions (lichess set: 277.7): Leela's scores track its self-play results more closely than human games track Stockfish's",
-      "note": "Scores come from another engine (Leela Chess Zero) and import its biases (D-43). No Leela or Stockfish code, net or trainer output is used.",
-      "score": "Stockfish-normalised centipawns derived from Leela's W/L (curation spec score_map wdl_cp), side to move; results are the training games' outcomes"
-    }
-  ],
+    "train_positions": 116144544,
+    "val_positions": 1305839
+  },
+  "labels": {
+    "bench_signature": 2497913,
+    "engine": "Stockfish 19",
+    "hash_mb": 16,
+    "nodes": 40000,
+    "note": "Labels come from another engine (Stockfish 19) and import its biases (D-43). No Stockfish code, net or trainer output is used.",
+    "score": "Stockfish normalised centipawns, side to move (curation spec Rule N2)",
+    "threads": 1
+  },
   "net": {
     "arch_id": 1,
     "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
     "bytes": 803896,
-    "file": "v2m-60.vynn",
+    "file": "v1f-40.vynn",
     "format_version": 1,
     "license": "MIT OR Apache-2.0",
-    "sha256": "57eb054a7636afe2a30c9ac5dcede669fa6229172420a8d6fc4dba6f57d32e9f"
+    "sha256": "8e2371276ef84565cc9b7871d6f89c029ce632ed34391bc606d310ee7ffa40e2"
   },
   "results": {
     "check": {
@@ -202,11 +111,11 @@
     "float_vs_quantized": {
       "eval_cp_percentiles": {
         "above_31487": 0,
-        "max": 2791.0,
-        "min": -1488.0,
-        "p1": -467.0,
-        "p50": 1.0,
-        "p99": 556.0
+        "max": 2665.0,
+        "min": -1819.0,
+        "p1": -562.0,
+        "p50": 0.0,
+        "p99": 651.0
       },
       "eval_scale": 280.0,
       "gate": {
@@ -221,27 +130,27 @@
         }
       },
       "integer_minus_snapped_float_cp": {
-        "max": 1.014646069970354,
-        "mean": 0.5038091273674304,
-        "p99": 0.996157521004502
+        "max": 1.014576295074157,
+        "mean": 0.5054149735754704,
+        "p99": 0.9963522686767874
       },
       "positions": 200000,
       "quant_minus_float_cp": {
-        "max": 44.4706139173004,
-        "mean": 4.444785446295721,
-        "p99": 14.721097485985913
+        "max": 31.714508060945718,
+        "mean": 5.209499964490235,
+        "p99": 16.7887559612414
       },
       "snapped_minus_float_cp": {
-        "max": 45.37237178047735,
-        "mean": 4.455213584494693,
-        "p99": 14.739929399548757
+        "max": 32.24154751745414,
+        "mean": 5.2081241479637175,
+        "p99": 16.738897592471062
       },
-      "val_loss": 0.002487204485858812,
+      "val_loss": 0.00299367698056771,
       "wdl": 0.0
     }
   },
   "source": {
-    "commit": "99e45006f2421fe2fa2befd7ce760f19366865b5",
+    "commit": "0b47c688677b795e9ef3be4967ee50721e9f71f2",
     "project": "voyager-nnue workspace (~/chess/nnue)"
   },
   "test_vectors": {
@@ -250,31 +159,31 @@
   },
   "trainer": {
     "checkpoint": {
-      "dir": "checkpoints/v2m/v2m-60",
-      "superbatch": 60
+      "dir": "checkpoints/v1f/v1f-40",
+      "superbatch": 40
     },
     "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",
     "config": {
       "batch-size": "16384",
       "batches-per-superbatch": "6104",
-      "data": "data/sf-lc0.bin",
+      "data": "data/train-m40n.bin",
       "eval-scale": "280",
       "lr": "0.001",
       "lr-final": "0.000001",
-      "net-id": "v2m",
-      "out": "checkpoints/v2m",
-      "save-rate": "20",
+      "net-id": "v1f",
+      "out": "checkpoints/v1f",
+      "save-rate": "10",
       "seed": "20261002",
-      "superbatches": "80",
+      "superbatches": "40",
       "threads": "4",
-      "wdl-end": "0.3",
+      "wdl-end": "0.2",
       "wdl-start": "0.0"
     },
     "license": "MIT",
     "name": "bullet",
     "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
     "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
-    "raw_weights_sha256": "d86fa0856dad1c851361d45b32fe74b7b703c90955f93f768f3c29156f597eee",
+    "raw_weights_sha256": "7a758097344c953fc5325405fc343f61be173e3359edbdd8e414001cc6200ca3",
     "repository": "https://github.com/jw1912/bullet"
   }
 }

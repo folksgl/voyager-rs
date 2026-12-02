@@ -10,14 +10,14 @@
 
 use voyager_nnue::Network;
 
-/// The committed net file's name, from the net project's release `v2m-60`.
-pub const NET_FILE: &str = "v2m-60.vynn";
+/// The committed net file's name, from the net project's release `v1f-40`.
+pub const NET_FILE: &str = "v1f-40.vynn";
 
 /// SHA-256 of [`NET_FILE`], as recorded in `net/PROVENANCE.json`.
-pub const NET_SHA256: &str = "57eb054a7636afe2a30c9ac5dcede669fa6229172420a8d6fc4dba6f57d32e9f";
+pub const NET_SHA256: &str = "8e2371276ef84565cc9b7871d6f89c029ce632ed34391bc606d310ee7ffa40e2";
 
 /// The net's bytes, embedded at compile time.
-static NET: &[u8] = include_bytes!("../../net/v2m-60.vynn");
+static NET: &[u8] = include_bytes!("../../net/v1f-40.vynn");
 
 /// Why the embedded net could not be loaded.
 #[derive(Debug, thiserror::Error)]
