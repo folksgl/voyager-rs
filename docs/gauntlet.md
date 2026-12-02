@@ -114,11 +114,24 @@ Voyager's own level.
 | 81 | smoke | Stockfish 19 | 8+0.08 | 128 | 258 | +0 −184 =74 |
 | 82 | smoke | Stash 37 | 8+0.08 | 128 | 216 | +119 −19 =78 |
 | 83 | calibration (above) | Stockfish 10 | 8+0.08 | 128 | 3,000 | |
-| 84 | smoke | akimbo 1.0.0 | 8+0.08 | 128 | 200 | running |
+| 84 | smoke | akimbo 1.0.0 | 8+0.08 | 128 | 286 | +44 −96 =146 |
 | 85 | B1 | Stockfish 19 | 120+1 | 128 | 2,000 | running |
 | 86 | L1 | Stockfish 19 | 40/900 | 256 | 2,000 | running |
+| 87 | B2 | akimbo 1.0.0 | 120+1 | 128 | 2,000 | running |
+| 88 | L2 | akimbo 1.0.0 | 40/900 | 256 | 2,000 | running |
 
 - Every smoke and calibration test ran with no build failure, crash or time loss, and with
   `syzygy_max = 5` on every worker.
 - The 8+0.08 tests used a provisional `scale_nps` (4,000,000, then 2,150,000 for test 84), so
   they are smoke tests, not ratings.
+- At 8+0.08 the three smoke tests imply rough Blitz ratings of about:
+  - 3480 from Stockfish 19;
+  - 3500 from akimbo;
+  - 3590 from Stash 37.
+
+  Stash is the outlier, the other reason it was dropped.
+- **Spot capacity.** Test 83 ended before 84–86 were queued, and in that gap the scaler released
+  all six workers. On relaunch, us-east-2b had no c8a Spot capacity left, and the run started on
+  three or four workers in us-east-2a's dearer pool.
+  - Since then the worker group allocates `lowest-price` with an m8a.8xlarge fallback.
+  - The lesson: queue the next test before the last one ends.
