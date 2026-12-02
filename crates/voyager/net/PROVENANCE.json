@@ -3,7 +3,7 @@
     "name": "voyager-nnue",
     "version": "0.1.0"
   },
-  "created": "2026-12-01",
+  "created": "2026-12-02",
   "data": {
     "binpacks": {
       "train_sf.binpack": {
@@ -81,10 +81,10 @@
     "arch_id": 1,
     "architecture": "(768 inputs, horizontally mirrored, no king buckets -> 512) x 2 perspectives -> SCReLU -> 1 x 8 material buckets; QA 255, QB 64, SCALE 280",
     "bytes": 803896,
-    "file": "v1a-30.vynn",
+    "file": "v1e-40.vynn",
     "format_version": 1,
     "license": "MIT OR Apache-2.0",
-    "sha256": "3cb7f65f7bfc3a736f48b2aa98867c7b5a0e0bfbfce0e493c6439360dda19c0a"
+    "sha256": "33590d1e05a0511f38b3894a60582ec4d610fd5c2d50f2ee385230dfe0c5d35b"
   },
   "results": {
     "check": {
@@ -111,11 +111,11 @@
     "float_vs_quantized": {
       "eval_cp_percentiles": {
         "above_31487": 0,
-        "max": 2437.0,
-        "min": -1589.0,
-        "p1": -517.0,
-        "p50": -2.0,
-        "p99": 604.0
+        "max": 2387.0,
+        "min": -1840.0,
+        "p1": -527.0,
+        "p50": -3.0,
+        "p99": 623.0
       },
       "eval_scale": 280.0,
       "gate": {
@@ -130,27 +130,27 @@
         }
       },
       "integer_minus_snapped_float_cp": {
-        "max": 1.0146325558352842,
-        "mean": 0.5050183914297509,
-        "p99": 0.9966577114518049
+        "max": 1.0146298148233655,
+        "mean": 0.5046886915360855,
+        "p99": 0.9957602382843618
       },
       "positions": 200000,
       "quant_minus_float_cp": {
-        "max": 37.112030911476225,
-        "mean": 4.591050331944125,
-        "p99": 15.092821308435624
+        "max": 33.22992030446994,
+        "mean": 4.525802303899316,
+        "p99": 15.181274445724597
       },
       "snapped_minus_float_cp": {
-        "max": 36.553647885863526,
-        "mean": 4.585943629661716,
-        "p99": 15.130763857125544
+        "max": 33.83560762819022,
+        "mean": 4.520612310677972,
+        "p99": 15.185079374938265
       },
-      "val_loss": 0.002404671699980974,
+      "val_loss": 0.0022207650173180302,
       "wdl": 0.0
     }
   },
   "source": {
-    "commit": "bf3f292cf47b3e6404d4bef4f9b504a8527b45f6",
+    "commit": "82867cfb26c111138c094aac156ad3104c0991c4",
     "project": "voyager-nnue workspace (~/chess/nnue)"
   },
   "test_vectors": {
@@ -158,6 +158,10 @@
     "file": "test_vectors.tsv"
   },
   "trainer": {
+    "checkpoint": {
+      "dir": "checkpoints/v1e/v1e-40",
+      "superbatch": 40
+    },
     "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",
     "config": {
       "batch-size": "16384",
@@ -166,20 +170,20 @@
       "eval-scale": "280",
       "lr": "0.001",
       "lr-final": "0.000001",
-      "net-id": "v1a",
-      "out": "checkpoints/v1a",
-      "save-rate": "5",
+      "net-id": "v1e",
+      "out": "checkpoints/v1e",
+      "save-rate": "10",
       "seed": "20261002",
       "superbatches": "40",
       "threads": "4",
-      "wdl-end": "0.3",
+      "wdl-end": "0.1",
       "wdl-start": "0.0"
     },
     "license": "MIT",
     "name": "bullet",
     "note": "bullet_lib depends unconditionally on sfbinpack (GPL-3.0) and montyformat (AGPL-3.0); the trainer binary links them but is never distributed, and training read only bulletformat records written by nnue-tools.",
     "quantization": "nnue-tools export: round-to-nearest of bullet's float raw.bin (QA 255 for the feature transformer, QB 64 for output weights, QA*QB for output biases)",
-    "raw_weights_sha256": "7832f33c9f88a4b7eab520f9447c64927f6649161218ba38e6f0843e9490600d",
+    "raw_weights_sha256": "6b6da8d8371d7329cb37e825f6b4847a7ca18d7d6bb62757afb3803026c7d0df",
     "repository": "https://github.com/jw1912/bullet"
   }
 }
