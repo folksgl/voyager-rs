@@ -120,11 +120,21 @@ D-43.
   differ: 5.7 rows on average over `bench`'s 536,522 refreshes, against about 25 from scratch. The
   crate's i16 arithmetic wraps, so the result is bit-identical. `bench` doesn't move, and the
   existing `debug_assert!` against a full refresh checks every cached refresh.
-- **What it saves.** It cuts refreshes to 4.3% of cycles (frame-pointer profile) and `bench`'s
-  instructions by 2.9%. What remains is the fixed cost of each refresh, chiefly copying three
-  1 KB accumulators and loading rows of a bucket that isn't in cache.
-- **What's next.** The plan's next lever, if the SPRT says refreshes still cost strength, is the
-  `k4` layout, which has fewer rank-1 buckets.
+- **What it saves, and what it doesn't.** It cuts refreshes to 4.3% of cycles (frame-pointer
+  profile) and `bench`'s instructions by 2.9%. What remains is the fixed cost of each refresh,
+  chiefly copying three 1 KB accumulators and loading rows of a bucket that isn't in cache.
+  **Wall-clock time doesn't improve:** D-44's ABBA against the same net without the cache says
+  "not faster" (0.992×, 7 pairs). The cache adds a second call site for the crate's
+  `update_from`, and rustc stops inlining it into `play`, which costs about what the cache saves.
+  A version with one call site for both cases measured worse (+0.9% instructions), so it wasn't
+  kept. The cache stays because it passed with the net (tests 74 and 75) and cuts the memory
+  traffic of each refresh. A later change that removes it, or makes it pay, is a speedup and
+  needs its own ABBA.
+- **The cost.** `bench` runs at 2.25M nodes/s with `k1m-80`, against 2.44M with `v2m-60`
+  (−7.9%), and the binary grows by the net's 5.5 MB. The net gained +76.9 at STC and +59.0 at LTC
+  anyway.
+- **What's next.** The plan's next lever, if refreshes come to cost strength, is the `k4`
+  layout, which has fewer rank-1 buckets.
 
 **Measured 2026-12-02 (arch 1, net `v1a-30`): updates stay eager.** The speed track tried lazy updates: a
 child's entry records only the move's feature changes, and is filled when its ply evaluates, from

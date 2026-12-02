@@ -157,7 +157,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6d | 1.0.0 | 12 | 7,879,387 | 4.343 s (5 runs, spread 4.4%, load 0.37) | Singular extensions from depth 6, not 8, on S6b (D-22). |
 | N1 (v1a-30) | 1.0.0 | 12 | 7,437,697 | 4.244 s (5 runs, spread 2.6%, load 0.38) | Net v1a-30 replaces v1a-40: superbatch 30 of v1a's 40-superbatch schedule on the lichess 79.1M set (D-25, D-41). |
 | N2.4 (v2m-60) | 1.0.0 | 12 | 6,640,761 | 3.489 s (5 runs, spread 2.3%, load 0.42) | Net v2m-60 replaces v1a-30: superbatch 60 of v2m's 80 on the sf-lc0 mix of 483.3M positions (D-25, D-41). |
-| N5a (k1m-80) | 1.0.0 | 12 | 6,722,040 | pending: the machine was busy (load above 1.5) | Net k1m-80 replaces v2m-60: arch 2 (eight king buckets, crate 0.2.0), all 80 superbatches on the sf40n-lc0 mix of 520.3M positions. A king move's refresh goes through a per-thread refresh cache (D-25, D-41). |
+| N5a (k1m-80) | 1.0.0 | 12 | 6,722,040 | 2.989 s (5 runs, spread 4.9%, load 0.38) | Net k1m-80 replaces v2m-60: arch 2 (eight king buckets, crate 0.2.0), all 80 superbatches on the sf40n-lc0 mix of 520.3M positions. A king move's refresh goes through a per-thread refresh cache (D-25, D-41). |
 
 ## Speedups
 
