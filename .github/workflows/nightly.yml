@@ -57,7 +57,7 @@ jobs:
       run:
         working-directory: voyager-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
@@ -91,7 +91,7 @@ jobs:
       run:
         working-directory: voyager-rs
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
