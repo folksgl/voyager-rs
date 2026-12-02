@@ -136,6 +136,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N1 `88a907e`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `2376ac1` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
 | 2026-12-02 | N1 `20f78b6`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `2376ac1` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
 | 2026-12-02 | N1 at LTC, 40+0.4, Hash 64: net v1a-30 replaces v1a-40 (test 64) | `2376ac1` (pinned) | gain `[0, 10]` | 7,094 | +4.8 ± 3.9 | +3.02 | **H1** (pass) | c8a Spot in us-east-2b and 2a, 0–6 workers; stalled on 2b capacity until 2a was added |
+| 2026-12-02 | N1.8 `24feacb`: net v1d-40 (40 superbatches, full cosine, WDL weight to 0.2) replaces v1a-30 (test 66) | `2ce3947` (pinned) | gain `[0, 10]` | 1,046 | +22.0 ± 11.8 | +2.95 | **H1** (pass; sets the WDL end, not merged) | 6× c8a.8xlarge Spot in us-east-2a, preempting the T9.4 DATAGEN pilot |
+| 2026-12-02 | N1.8 `299f1e4`: net v1e-40 (40 superbatches, full cosine, WDL weight to 0.1) replaces v1a-30 (test 67) | `2ce3947` (pinned) | gain `[0, 10]` | 1,922 | +14.8 ± 9.3 | +3.14 | **H1** (pass; not merged) | as test 66 |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
@@ -153,6 +155,13 @@ superbatch 20, didn't help (test 63). So the last ten superbatches of v1a's sche
 WDL weight rises from 0.22 to 0.3, cost strength, and a higher WDL weight costs more.
 `v1a-30` then passed at LTC (test 64) and is merged: it is Voyager's net from `main` at the
 N1 merge on.
+
+**N1.8: the WDL weight with the full anneal.** Both nets ran `v1a`'s 40-superbatch schedule with
+the learning rate fully annealed, ending the WDL weight at 0.2 (`v1d-40`) and 0.1 (`v1e-40`)
+instead of 0.3. Both beat `v1a-30` at STC, `v1d-40` by more. So what cost `v1a-40` strength was
+the WDL weight's last rise, not the anneal. By the rule the user set on 2026-12-02, an N1.8
+passer only fixes the WDL end later runs use (0.2, `v1d-40`'s) and becomes D1's base; it gets an
+LTC and a merge only if no N2 candidate is adopted.
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
