@@ -6,7 +6,7 @@ paths:
 # Move generation decisions
 
 Settled in `docs/decisions/` — D-7 (magics shipped, ray-walk kept as oracle), D-12 (pseudo-legal with
-a lazy `is_legal`), D-13 (16-bit `Move`), D-14 (bulk generation; a staged picker is parked on `s4.9-picker`), D-15 (fixed per-ply
+a lazy `is_legal`), D-13 (16-bit `Move`), D-14 (bulk generation, which the search stages outside check: quiets generated when reached), D-15 (fixed per-ply
 arrays), D-20 (dedicated evasion generator), D-40 (perft and its two differentials).
 
 Binding here (full list in `docs/decisions/INVARIANTS.md`):
