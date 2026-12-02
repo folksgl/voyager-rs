@@ -147,6 +147,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N5a.6 at LTC, 40+0.4, Hash 64: net k1m-80 replaces v2m-60 (test 75) | `5765d30` (pinned) | gain `[0, 10]` | 416 | +59.0 ± 17.7 | +3.09 | **H1** (pass; merged) | as test 66 |
 | 2026-12-02 | D1 `8c8ab34`: net v1f-40 (lichess M₁ 40 / M₂ off) against v2m-60, the direct test the user asked for (test 76) | `c79c723` (pinned) | gain `[0, 10]` | 386 | +69.3 ± 20.1 | +3.20 | **H1** (pass; a recipe verdict, not merged: `main`'s net became k1m-80 while it ran) | as test 66 |
 | 2026-12-02 | Speed batch 2 `c04ab79`: P2.1–2 per-ply move lists and packed keys, P2.4 table move first and lazy SEE, P3 `move_piece` and keys restored on unmake; all bench-identical, about 1.15× nps (test 77) | `55d5507` (pinned) | nonreg `[−10, 0]` | 1462 | +10.2 ± 8.5 | +3.18 | **H1** (pass) | 6× c8a Spot |
+| 2026-12-02 | Speed batch 3 `3c13cd3`: P2.5 quiets generated when the picker reaches them, P7.1 a reduced move's check test reads the checkers only; both bench-identical, about 1.044× nps (test 78) | `42754f6` (pinned) | nonreg `[−10, 0]` | 2320 | +5.1 ± 6.7 | +3.02 | **H1** (pass) | 6× c8a Spot |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
@@ -158,6 +159,9 @@ already held reverted, on the same net, so the test weighs all four. About 1.4×
 **Speed batch 2 passes.** Its three commits, on net `k1m-80`, together run `bench` about
 1.15× faster (1.085×, 1.016× and 1.039× in turn), and bought +10.2 ± 8.5 Elo at STC against
 `main` without them. The timings are in the Speedups table.
+
+**Speed batch 3 passes.** Its two commits run `bench` about 1.044× faster (1.031× and 1.013×)
+and bought +5.1 ± 6.7 Elo at STC against `main` without them.
 
 **N1: the first net-against-net tests** (`~/chess/nnue/docs/PLAN-nnue-strength.md`). Each
 candidate replaces only the embedded net on `base-2376ac1`, with the same `voyager-nnue` rev. Of
