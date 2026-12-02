@@ -276,14 +276,24 @@ resource "aws_iam_role_policy" "worker" {
   role = aws_iam_role.worker.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = ["ssm:GetParameter"]
-      Resource = [
-        aws_ssm_parameter.worker_password.arn,
-        aws_ssm_parameter.github_token.arn,
-      ]
-    }]
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = ["ssm:GetParameter"]
+        Resource = [
+          aws_ssm_parameter.worker_password.arn,
+          aws_ssm_parameter.github_token.arn,
+        ]
+      },
+      # The 3-4-5-man Syzygy tables (worker-bootstrap.sh.tftpl): read-only, that prefix only.
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.ob.arn}/syzygy/*" },
+      {
+        Effect    = "Allow"
+        Action    = ["s3:ListBucket"]
+        Resource  = aws_s3_bucket.ob.arn
+        Condition = { StringLike = { "s3:prefix" = ["syzygy/*"] } }
+      },
+    ]
   })
 }
 
@@ -344,6 +354,7 @@ resource "aws_launch_template" "worker" {
     region        = var.region
     server        = "http://${aws_instance.server.private_ip}:8000"
     params        = local.params
+    bucket        = aws_s3_bucket.ob.id
     openbench_ref = var.openbench_ref
   }))
 

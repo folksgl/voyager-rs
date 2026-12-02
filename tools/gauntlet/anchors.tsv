@@ -1,0 +1,10 @@
+# Single-CPU ratings of the gauntlet's opponents on each list, from the user's saved pages in
+# perf-profile/elo/ (CCRL complete lists computed 2026-11-27 (40/15) and 2026-11-28 (Blitz); CEGT
+# 40/20 best versions generated 2026-11-29). pm95 is the list's own +/- (read as a 95% interval).
+# engine	branch	list	rating	pm95	games	name on the list
+Stockfish	sf19-ob	CCRL Blitz	3791	10	4103	Stockfish 19 64-bit
+Stockfish	sf19-ob	CCRL 40/15	3628	11	1639	Stockfish 19 64-bit
+Stockfish	sf19-ob	CEGT 40/20	3650	9	5100	Stockfish 19.0 x64 1CPU
+Stash	v37.0	CCRL Blitz	3418	11	2423	Stash 37.0 64-bit
+Stash	v37.0	CCRL 40/15	3372	12	1392	Stash 37.0 64-bit
+Stash	v37.0	CEGT 40/20	3276	10	3571	Stash 37.0 x64 1CPU

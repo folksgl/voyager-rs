@@ -107,6 +107,14 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
   - Each worker builds every commit it tests with `make EXE=...` (voyager-rs's Makefile). Since
     2026-12-02 that build is profile-guided (`tools/release/pgo.py`), so rustup also installs
     `llvm-tools`. A worker launched from an older template gets it on its first build.
+  - The 3-4-5-man Syzygy tables from the bucket's `syzygy/` prefix, in `/opt/syzygy`, passed to
+    the client with `--syzygy` only when all 290 files arrived. Only tests that set `syzygy_wdl`
+    or `syzygy_adj` (the gauntlet, `docs/gauntlet.md`) use them; the SPRT presets keep both
+    `DISABLED`. Upload them once with `aws s3 sync ~/chess/syzygy s3://BUCKET/syzygy/` (the
+    `.rtbw` and `.rtbz` files).
+  - Foreign engines for the gauntlet are configured in `openbench/engines/` (Stockfish from the
+    `folksgl/Stockfish` fork, Stash). `ob-reconfigure` copies them to the server, and each is
+    registered once with `manage.py import_engines voyager/engines/NAME.json`.
   - A Spot notice makes the client stop. A lost worker costs only its last 30 s of unreported
     games, and the test carries on with the others.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that

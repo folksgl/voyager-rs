@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# The list-proxy gauntlet on Voyager's OpenBench (docs/gauntlet.md): fixed-games tests of a pushed
+# Voyager branch against foreign engines, which `ob test` can't create (it is Voyager-only, SPRT).
+#
+#   gauntlet create --dev BRANCH --engine NAME --repo URL --branch REF --bench N \
+#                   --tc TC --hash MB --games N --scale-nps N \
+#                   [--syzygy OPTIONAL|DISABLED] [--workload N] [--priority N] [--info TEXT]
+#   gauntlet counts ID...     one JSON line per test: W/L/D, pentanomial counts, settings
+#   gauntlet machines         each machine's current workload, dev/base bench Mnps, syzygy_max
+#   gauntlet stop ID...       end a fixed-games test early (its games so far stand)
+#
+# NAME must be an engine config the server has imported (tools/openbench-aws/openbench/engines/,
+# `manage.py import_engines`). Both engines play TC with Threads=1 and Hash MB. The clock is
+# scaled by Voyager's bench (scale_method DEV): factor = scale_nps / Voyager's bench nps on that
+# machine, the same factor for both engines. Write repeating controls in seconds: 40/900, not
+# 40/15:00, which OpenBench reads as 15 seconds.
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+# Terraform's state lives in the main checkout only, so find it from any worktree.
+REPO=$(cd "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)
+OBDIR=$REPO/tools/openbench-aws
+
+die() { echo "gauntlet: $*" >&2; exit 1; }
+
+load() {
+  command -v aws >/dev/null || die "needs the aws CLI"
+  command -v jq >/dev/null || die "needs jq"
+  local out
+  out=$(terraform -chdir="$OBDIR" output -json) || die "no Terraform outputs in $OBDIR"
+  AWS_DEFAULT_REGION=$(jq -r .region.value <<<"$out")
+  export AWS_DEFAULT_REGION
+  SERVER=$(jq -r .server_id.value <<<"$out")
+  PARAMS=$(jq -r .params.value <<<"$out")
+}
+
+# Runs one shell command on the server over SSM (as `ob` does) and prints its output.
+on_server() {
+  local id status
+  id=$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
+    --parameters "$(jq -nc --arg c "$1" '{commands: [$c]}')" --query Command.CommandId --output text)
+  for _ in $(seq 1 150); do
+    status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+      --query Status --output text 2>/dev/null || echo Pending)
+    case $status in Pending | InProgress | Delayed) sleep 2 ;; *) break ;; esac
+  done
+  aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+    --query '[StandardOutputContent, StandardErrorContent]' --output text
+  [ "$status" = Success ] || die "the command ended $status"
+}
+
+# Runs Python in OpenBench's Django shell on the server; lines it prints as "JSON ..." come back.
+django() {
+  on_server "cd /opt/openbench && echo $(base64 -w0 <<<"$1") | base64 -d >/tmp/gauntlet.py &&
+    runuser -u openbench -- venv/bin/python manage.py shell </tmp/gauntlet.py" | sed -n 's/^JSON //p'
+}
+
+branch_bench() {
+  git -C "$REPO" fetch -q origin "$1" || die "can't fetch $1 from origin: is it pushed?"
+  git -C "$REPO" log -1 --format=%B FETCH_HEAD | sed -n 's/^Bench: *//p' | tail -1
+}
+
+create() {
+  local dev= engine= repo= branch= bench= tc= hash= games= scale= syzygy=OPTIONAL workload=4
+  local priority=0 info=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --dev) dev=$2 ;; --engine) engine=$2 ;; --repo) repo=$2 ;; --branch) branch=$2 ;;
+      --bench) bench=$2 ;; --tc) tc=$2 ;; --hash) hash=$2 ;; --games) games=$2 ;;
+      --scale-nps) scale=$2 ;; --syzygy) syzygy=$2 ;; --workload) workload=$2 ;;
+      --priority) priority=$2 ;; --info) info=$2 ;;
+      *) die "create: unknown option $1" ;;
+    esac
+    shift 2
+  done
+  for v in dev engine repo branch bench tc hash games scale; do
+    [ -n "${!v}" ] || die "create: --${v/scale/scale-nps} is required"
+  done
+  case $syzygy in OPTIONAL | DISABLED) ;; *) die "create: --syzygy is OPTIONAL or DISABLED: an N-MAN test no worker can take would keep the fleet billing" ;; esac
+  case $tc in *:*) die "create: write the time control in seconds (40/900, not 40/15:00)" ;; esac
+  local dev_bench
+  dev_bench=$(branch_bench "$dev")
+  [ -n "$dev_bench" ] || die "the head of $dev has no Bench: line"
+  [ -n "$info" ] || info="gauntlet: Voyager $dev vs $engine $branch, $tc, Hash $hash, $games games"
+  local form
+  form=$(jq -nc --arg dev "$dev" --arg db "$dev_bench" --arg engine "$engine" --arg repo "$repo" \
+    --arg branch "$branch" --arg bb "$bench" --arg tc "$tc" --arg opt "Threads=1 Hash=$hash" \
+    --arg g "$games" --arg scale "$scale" --arg syz "$syzygy" --arg wl "$workload" \
+    --arg prio "$priority" --arg info "$info" '{
+      dev_engine: "Voyager", dev_repo: "https://github.com/folksgl/voyager-rs", dev_branch: $dev,
+      dev_bench: $db, dev_network: "", dev_options: $opt, dev_time_control: $tc,
+      base_engine: $engine, base_repo: $repo, base_branch: $branch,
+      base_bench: $bb, base_network: "", base_options: $opt, base_time_control: $tc,
+      test_mode: "GAMES", test_max_games: $g,
+      test_bounds: "[0.00, 10.00]", test_confidence: "[0.05, 0.05]",
+      book_name: "8moves_v3.pgn", upload_pgns: "COMPACT",
+      priority: $prio, throughput: "1000", workload_size: $wl,
+      syzygy_wdl: $syz, syzygy_adj: $syz,
+      win_adj: "movecount=3 score=600 twosided=true", draw_adj: "movenumber=40 movecount=8 score=10",
+      scale_method: "DEV", scale_nps: $scale, isa_regex: ".", uarch_regex: ".", info: $info}')
+  load
+  on_server "echo $(base64 -w0 <<<"$form") | base64 -d >/tmp/gauntlet-test.json
+export AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION
+OB_PW=\$(aws ssm get-parameter --name $PARAMS/admin-password --with-decryption --query Parameter.Value --output text) \\
+/opt/openbench/venv/bin/python - <<'PY'
+import json, os, re, requests
+form = json.load(open('/tmp/gauntlet-test.json'))
+form.update(username='admin', password=os.environ['OB_PW'], action='CREATE_TEST')
+reply = requests.Session().post('http://127.0.0.1:8000/scripts/', data=form)
+if reply.url.rstrip('/').endswith('/index'):
+    print('created and approved')
+else:
+    found = re.search(r'class=\"error-message\">\\s*<pre>(.*?)</pre>', reply.text, re.S)
+    print('rejected: ' + (found.group(1).strip() if found else reply.url))
+    raise SystemExit(1)
+PY"
+  django "
+from OpenBench.models import Test
+t = Test.objects.filter(deleted=False).order_by('-id').first()
+print('JSON', t.id, t.info)"
+}
+
+counts() {
+  [ $# -gt 0 ] || die "counts: give test ids"
+  load
+  django "
+import json
+from OpenBench.models import Test
+for t in Test.objects.filter(id__in=[$(IFS=,; echo "$*")]).order_by('id'):
+    print('JSON', json.dumps(dict(id=t.id, engine=t.base_engine, branch=t.base.name, sha=t.base.sha,
+        base_bench=t.base.bench, dev_branch=t.dev.name, dev_sha=t.dev.sha, dev_bench=t.dev.bench,
+        games=t.games, max_games=t.max_games, W=t.wins, L=t.losses, D=t.draws,
+        LL=t.LL, LD=t.LD, DD=t.DD, DW=t.DW, WW=t.WW, finished=t.finished, error=t.error,
+        tc=t.dev_time_control, options=t.dev_options, scale=t.scale_method, scale_nps=t.scale_nps,
+        syzygy_wdl=t.syzygy_wdl, created=str(t.creation))))"
+}
+
+machines() {
+  load
+  django "
+import json
+from django.utils import timezone
+from OpenBench.models import Machine
+for m in Machine.objects.filter(updated__gte=timezone.now() - timezone.timedelta(minutes=30)).order_by('id'):
+    print('JSON', json.dumps(dict(id=m.id, workload=m.workload, dev_mnps=m.dev_mnps,
+        base_mnps=m.base_mnps, syzygy_max=m.info.get('syzygy_max'), threads=m.info.get('concurrency'),
+        cpu=m.info.get('cpu_name'), updated=str(m.updated))))"
+}
+
+stop() {
+  [ $# -gt 0 ] || die "stop: give test ids"
+  load
+  django "
+from OpenBench.models import Test
+n = Test.objects.filter(id__in=[$(IFS=,; echo "$*")]).update(finished=True)
+print('JSON stopped', n)"
+}
+
+cmd=${1:-}
+shift || true
+case $cmd in
+  create) create "$@" ;;
+  counts) counts "$@" ;;
+  machines) machines ;;
+  stop) stop "$@" ;;
+  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

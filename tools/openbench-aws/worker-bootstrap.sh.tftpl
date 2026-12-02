@@ -49,6 +49,24 @@ printf '%s\n' "$GITHUB_TOKEN" >"$CLIENT/credentials.voyager"
 chmod 600 "$CLIENT/credentials.voyager"
 chown -R ob:ob "$CLIENT"
 
+# The 3-4-5-man Syzygy tables (290 files, 940 MB) from the bucket's syzygy/ prefix, for tests
+# that set syzygy_wdl or syzygy_adj (the list-proxy gauntlet, docs/gauntlet.md). SPRT presets keep
+# both DISABLED, so they never see the tables. The client finds them with --syzygy and reports
+# syzygy_max = 5; a worker whose copy is incomplete runs without them rather than with a partial set.
+SYZYGY=/opt/syzygy
+SYZYGY_FLAG=
+mkdir -p $SYZYGY
+for attempt in 1 2 3; do
+  aws s3 sync "s3://${bucket}/syzygy/" $SYZYGY/ --only-show-errors && break
+  sleep 10
+done
+if [ "$(ls $SYZYGY/*.rtbw $SYZYGY/*.rtbz 2>/dev/null | wc -l)" -eq 290 ]; then
+  chmod -R a+rX $SYZYGY
+  SYZYGY_FLAG="--syzygy $SYZYGY"
+else
+  echo "ob-worker: incomplete Syzygy copy in $SYZYGY; running without tables"
+fi
+
 umask 077
 cat >/etc/ob-client.env <<EOF
 OPENBENCH_USERNAME=worker
@@ -68,7 +86,7 @@ User=ob
 WorkingDirectory=$CLIENT
 EnvironmentFile=/etc/ob-client.env
 Environment=PATH=$HOME_DIR/.cargo/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_AUTO_INSTALL=1
-ExecStart=/usr/bin/python3 client.py --threads $(nproc) --nsockets 1 --identity $IID
+ExecStart=/usr/bin/python3 client.py --threads $(nproc) --nsockets 1 --identity $IID $SYZYGY_FLAG
 Restart=always
 RestartSec=10
 

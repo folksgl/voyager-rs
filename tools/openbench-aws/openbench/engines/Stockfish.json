@@ -1,0 +1,11 @@
+{
+    "private": false,
+    "nps": 1400000,
+    "source": "https://github.com/folksgl/Stockfish",
+    "build": {
+        "path": "src",
+        "compilers": ["g++"],
+        "cpuflags": ["AVX2", "BMI2", "POPCNT"],
+        "systems": ["Linux"]
+    }
+}
