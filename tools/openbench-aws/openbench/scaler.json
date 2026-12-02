@@ -1,9 +1,9 @@
 {
     "workers"         : 6,
     "max_games"       : 200000,
-    "price_vcpu_h"    : 0.012,
+    "price_vcpu_h"    : 0.016,
     "monthly_cap_usd" : 400,
     "window_cap_usd"  : 1120,
     "window_start"    : "2026-11",
-    "vcpus"           : { "c8a.12xlarge" : 48, "c8a.8xlarge" : 32 }
+    "vcpus"           : { "c8a.12xlarge" : 48, "c8a.8xlarge" : 32, "m8a.8xlarge" : 32 }
 }

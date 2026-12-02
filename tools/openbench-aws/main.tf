@@ -405,7 +405,11 @@ resource "aws_autoscaling_group" "workers" {
     instances_distribution {
       on_demand_base_capacity                  = 0
       on_demand_percentage_above_base_capacity = 0
-      spot_allocation_strategy                 = "price-capacity-optimized"
+      # The cheapest pool with capacity, then the next: an interruption costs only the games in
+      # progress, so price matters more than the interruption rate price-capacity-optimized
+      # trades it for (it put 2026-12-02's workers in a pool 29% dearer).
+      spot_allocation_strategy = "lowest-price"
+      spot_instance_pools      = 2
     }
     launch_template {
       launch_template_specification {

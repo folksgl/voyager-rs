@@ -49,13 +49,15 @@ variable "server_type" {
 
 variable "worker_types" {
   description = <<-EOT
-    Spot worker types: c8a only. OpenBench scales the time control by each machine's bench speed,
-    so a slower core plays longer games: c7a (Zen 4, 2.07M nps under load against c8a's 2.77M,
-    measured 2026-11-28) cost about 1.9x as much per game. The 8xlarge is a fallback for when
-    12xlarge Spot capacity is short; no mix of these can exceed max_workers x 48 vCPUs.
+    Spot worker types: Zen 5 (EPYC 9R45) only. OpenBench scales the time control by each machine's
+    bench speed, so a slower core plays longer games: c7a (Zen 4, 2.07M nps under load against
+    c8a's 2.77M, measured 2026-11-28) cost about 1.9x as much per game. m8a has c8a's cores; its
+    8xlarge is the cheapest pool after c8a.12xlarge in us-east-2b (2026-12-02). The 8xlarges are
+    fallbacks for when 12xlarge Spot capacity is short; no mix of these can exceed
+    max_workers x 48 vCPUs. Add each type to openbench/scaler.json's vcpus too.
   EOT
   type        = list(string)
-  default     = ["c8a.12xlarge", "c8a.8xlarge"]
+  default     = ["c8a.12xlarge", "m8a.8xlarge", "c8a.8xlarge"]
 }
 
 variable "max_workers" {

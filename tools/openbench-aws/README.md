@@ -89,8 +89,9 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     OpenBench doesn't enforce.
   - **Spend guard.**
     - It keeps a ledger of the workers' vCPU-hours (`/var/lib/openbench/spend.json`), priced at
-      `price_vcpu_h`: $0.012, about 13% above the c8a Spot average of ≈ $0.0106 in us-east-2b.
-      Raise it if Cost Explorer shows prices above it.
+      `price_vcpu_h`: $0.016 since 2026-12-02, when c8a Spot cost $0.0125 (7-day average, us-east-2b)
+      to $0.0178 (us-east-2a) a vCPU-hour. It was $0.012 before. Raise it if Cost Explorer shows
+      prices above it.
     - It holds the workers at 0 once the month reaches `monthly_cap_usd` ($X), or the total
       since `window_start` reaches `window_cap_usd` ($X: the $X budget less about $X of
       fixed costs, which the ledger can't see; `docs/roadmap.md` section 6).
