@@ -234,3 +234,4 @@ session, not with this table.
 | P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |
 | P5.1 | TT on 2 MiB huge pages (`voyager-sys`), child's bucket prefetched after `make_move` | 3.777 s | 3.114 s | 1.213× (9 of 9 pairs) | −0.89% | 9; spread 11.6% / 6.2%; load 0.39. Prefetch alone 1.162× (5 of 5), huge pages on top 1.070× (5 of 5); 1.224× at `bench 256` (7 of 7) |
 | P2.1–2 | Per-ply move lists in `ThreadData`; packed `i64` keys, so the picker swaps | 3.079 s | 2.838 s | 1.085× (9 of 9 pairs) | −2.64% | 9; spread 7.8% / 10.5%; load 0.38 (1.55 at end) |
+| P2.4 | The table move searched before generating; SEE read when a capture is reached | 2.681 s | 2.638 s | 1.016× (9 of 9 pairs) | −1.40% | 9; spread 2.0% / 2.8%; load 0.38 |

@@ -66,6 +66,22 @@ cut nodes. The picker, its split generators (`generate_tacticals`, `generate_qui
 differential test live on the branch `s4.9-picker`, one commit over `main`. Rebase it and time
 it again once D-22's pruning has changed where the time goes. The bulk path stays the engine's.
 
+**Amended 2026-12-02: two of the picker's stages in the bulk path (speed track).** With D-22's
+pruning in, the picker's two cheapest ideas pay. Both keep the bulk sequence exactly, so `bench`
+is unchanged:
+- **The table move is searched before anything is generated.** Its key makes it the first pick
+  anyway. If it cuts, the node generates and keys nothing. If not, the list is generated and the
+  table move swapped to its front, which is the pick at 0 it stood in for. The killers it could
+  change are deeper plies', and keys no longer read history (S4.9's late read), so the list is
+  keyed as it would have been.
+- **SEE is read when a capture is reached.** Every capture and queen promotion starts in the
+  winning band, and `pick_bulk` works out a move's SEE only when it is the best left, moving a
+  loser down to the losing band. Its provisional key is never below its true one, so the first
+  that passes is the true best.
+
+Measured with D-44's protocol on net `k1m-80`: 1.016× (9 of 9 ABBA pairs), −1.40% instructions. Generating quiets lazily, the rest of the parked picker,
+is still open.
+
 ## Why
 
 - The bulk generator is not optional — D-40's perft needs one, and perft comes before any search —

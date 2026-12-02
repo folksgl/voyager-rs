@@ -27,7 +27,8 @@ const HISTORY_BONUS_MAX: i32 = 1_536;
 /// The ordering key of the table move: above every other band.
 const TT_MOVE: i32 = 1 << 30;
 
-/// The base of the winning-tactical band (SEE ≥ 0), plus [`movegen::tactical_key`].
+/// The base of the winning-tactical band (SEE ≥ 0), plus [`movegen::tactical_key`]. Every
+/// tactical move starts here unchecked, and [`pick_bulk`] checks its SEE when it reaches it.
 const GOOD_TACTICAL: i32 = 1 << 28;
 
 /// The key of the second killer. The first is one higher.
@@ -264,6 +265,9 @@ impl Killers {
 /// [`movegen::tactical_key`]; the two killers, newest first; the other quiets, which
 /// [`pick_bulk`] keys by history (within `±HISTORY_MAX`) when it reaches them; captures and
 /// queen promotions with SEE < 0, by the same key; and under-promotions.
+///
+/// Every capture and queen promotion starts in the winning band. [`pick_bulk`] works out its
+/// SEE only when it is the best move left, and moves a loser down to the losing band then.
 fn key(position: &Position, m: Move, tt_move: Option<Move>, killers: [Move; 2]) -> i32 {
     if Some(m) == tt_move {
         return TT_MOVE;
@@ -274,12 +278,8 @@ fn key(position: &Position, m: Move, tt_move: Option<Move>, killers: [Move; 2]) 
         return UNDER_PROMOTION;
     }
     if !is_quiet(m) {
-        let base = if movegen::see(position, m) >= 0 {
-            GOOD_TACTICAL
-        } else {
-            BAD_TACTICAL
-        };
-        return base + movegen::tactical_key(position, m);
+        // Provisionally winning: `pick_bulk` checks SEE only if the move is ever the best left.
+        return GOOD_TACTICAL + movegen::tactical_key(position, m);
     }
     if m == killers[0] {
         KILLER + 1
@@ -369,6 +369,13 @@ pub(crate) fn pick(moves: &mut [Move], keys: &mut [Packed], i: usize) -> Move {
 /// The late read is what lets the staged picker match this sequence exactly (INVARIANT 11).
 /// The picker can't key a quiet before it generates it, and by then the moves searched first
 /// have trained history below this node.
+///
+/// SEE is read late too. A tactical move in the winning band hasn't been checked: when it is
+/// the best left, its SEE is worked out, and a loser drops to the losing band, keeping its
+/// place in generation order, before the pick looks again. Its provisional key was never below
+/// its true one, so the first move that passes is the best by the true keys, and the sequence
+/// is exactly the one SEE at scoring gave. A move leaves the winning band only once, taken or
+/// moved down, so whatever is still in it is unchecked. Moves never reached cost no SEE.
 pub(super) fn pick_bulk(
     position: &Position,
     history: &QuietHistory<'_>,
@@ -377,17 +384,25 @@ pub(super) fn pick_bulk(
     i: usize,
     refreshed: &mut bool,
 ) -> Move {
-    let mut best = best_index(keys, i);
-    if !*refreshed && keys[best] < floor(KILLER) {
-        *refreshed = true;
-        for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
-            if is_quiet(m) {
-                *key = rekey(*key, history.get(position, m));
-            }
+    let winning = floor(GOOD_TACTICAL)..floor(TT_MOVE);
+    loop {
+        let best = best_index(keys, i);
+        let key = keys[best];
+        if winning.contains(&key) && movegen::see(position, moves[best]) < 0 {
+            keys[best] = key - floor(GOOD_TACTICAL - BAD_TACTICAL);
+            continue;
         }
-        best = best_index(keys, i);
+        if !*refreshed && key < floor(KILLER) {
+            *refreshed = true;
+            for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
+                if is_quiet(m) {
+                    *key = rekey(*key, history.get(position, m));
+                }
+            }
+            continue;
+        }
+        return take(moves, keys, i, best);
     }
-    take(moves, keys, i, best)
 }
 
 #[cfg(test)]
