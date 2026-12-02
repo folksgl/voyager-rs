@@ -69,6 +69,9 @@ A typical SPRT now takes minutes, at about $0.012 a core-hour.
   longer games, the workers are c8a only: a c7a cost about 1.9× as much per game.
 - **The cap** (20,000 pairs) is enforced by `tools/openbench-aws`'s scaler. OpenBench caps
   only fixed-game tests.
+- **Builds are profile-guided** since 2026-12-02 (D-2's amendment): each side is built by its own
+  commit's Makefile. A base from before that change builds plain, so a test against one also
+  measures the profile's speed. Compare like with like: a pinned base after the change.
 - **The rest is unchanged:**
   - the book (`8moves_v3.pgn`, the same file);
   - adjudication;

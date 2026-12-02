@@ -66,6 +66,25 @@ The reason is a profile. At `bench`'s 16 MiB the table probe was 27% of search c
 of it waiting on the load. The change measured 1.213× faster on D-44's protocol (9 of 9 ABBA pairs,
 cycles −20%), with `bench` unchanged (D-19's amendment). Attack-table indexing is still not a member.
 
+**Amended 2026-12-02: the shipped binaries are profile-guided.** OpenBench's build (the Makefile,
+D-41) and the release builds (release.yml, D-45) go through `tools/release/pgo.py`:
+- An instrumented build (`-Cprofile-generate`) runs `bench`. The engine is then built again with
+  the same flags from that profile (`-Cprofile-use`), merged by the toolchain's own
+  `llvm-profdata` (rustup's `llvm-tools` component, which the script adds when it's missing).
+- `bench` is fixed-depth and single-threaded, so the profile is the same on every machine, and so
+  is the binary built from it with the same toolchain.
+- The profile moves code layout, inlining and branch weights, never results: `bench` prints the
+  same count as a plain build, and the release check and OpenBench's both still compare it.
+- A v4 build where the runner can't execute AVX-512 is profiled on a v3 build; code the two
+  compile differently gets no profile there.
+
+The reason is a measurement. On top of D-25's fixed-count update kernel, the profile-guided build
+is 1.038× faster on D-44's protocol (9 of 9 pairs), with 6.5% fewer instructions and 2% fewer
+cycles, although branch misses rise 22%. Before that kernel, the same build measured −15% cycles.
+Most of PGO's gain then was in the update loop, and the kernel now specializes that directly. A plain `cargo build --release` stays the development build, and speedups
+are timed plain against plain (D-44) unless a row says otherwise, so a change's own effect isn't
+mixed with how the profile shifts around it. `lto = "thin"` stays (INVARIANT 4).
+
 ## Why
 
 - Rust gives memory safety by default everywhere that is not a hot path, and the hot paths are few

@@ -4,6 +4,11 @@
 # CC, CXX and EVALFILE are accepted and ignored: Voyager is Rust, and its net is embedded by the
 # voyager-nnue crate (D-25), pinned in Cargo.toml.
 #
+# The build is profile-guided (D-2's amendment of 2026-12-02): tools/release/pgo.py builds the
+# engine instrumented, runs its `bench`, and builds it again from that profile, the way release.yml
+# builds the release binaries. The profile changes speed, never the node count. It needs python3
+# and rustup's llvm-tools component, which the script adds if it is missing.
+#
 # RUSTFLAGS would replace .cargo/config.toml's D-2 baseline (x86-64-v3), and OpenBench's worker
 # image sets it to target-cpu=native. Unexported here, so every worker builds the D-2 binary that
 # `bench` and docs/benchmarks.md describe.
@@ -15,7 +20,7 @@
 
 EXE ?= voyager
 CARGO ?= cargo
-TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)
+PYTHON ?= python3
 FEATURES ?=
 
 unexport RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
@@ -23,8 +28,7 @@ unexport RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 .PHONY: all clean
 
 all:
-	$(CARGO) build --release --locked -p voyager --bin voyager $(if $(FEATURES),--features $(FEATURES))
-	cp $(TARGET_DIR)/release/voyager $(EXE)
+	$(PYTHON) tools/release/pgo.py --cargo "$(CARGO)" --out "$(EXE)" $(if $(FEATURES),--features "$(FEATURES)")
 
 clean:
 	$(CARGO) clean

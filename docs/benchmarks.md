@@ -180,6 +180,9 @@ a fresh copy of its binary (`tools/speed/fresh.sh`). The page-cache placement of
 `bench` by up to 30% between byte-identical copies, and fresh copies spread over about 10% of
 cycles, so a file-to-file A/B without fresh copies can't be trusted at these margins.
 
+From P6.1 on, OpenBench and the releases build with profile-guided optimization (D-2). Rows still
+compare two plain `cargo build --release` binaries unless they say otherwise.
+
 | Commit | Change | Parent median | Median | Ratio | Instructions | Runs, spread, load |
 | --- | --- | --- | --- | --- | --- | --- |
 | P1.1 | Quiets keyed by history only when the picker reaches them | 4.492 s | 4.390 s | 1.023× (8 of 9 pairs) | −5.10% | 9; spread 5.7% / 15.7%; load 0.38 |
@@ -192,6 +195,7 @@ cycles, so a file-to-file A/B without fresh copies can't be trusted at these mar
 | P2.5 | Quiets generated when the picker reaches them (D-14's two stages, outside check) | 2.460 s | 2.385 s | 1.031× (9 of 9 pairs) | −3.76% | 9; spread 2.5% / 2.3%; load 0.36 |
 | P7.1 | A reduced move's check test reads the checkers only (`movegen::in_check`), not a whole `CheckInfo` | 2.437 s | 2.407 s | 1.013× (8 of 9 pairs) | −0.78% | 9; spread 7.7% / 6.7%; load 0.38 |
 | P4.2 | voyager-nnue's accumulator update compiled for a move's row counts (crate `78d1deb`) | 2.421 s | 2.057 s | 1.177× (9 of 9 pairs) | −39.77% | 9; spread 3.1% / 3.8%; load 0.37 |
+| P6.1 | Profile-guided builds for OpenBench and releases (`tools/release/pgo.py`); against a plain build of the same commit | 2.046 s | 1.971 s | 1.038× (9 of 9 pairs) | −6.46% | 9; spread 2.4% / 2.8%; load 0.38. Cycles −2.1%, branch misses +22% |
 
 ## Criterion baselines
 

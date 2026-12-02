@@ -74,6 +74,16 @@ RUSTFLAGS="-C target-cpu=x86-64-v4" cargo build --release -p voyager --bin voyag
 Keep the explicit `--target` for v4. Without it, `RUSTFLAGS` also compiles build scripts and
 proc-macros for v4, and on a CPU without AVX-512 the compiler crashes loading them.
 
+The binaries OpenBench tests and the releases ship are profile-guided (D-2). `make` builds one:
+`tools/release/pgo.py` builds the engine instrumented, runs its `bench`, and builds it again from
+that profile. The profile makes it faster and never changes the node count. It needs rustup's
+`llvm-tools` component, which the script adds if it's missing.
+
+```sh
+make                                                 # x86-64-v3, profile-guided, ./voyager
+RUSTFLAGS="-C target-cpu=x86-64-v4" python3 tools/release/pgo.py --out voyager-v4
+```
+
 ## Running
 
 ```sh

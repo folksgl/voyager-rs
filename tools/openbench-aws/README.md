@@ -104,7 +104,9 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
   - AL2023 with make, g++ (OpenBench's client requires them) and rustup stable.
   - The OpenBench client at the pinned commit, running with `--threads $(nproc)`.
   - The GitHub token from Parameter Store, used for voyager-rs zipballs and Cargo's fetch of nnue.
-  - Each worker builds every commit it tests with `make EXE=...` (voyager-rs's Makefile).
+  - Each worker builds every commit it tests with `make EXE=...` (voyager-rs's Makefile). Since
+    2026-12-02 that build is profile-guided (`tools/release/pgo.py`), so rustup also installs
+    `llvm-tools`. A worker launched from an older template gets it on its first build.
   - A Spot notice makes the client stop. A lost worker costs only its last 30 s of unreported
     games, and the test carries on with the others.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that

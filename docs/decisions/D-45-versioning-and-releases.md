@@ -34,7 +34,8 @@ D-2 — plus source. Submit to CCRL/CEGT once past a first stable release.
 - **The trigger.** A pushed `vX.Y.Z` tag runs `.github/workflows/release.yml`, which creates a
   **draft** GitHub Release. Publishing it is a person's decision. A manual dispatch is a dry run.
 - **The binaries.** Linux and Windows, each in `x86-64-v3` and `x86-64-v4`. They're built with
-  `--locked`, no features, and an explicit `target-cpu` (D-2's follow-up).
+  `--locked`, no features, and an explicit `target-cpu` (D-2's follow-up), and since 2026-12-02
+  profile-guided through `tools/release/pgo.py` (D-2's amendment).
 - **The checks**, on each binary whose CPU the runner has:
   - `bench` must equal the tag's `Bench:` line;
   - `uci` must list no tune parameter (INVARIANT 31).

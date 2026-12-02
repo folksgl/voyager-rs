@@ -33,7 +33,9 @@ decision is). Changing a rule means amending its record, with a stated reason �
 4. `lto = "thin"` with `codegen-units = 1` stays on in the release and bench profiles for build
    quality and for the tool packages. It is **not** what makes the engine's hot calls inline —
    under D-5 those are intra-crate and inline unconditionally. Nothing about correctness or the
-   `bench` signature rests on this setting. (D-5)
+   `bench` signature rests on this setting. (D-5) The same holds for profile-guided optimization,
+   which OpenBench's and the release builds use (`tools/release/pgo.py`): `bench` is identical
+   with and without it. (D-2)
 5. Never copy source code, magic tables, tuned parameter sets, opening books, or neural nets from
    another engine; read and reimplement instead. The vendored Stockfish is a GPLv3 **test fixture** —
    never linked into Voyager, never bundled with a release. (D-4)

@@ -45,6 +45,11 @@ functional (INVARIANT 36) and users will ask which one they have.
 - `--release --locked`, no Cargo features, `RUSTFLAGS=-C target-cpu=x86-64-<cpu>`, and an
   explicit `--target`, so build scripts and proc-macros stay host code that any runner can load.
 - The tune build never ships (INVARIANT 31), and PEXT isn't a release build (D-2, D-7).
+- **Profile-guided** (D-2), through `tools/release/pgo.py`, as OpenBench builds through the
+  Makefile. An instrumented build runs `bench`, and the shipped binary is built from that
+  profile. The profile changes speed, never the node count, so the bench check below still holds.
+  The script adds rustup's `llvm-tools` component for `llvm-profdata`. A v4 build on a runner
+  without AVX-512 is profiled on a v3 build, which can't profile the AVX-512 code.
 
 **Each binary**, wherever the runner's CPU can execute it:
 - **bench:** `voyager bench` must print the node count in the tagged commit's `Bench:` line.

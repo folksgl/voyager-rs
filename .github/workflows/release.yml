@@ -54,8 +54,13 @@ jobs:
         with:
           python-version: "3.12"
       # No features: the `tune` build never ships (INVARIANT 31), and `pext` isn't a release
-      # build (D-2, D-7).
-      - run: cargo build --release --locked -p voyager --bin voyager --target ${{ matrix.target }}
+      # build (D-2, D-7). Profile-guided, as OpenBench builds through the Makefile (D-2's
+      # amendment of 2026-12-02): pgo.py profiles `bench` on an instrumented build, adding the
+      # llvm-tools component, then builds from the profile with this job's RUSTFLAGS. A v4 build
+      # on a runner without AVX-512 is profiled on a v3 build.
+      - run: >
+          python tools/release/pgo.py --target ${{ matrix.target }}
+          --out target/${{ matrix.target }}/release/${{ matrix.exe }}
       # bench against the commit's `Bench:` line, and `uci` for tune parameters. A v4 binary only
       # runs where the runner has AVX-512, and is recorded as not run otherwise.
       - id: verify
