@@ -220,3 +220,4 @@ session, not with this table.
 | S4.2 | `see/captures` | time / 4,403 calls | 101.27 µs | 43.5 Melem/s |  |
 | P1.1 | Quiets keyed by history only when the picker reaches them | 4.492 s | 4.390 s | 1.023× (8 of 9 pairs) | −5.10% | 9; spread 5.7% / 15.7%; load 0.38 |
 | P1.3 | Quiescence generates only the tactical moves | 4.558 s | 4.361 s | 1.045× (9 of 9 pairs) | −2.17% | 9; spread 21.4% / 7.8%; load 0.38 |
+| P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |

@@ -294,6 +294,28 @@ pub(super) fn best_index(keys: &[i32], i: usize) -> usize {
     best
 }
 
+/// Removes every quiet move from `moves`, with its key, and closes the gaps, keeping the other
+/// moves and their keys in order, so ties still fall to generation order. Returns how many
+/// moves are left, at the front, and whether any quiet other than `excluded` was removed.
+///
+/// The main search calls it when futility or late move pruning starts skipping quiets (D-22):
+/// from then on it would skip every one, so they go together.
+pub(super) fn drop_quiets(moves: &mut [Move], keys: &mut [i32], excluded: Move) -> (usize, bool) {
+    let mut kept = 0;
+    let mut dropped = false;
+    for j in 0..moves.len() {
+        let m = moves[j];
+        if is_quiet(m) {
+            dropped |= m != excluded;
+        } else {
+            moves[kept] = m;
+            keys[kept] = keys[j];
+            kept += 1;
+        }
+    }
+    (kept, dropped)
+}
+
 /// Brings `moves[best]` to index `i` and returns it. The moves it passes over shift up one
 /// place rather than being swapped, so they keep their relative order.
 pub(super) fn take(moves: &mut [Move], keys: &mut [i32], i: usize, best: usize) -> Move {
@@ -355,6 +377,44 @@ mod tests {
             .copied()
             .find(|m| m.to_string() == uci)
             .unwrap_or_else(|| panic!("{uci} is not generated"))
+    }
+
+    #[test]
+    fn dropping_the_quiets_keeps_the_rest_in_order_with_their_keys() {
+        // Captures, a quiet queen promotion, under-promotions and quiets, interleaved.
+        let position =
+            fen::parse("r3k2r/1P1ppp2/8/3p4/4P3/8/5PPP/R3K2R w KQkq - 0 1").expect("valid FEN");
+        let mut list = MoveList::new();
+        movegen::generate(&position, &mut list);
+        let generated = list.as_slice();
+        let keys: Vec<i32> = (0..generated.len())
+            .map(|j| i32::try_from(j).unwrap() * 7)
+            .collect();
+        let expected: Vec<(Move, i32)> = generated
+            .iter()
+            .zip(&keys)
+            .filter(|&(&m, _)| !is_quiet(m))
+            .map(|(&m, &key)| (m, key))
+            .collect();
+        assert!(expected.len() >= 6 && expected.len() < generated.len());
+        let first_quiet = generated.iter().copied().find(|&m| is_quiet(m)).unwrap();
+        // Other quiets remain to be skipped whether or not the first is excluded.
+        for excluded in [Move::NONE, first_quiet] {
+            let (mut moves, mut keys) = (generated.to_vec(), keys.clone());
+            let (kept, dropped) = drop_quiets(&mut moves, &mut keys, excluded);
+            let left: Vec<(Move, i32)> = moves[..kept]
+                .iter()
+                .copied()
+                .zip(keys[..kept].iter().copied())
+                .collect();
+            assert_eq!(left, expected);
+            assert!(dropped);
+        }
+        // The excluded move alone isn't a skip: it is never searched either way.
+        for (excluded, skipped) in [(first_quiet, false), (Move::NONE, true)] {
+            let (kept, dropped) = drop_quiets(&mut [first_quiet], &mut [0], excluded);
+            assert_eq!((kept, dropped), (0, skipped));
+        }
     }
 
     #[test]

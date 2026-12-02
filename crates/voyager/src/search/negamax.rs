@@ -746,11 +746,8 @@ impl<'a> Searcher<'a> {
         let check_info = CheckInfo::new(&self.pos);
         // The node's raw static evaluation, out of check: the table's, if it has one (D-19). The
         // table keeps it raw. Search prunes on it corrected for the pawn structure (S4).
-        let raw_eval = (!check_info.in_check()).then(|| {
-            tt_eval.unwrap_or_else(|| {
-                eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
-            })
-        });
+        let raw_eval =
+            (!check_info.in_check()).then(|| tt_eval.unwrap_or_else(|| self.evaluate(ply)));
         let static_eval = raw_eval.map(|raw| self.td.pawn_correction.correct(&self.pos, raw));
         if !pv_node
             && !singular_search
@@ -811,38 +808,50 @@ impl<'a> Searcher<'a> {
         let mut refreshed = false;
         let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
         let futile = self.futile(depth, alpha, pv_node, static_eval);
+        // The moves not yet picked are `moves[i..end]`. `end` falls once, when the quiets go.
+        let mut end = count;
+        let mut quiets_dropped = false;
         for i in 0..count {
-            // `moves[..i]` is the order searched so far, with illegal and pruned moves blanked out.
+            // Futility and late move pruning skip quiet moves, before the legality test they
+            // would make unneeded, and only once something searched isn't a forced loss, which
+            // also means `legal > 0`. Neither condition stops holding once it holds: `best_score`
+            // and `legal` only rise, and `futile` is fixed. So the first time it holds, every
+            // quiet left is skipped at once, before the picker keys them by history or scans past
+            // them. A skipped move is never searched, so it isn't a quiet that failed to cut, and
+            // history doesn't punish it. `legal` counts the moves searched here, all of which
+            // passed `is_legal` (INVARIANT 17).
+            if !quiets_dropped
+                && best_score > -TB_WIN_IN_MAX_PLY
+                && (futile.is_some() || prune_limit.is_some_and(|limit| legal >= limit))
+            {
+                quiets_dropped = true;
+                // No quiet is left for the picker to key.
+                refreshed = true;
+                let (kept, skipped) =
+                    ordering::drop_quiets(&mut moves[i..end], &mut keys[i..end], excluded);
+                end = i + kept;
+                // Fail-soft, as delta pruning (D-20): a skipped quiet could reach at most this.
+                if skipped && let Some(futility) = futile {
+                    best_score = best_score.max(futility);
+                }
+            }
+            if i == end {
+                break;
+            }
+            // `moves[..i]` is the order searched so far, with illegal and excluded moves blanked
+            // out. The skipped quiets are gone from the list.
             let m = ordering::pick_bulk(
                 &self.pos,
                 &self.quiet_history(contexts),
-                &mut moves[..count],
-                &mut keys[..count],
+                &mut moves[..end],
+                &mut keys[..end],
                 i,
                 &mut refreshed,
             );
-            // The singular search's excluded move: never searched, so blanked like a pruned one.
+            // The singular search's excluded move: never searched, so blanked out.
             if m == excluded {
                 moves[i] = Move::NONE;
                 continue;
-            }
-            // Futility and late move pruning skip quiet moves, before the legality test they
-            // would make unneeded, and only once something searched isn't a forced loss, which
-            // also means `legal > 0`. A skipped move is never searched, so it isn't a quiet that
-            // failed to cut: it is blanked, and history doesn't punish it.
-            if best_score > -TB_WIN_IN_MAX_PLY && ordering::is_quiet(m) {
-                if let Some(futility) = futile {
-                    // Fail-soft, as delta pruning (D-20): the move could reach at most this.
-                    best_score = best_score.max(futility);
-                    moves[i] = Move::NONE;
-                    continue;
-                }
-                // `legal` counts the moves searched here, all of which passed `is_legal`
-                // (INVARIANT 17).
-                if prune_limit.is_some_and(|limit| legal >= limit) {
-                    moves[i] = Move::NONE;
-                    continue;
-                }
             }
             if !movegen::is_legal(&self.pos, &check_info, m) {
                 moves[i] = Move::NONE;
@@ -985,12 +994,12 @@ impl<'a> Searcher<'a> {
             return draw_score(ply);
         }
         if ply >= MAX_PLY - 1 {
-            return eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+            return self.evaluate(ply);
         }
 
         let pv_node = beta - alpha > 1;
-        let key = self.pos.key();
-        if let Some(hit) = self.shared.tt.probe(key, ply)
+        let tt_entry = self.shared.tt.probe(self.pos.key(), ply);
+        if let Some(hit) = tt_entry
             && !pv_node
             && hit.depth >= QSEARCH_DEPTH
             && cuts(&hit, alpha, beta)
@@ -1005,9 +1014,11 @@ impl<'a> Searcher<'a> {
         let (mut best_score, stand_pat, raw_stand_pat) = if in_check {
             (-INFINITE, None, None)
         } else {
-            // Corrected for the pawn structure, as in the main search (S4). The table keeps it
-            // raw.
-            let raw = eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply]);
+            // The table's raw evaluation if it has one, as in `negamax` (D-19), corrected for
+            // the pawn structure (S4). The table keeps it raw.
+            let raw = tt_entry
+                .and_then(|hit| hit.static_eval)
+                .unwrap_or_else(|| self.evaluate(ply));
             let static_eval = self.td.pawn_correction.correct(&self.pos, raw);
             alpha = alpha.max(static_eval);
             (static_eval, Some(static_eval), Some(raw))
@@ -1074,7 +1085,7 @@ impl<'a> Searcher<'a> {
         }
         // INVARIANT 13: the table derives the bound from the original window.
         self.shared.tt.store(
-            key,
+            self.pos.key(),
             ply,
             best_move,
             best_score,
@@ -1091,6 +1102,12 @@ impl<'a> Searcher<'a> {
     /// the tablebase band, so a win scored there would keep the pawn from promoting.
     fn is_kpk_draw(&self, ply: usize) -> bool {
         ply > 0 && kpk::probe(&self.pos) == Some(false)
+    }
+
+    /// The raw static evaluation of the position at `ply`, from that ply's accumulators: no
+    /// table lookup and no correction. Every evaluation the search makes goes through here.
+    fn evaluate(&self, ply: usize) -> i32 {
+        eval::evaluate(self.shared.net, &self.pos, &self.td.accumulators[ply])
     }
 
     /// Whether the position below the root is drawn by repetition or insufficient material.
