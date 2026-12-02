@@ -135,6 +135,9 @@ def notices(packages: list[dict]) -> str:
             users.setdefault(digest, []).append(f"{pkg['name']} {pkg['version']} ({f.name})")
 
     provenance = json.loads((ROOT / "crates/voyager/net/PROVENANCE.json").read_text())
+    data = provenance["data"]
+    # One source until v2m-60; a mix of several, each with its origin, from k1m-80 on.
+    origins = [data["origin"]] if "origin" in data else [s["origin"] for s in data["sources"]]
     out = [
         "Voyager third-party notices",
         "===========================",
@@ -148,7 +151,7 @@ def notices(packages: list[dict]) -> str:
         "----------------",
         "",
         f"The NNUE network is Voyager's own, licensed {provenance['net']['license']}. It was trained on",
-        f"positions from {provenance['data']['origin']}.",
+        "positions from " + "; and from ".join(origins) + ".",
         "Its full provenance is in PROVENANCE.json, beside this file.",
         "",
     ]
