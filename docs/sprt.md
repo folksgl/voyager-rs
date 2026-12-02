@@ -145,6 +145,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | D1.3 at LTC, 40+0.4, Hash 64: net v1f-40 against v1d-40 (test 73) | `24feacb` (`nnue-v1d-40`) | gain `[0, 10]` | 302 | +89.4 ± 21.8 | +2.98 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
 | 2026-12-02 | N5a.6 `e64575d`: net k1m-80 (arch 2: 8 king buckets, crate 0.2.0; 80 superbatches on D1's 520.3M sf40n-lc0 mix) with a refresh cache, replacing v2m-60 (test 74) | `5765d30` (pinned) | gain `[0, 10]` | 358 | +76.9 ± 21.0 | +3.16 | **H1** (pass) | as test 66 |
 | 2026-12-02 | N5a.6 at LTC, 40+0.4, Hash 64: net k1m-80 replaces v2m-60 (test 75) | `5765d30` (pinned) | gain `[0, 10]` | 416 | +59.0 ± 17.7 | +3.09 | **H1** (pass; merged) | as test 66 |
+| 2026-12-02 | D1 `8c8ab34`: net v1f-40 (lichess M₁ 40 / M₂ off) against v2m-60, the direct test the user asked for (test 76) | `c79c723` (pinned) | gain `[0, 10]` | 386 | +69.3 ± 20.1 | +3.20 | **H1** (pass; a recipe verdict, not merged: `main`'s net became k1m-80 while it ran) | as test 66 |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
