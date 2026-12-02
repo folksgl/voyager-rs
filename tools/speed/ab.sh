@@ -11,6 +11,10 @@
 #    deterministic for a fixed binary and a fixed-depth bench, so they show changes far below
 #    the ~1% wall-clock noise. They are evidence beside the median, not a replacement for it.
 #
+# Every run, timed or counted, executes a fresh copy of its binary (tools/speed/fresh.sh): the
+# page-cache placement of one file can bias it by several percent, up to 30%. The counts then
+# include the wrapper's shell and `cp`, a few million instructions on both sides.
+#
 # Run it from the repository root. TIMING overrides the timing binary's path (by default the
 # hooks' build, target/claude/release/examples/timing).
 set -euo pipefail
@@ -37,12 +41,13 @@ done
 
 until awk '{exit !($1 < 0.4)}' /proc/loadavg; do sleep 5; done
 
-"$timing" --runs "$runs" "$base bench ${extra[*]}" "$new bench ${extra[*]}"
+fresh=$(dirname "$0")/fresh.sh
+"$timing" --runs "$runs" "$fresh $base bench ${extra[*]}" "$fresh $new bench ${extra[*]}"
 
 events=instructions:u,cycles:u,branch-misses:u
 counts() {
     # `perf stat -x,` writes CSV to stderr: value,unit,event,...
-    perf stat -r 3 -x, -e "$events" "$1" bench "${extra[@]}" 2>&1 >/dev/null |
+    perf stat -r 3 -x, -e "$events" "$fresh" "$1" bench "${extra[@]}" 2>&1 >/dev/null |
         awk -F, '$3 ~ /:u$/ {print $3, $1}'
 }
 echo
