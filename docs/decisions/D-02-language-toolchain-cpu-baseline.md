@@ -83,7 +83,8 @@ is 1.038× faster on D-44's protocol (9 of 9 pairs), with 6.5% fewer instruction
 cycles, although branch misses rise 22%. Before that kernel, the same build measured −15% cycles.
 Most of PGO's gain then was in the update loop, and the kernel now specializes that directly. A plain `cargo build --release` stays the development build, and speedups
 are timed plain against plain (D-44) unless a row says otherwise, so a change's own effect isn't
-mixed with how the profile shifts around it. `lto = "thin"` stays (INVARIANT 4).
+mixed with how the profile shifts around it. `lto = "thin"` stays (INVARIANT 4): fat LTO,
+tried the same day, ran 0.4% fewer instructions with no cycle change above the noise.
 
 ## Why
 
