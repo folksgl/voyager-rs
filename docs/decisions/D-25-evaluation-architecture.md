@@ -112,6 +112,20 @@ D-43.
   `bench` (D-39). Crate 0.2.0 loads arch-1 nets bit-identically, so the rev can move without the
   net changing.
 
+**Measured 2026-12-02 (N5a.5, net `k1m-80`): the refresh cache is added.**
+- **The profile.** On `bench`, refreshes took 6.8% of cycles with arch 2, against 1.0% for arch 1's
+  `v2m-60`. That is over the 3% line, so the cache is added: `eval::RefreshCache`, one per thread
+  in `ThreadData`, with 16 slots per perspective (8 buckets on each side of the mirror line).
+- **How it works.** A refresh starts from its slot's last accumulator and applies the pieces that
+  differ: 5.7 rows on average over `bench`'s 536,522 refreshes, against about 25 from scratch. The
+  crate's i16 arithmetic wraps, so the result is bit-identical. `bench` doesn't move, and the
+  existing `debug_assert!` against a full refresh checks every cached refresh.
+- **What it saves.** It cuts refreshes to 4.3% of cycles (frame-pointer profile) and `bench`'s
+  instructions by 2.9%. What remains is the fixed cost of each refresh, chiefly copying three
+  1 KB accumulators and loading rows of a bucket that isn't in cache.
+- **What's next.** The plan's next lever, if the SPRT says refreshes still cost strength, is the
+  `k4` layout, which has fewer rank-1 buckets.
+
 ## Departure
 
 Keeping `evaluate` free of a trait boundary still departs from the recommendation. A `dyn` boundary

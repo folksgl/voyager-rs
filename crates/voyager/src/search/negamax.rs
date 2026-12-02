@@ -410,7 +410,13 @@ impl<'a> Searcher<'a> {
         self.shared.tt.prefetch(self.pos.key());
         self.td.keys.push(self.pos.key());
         let (parent, child) = self.td.accumulators.split_at_mut(ply + 1);
-        child[0].update_from(&parent[ply], self.shared.net, &self.pos, &delta);
+        child[0].update_from(
+            &parent[ply],
+            self.shared.net,
+            &self.pos,
+            &delta,
+            &mut self.td.refresh_cache,
+        );
         // INVARIANT 10: only moves that passed `is_legal` are counted.
         self.td.nodes += 1;
         undo
