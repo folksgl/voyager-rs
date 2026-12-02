@@ -53,8 +53,11 @@ parameter in D-36's registry, on the same workers, with `tune_presets.default`'s
 DATAGEN workload: the branch plays itself at 5,000 nodes a move, from openings its own `genfens`
 mode makes (D-39), with D-41's adjudication and `datagen_presets.default`'s other settings. Each
 worker uploads its games' PGNs, with every move's score and depth as a `{score/depth}` comment.
-It holds every worker until it ends, and it costs money, so it needs the user's go-ahead. The
-SPRT game cap doesn't apply to it; the spend caps do. When it has finished, `ob pgns ID` fetches
+It holds every worker until it ends, and it costs money, so it needs the user's go-ahead. With
+`--priority -1` it yields instead: OpenBench hands a worker only the active workloads of the
+highest priority (`workloads/get_workload.py` at 8b53673), and SPRTs are created at 0, so a test
+queued later takes each worker as soon as it finishes its current assignment. The DATAGEN then
+fills only the time no test wants. The SPRT game cap doesn't apply to it; the spend caps do. When it has finished, `ob pgns ID` fetches
 the server's `PGNs/ID.pgn.tar` (a tar of `.pgn.bz2` members) through `s3://BUCKET/pgns/`
 (expired after 14 days) into `~/chess/nnue/data/pgns/`, and checks it. OpenBench serves the
 archive only once the workload is finished, so split a large run into several workloads and

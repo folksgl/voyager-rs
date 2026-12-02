@@ -20,9 +20,10 @@ USAGE="usage: ob COMMAND
                   lists; BRANCH must be pushed, with FEATURES ?= tune in its Makefile
   spsa-inputs BRANCH
                   print the parameter lines ob tune would send (builds the tune engine; no AWS)
-  datagen --dev BRANCH --games N [--preset default] [--info TEXT]
+  datagen --dev BRANCH --games N [--preset default] [--priority P] [--info TEXT]
                   create and approve a DATAGEN workload: BRANCH plays itself from its own genfens
-                  openings, settings from Voyager.json's datagen preset (billable: ask first)
+                  openings, settings from Voyager.json's datagen preset (billable: ask first);
+                  --priority -1 lets every SPRT (priority 0) take the workers first
   pgns ID [DIR]   download finished workload ID's PGN archive (server -> S3 -> DIR, default
                   ~/chess/nnue/data/pgns) and check it; pgns ID --remove deletes the server's copy
   results [N]     the last N tests (default 5): verdict, LLR, games, pentanomial and Elo, or a
@@ -348,12 +349,13 @@ PY"
 }
 
 datagen_create() {
-  local dev= games= preset=default info=
+  local dev= games= preset=default priority=0 info=
   while [ $# -gt 0 ]; do
     case $1 in
       --dev) dev=$2 ;;
       --games) games=$2 ;;
       --preset) preset=$2 ;;
+      --priority) priority=$2 ;;
       --info) info=$2 ;;
       *) die "datagen: unknown option $1" ;;
     esac
@@ -361,6 +363,7 @@ datagen_create() {
   done
   [ -n "$dev" ] || die "datagen: --dev is required"
   case $games in '' | *[!0-9]*) die "datagen: --games N is required" ;; esac
+  [[ $priority =~ ^-?[0-9]+$ ]] || die "datagen: --priority takes an integer"
   load
   [ "$(server_state)" = running ] || die "the server is stopped: ob up"
   local engine=$HERE/openbench/Voyager.json bench form
@@ -368,11 +371,11 @@ datagen_create() {
     die "no datagen preset $preset in Voyager.json"
   bench=$(branch_bench "$dev")
   [ -n "$bench" ] || die "the branch head needs a Bench: line"
-  echo "ob: DATAGEN of $games games, $dev (bench $bench) against itself, preset $preset"
+  echo "ob: DATAGEN of $games games, $dev (bench $bench) against itself, preset $preset, priority $priority"
   # The engine plays itself: dev and base are the same branch. Every setting but the game count
   # comes from the preset, as for an SPRT.
   form=$(jq -c --arg p "$preset" --arg dev "$dev" --arg bench "$bench" --arg games "$games" \
-    --arg info "$info" '
+    --arg priority "$priority" --arg info "$info" '
     .datagen_presets[$p] as $t | .nps as $nps | .source as $repo | {
       dev_engine: "Voyager", dev_repo: $repo, dev_branch: $dev, dev_bench: $bench, dev_network: "",
       dev_options: $t.both_options, dev_time_control: $t.both_time_control,
@@ -381,7 +384,7 @@ datagen_create() {
       datagen_max_games: $games, datagen_custom_genfens: $t.datagen_custom_genfens,
       datagen_play_reverses: $t.datagen_play_reverses,
       book_name: $t.book_name, upload_pgns: $t.upload_pgns,
-      priority: "0", throughput: "1000", workload_size: ($t.workload_size | tostring),
+      priority: $priority, throughput: "1000", workload_size: ($t.workload_size | tostring),
       syzygy_wdl: $t.syzygy_wdl, syzygy_adj: $t.syzygy_adj, win_adj: $t.win_adj, draw_adj: $t.draw_adj,
       scale_method: "BASE", scale_nps: ($nps | tostring), isa_regex: ".", uarch_regex: ".",
       info: $info}' "$engine")
