@@ -95,6 +95,23 @@ while an accumulator is about a kilobyte per ply and its update needs the net's 
 Records amended to match: D-1, D-2, D-4, D-5, D-9, D-10, D-24, D-26, D-27, D-29, D-36, D-39, D-42,
 D-43.
 
+**Amended 2026-12-02: king buckets (arch 2) are allowed under the same split.**
+- The net project is building arch 2, crate 0.2.0 (`nnue/docs/PLAN-nnue-strength.md` §7.4, N5a).
+  Arch 1's 768 mirrored inputs gain 8 king buckets on the mirrored half-board. The accumulator
+  stays 512 wide, and the net file grows from about 0.8 MB to 6.3 MB.
+- The interface doesn't change. `feature_index` and `needs_refresh` already take the king square
+  and the move; `needs_refresh` becomes true on bucket changes as well as mirror flips.
+  `requirements-nnue.md` §10 records both architectures.
+- **Voyager's side** is still the refresh policy:
+  - it refreshes the perspective `needs_refresh` names, as it does now;
+  - if refreshes cost more than about 3% of search cycles, it may add a per-thread refresh cache
+    (a "Finny table") in `ThreadData`.
+- **The reason** is the plan's case for king-relative inputs, and nothing has been measured yet.
+  The record stands as written until an arch-2 net passes its SPRT (D-41). Moving Voyager's
+  `voyager-nnue` rev to 0.2.0 and swapping in the arch-2 net is one functional change with one
+  `bench` (D-39). Crate 0.2.0 loads arch-1 nets bit-identically, so the rev can move without the
+  net changing.
+
 ## Departure
 
 Keeping `evaluate` free of a trait boundary still departs from the recommendation. A `dyn` boundary
