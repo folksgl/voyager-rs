@@ -69,6 +69,12 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 
 /// Null-move positions that need a larger budget than [`NULL_MOVE_NODES`].
 ///
+/// The standing rule (D-42, amended 2026-12-02): when a change that has passed its STC and LTC
+/// SPRTs needs more nodes to solve a position, its budget here becomes 1.25× the node count from
+/// which the changed engine plays the solution and keeps it at larger budgets, rounded up to a
+/// million, in the change's own commit. The comment below records the change and its tests. A
+/// position no budget solves joins [`NULL_MOVE_EXEMPT`] only with the user's approval.
+///
 /// zugzwang.004 is the one the material guard can't protect: White has a queen and a bishop,
 /// and the winning Qxh4 needs a zugzwang that a null move skips. Plain null-move pruning never
 /// finds it (still Bf6 at 20M nodes, depth 21). With S6.2's verification search it switches

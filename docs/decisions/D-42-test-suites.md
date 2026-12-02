@@ -36,6 +36,21 @@ override an SPRT verdict.**
 **Amended 2026-10-02 by D-25.** Silent but Deadly was the quiet-position source for D-29's Texel
 tuning. With no Texel tuner, it has no role.
 
+**Amended 2026-12-02: a standing rule for the null-move budgets (the user's decision).** The
+search block's patches cut nodes, and zugzwang.004 already needed 28.6M of its 35M. So:
+- **After an SPRT pass.** A change that has passed its STC and LTC SPRTs and needs more nodes to
+  solve a null-move position gets that position's budget (`NULL_MOVE_DEEP`) raised to 1.25× the
+  node count from which it plays the solution and keeps it at larger budgets, rounded up to a
+  million. This happens in the change's own commit, and the budget's comment records the change
+  and its tests, as the existing entries do.
+- **Never before.** A budget is raised only once the SPRTs have passed, so the suite still never
+  overrides a verdict, in either direction.
+- **Unsolvable at any budget.** If no budget solves the position, it joins `NULL_MOVE_EXEMPT`
+  only with the user's approval. Until then, the change doesn't merge.
+
+The WAC floor is not covered: a change that drops WAC below it has broken something, and that
+is found out first.
+
 ## Why
 
 - Suites detect regressions fast and cheaply — a WAC pass rate that falls off a cliff finds a broken
