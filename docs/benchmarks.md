@@ -159,6 +159,37 @@ Rows before the resize are at depth 6 and compare only with each other.
 | N2.4 (v2m-60) | 1.0.0 | 12 | 6,640,761 | 3.489 s (5 runs, spread 2.3%, load 0.42) | Net v2m-60 replaces v1a-30: superbatch 60 of v2m's 80 on the sf-lc0 mix of 483.3M positions (D-25, D-41). |
 | N5a (k1m-80) | 1.0.0 | 12 | 6,722,040 | 2.989 s (5 runs, spread 4.9%, load 0.38) | Net k1m-80 replaces v2m-60: arch 2 (eight king buckets, crate 0.2.0), all 80 superbatches on the sf40n-lc0 mix of 520.3M positions. A king move's refresh goes through a per-thread refresh cache (D-25, D-41). |
 
+## Selectivity against Stockfish 19
+
+The search block's yardstick (`docs/roadmap.md` § 3.4b and § 5): how many nodes Voyager searches
+on `bench`'s own setup, against Stockfish 19. The target is a `bench` of at most **1,978,562**,
+twice Stockfish's count.
+
+- **Setup.**
+  - The 50 `bench::POSITIONS`, at depth 12, with 16 MiB and one thread.
+  - The table and every history are cleared before each position.
+  - Stockfish runs its own `bench` over a file with `setoption name Clear Hash` before each FEN.
+    That runs the same `search_clear()` as `ucinewgame`.
+  - Both engines count one node per legal move made, and neither counts null moves.
+- **The binary.** `../stockfish/stockfish-linux-x86-64-universal`, sha256
+  `0f83d24cc46d2c66c60f16001af5444873bc112b7d028594513426894c12da19`.
+  - Its own `bench` (its positions, depth 13) gives 2,497,913.
+  - It writes `-` for an en passant square no capture can use. Positions 23 and 38 keep such a
+    square in `bench.rs`; they are the same positions.
+- **Stockfish's counts:** 989,281 at depth 12 and 1,602,620 at depth 13. The counts for each
+  position and depth are in `tools/selectivity/stockfish19.json`.
+- **Running it:** `python3 tools/selectivity/compare.py --voyager target/claude/release/voyager`.
+  - It takes Voyager's totals from `bench`, and the per-depth figures from a UCI session that must
+    agree with them position by position.
+  - It prints the totals, the ratio at every depth, the effective branching factor over depths
+    4–12, and the worst and best positions.
+  - `--stockfish BIN` measures Stockfish again, and fails unless the file is reproduced.
+  - `--json OUT` saves the measurement, to compare a patch with its parent.
+
+| Commit | `bench` | × Stockfish | EBF, depths 4–12 | Seldepth | Change |
+| --- | --- | --- | --- | --- | --- |
+| `81015d8` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
+
 ## Speedups
 
 Changes that leave the `bench` count byte-identical and lower its median (INVARIANT 37). Each row
