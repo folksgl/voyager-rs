@@ -135,6 +135,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N1 `7e3add6`: net v1b-20 (20 superbatches, the cosine completed) replaces v1a-40 (test 61) | `2376ac1` (pinned) | gain `[0, 10]` | 1,402 | −13.6 ± 11.1 | −3.16 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 62–63 |
 | 2026-12-02 | N1 `88a907e`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `2376ac1` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
 | 2026-12-02 | N1 `20f78b6`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `2376ac1` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
+| 2026-12-02 | N1 at LTC, 40+0.4, Hash 64: net v1a-30 replaces v1a-40 (test 64) | `2376ac1` (pinned) | gain `[0, 10]` | 7,094 | +4.8 ± 3.9 | +3.02 | **H1** (pass) | c8a Spot in us-east-2b and 2a, 0–6 workers; stalled about 2 h for 2b capacity until 2a was added |
 
 **N1: the first net-against-net tests** (`~/chess/nnue/docs/PLAN-nnue-strength.md`). Each
 candidate replaces only the embedded net on `base-2376ac1`, with the same `voyager-nnue` rev. Of
@@ -143,6 +144,8 @@ stopped at superbatch 30 with the WDL weight at about 0.22. A full 20-superbatch
 (test 61), and so did raising the final WDL weight to 0.5 (test 62, badly). Stopping earlier, at
 superbatch 20, didn't help (test 63). So the last ten superbatches of v1a's schedule, where the
 WDL weight rises from 0.22 to 0.3, cost strength, and a higher WDL weight costs more.
+`v1a-30` then passed at LTC (test 64) and is merged: it is Voyager's net from `main` at the
+N1 merge on.
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
