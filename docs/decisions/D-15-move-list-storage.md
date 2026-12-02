@@ -45,8 +45,9 @@ generates straight into its ply's list, keys the moves in place and picks there.
 index)` (`ordering::Packed`), so every key in a list is distinct and the earlier generated of two
 equal keys packs higher, which is D-21's tie rule. A pick's choice then depends only on which moves
 are left, so the picker swaps the best move into place rather than rotating the others up a slot
-(INVARIANT 11's sequence is unchanged). The keys double to 2 KB a ply. Measured with the per-ply lists, on net `k1m-80`: 1.085× (9 of 9
-ABBA pairs), −2.64% instructions and −17.8% branch misses, with `bench` unchanged.
+(INVARIANT 11's sequence is unchanged). The keys double to 2 KB a ply. Measured with the per-ply
+lists, on net `k1m-80`: 1.085× (9 of 9 ABBA pairs), −2.64% instructions and −17.8% branch
+misses, with `bench` unchanged.
 
 ## Why
 

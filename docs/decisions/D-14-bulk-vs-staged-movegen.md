@@ -79,8 +79,8 @@ is unchanged:
   loser down to the losing band. Its provisional key is never below its true one, so the first
   that passes is the true best.
 
-Measured with D-44's protocol on net `k1m-80`: 1.016× (9 of 9 ABBA pairs), −1.40% instructions. Generating quiets lazily, the rest of the parked picker,
-is still open.
+Measured with D-44's protocol on net `k1m-80`: 1.016× (9 of 9 ABBA pairs), −1.40% instructions.
+Generating quiets lazily, the rest of the parked picker, is still open.
 
 ## Why
 
