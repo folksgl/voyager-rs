@@ -793,7 +793,7 @@ mod tests {
             let search = |reducing| {
                 let mut td = ThreadData::new();
                 td.late_move_reductions = reducing;
-                run_with(&root, &to_depth(5), &Signals::new(), td)
+                run_with(&root, &to_depth(7), &Signals::new(), td)
             };
             let (with, without) = (search(true), search(false));
             assert!(
@@ -816,7 +816,7 @@ mod tests {
             let search = |pruning| {
                 let mut td = ThreadData::new();
                 td.late_move_pruning = pruning;
-                run_with(&root, &to_depth(5), &Signals::new(), td)
+                run_with(&root, &to_depth(7), &Signals::new(), td)
             };
             let (with, without) = (search(true), search(false));
             assert!(

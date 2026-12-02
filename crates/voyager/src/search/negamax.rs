@@ -1592,11 +1592,11 @@ mod tests {
         for (fen, expected) in [
             // Rxd5 wins the queen. Every other move leaves White a rook against a queen.
             ("4k3/8/8/3q4/8/8/8/3RK3 w - - 0 1", 1),
-            // The opening position: several first moves are about as good as the best.
-            (
-                "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
-                0,
-            ),
+            // The halfmove clock at 99 and no mate in one: every move reaches the fifty-move
+            // draw, so every alternative scores exactly the table move's 0. (The opening position
+            // stood here until k1m-80, which rates White's best first move more than SeMargin x
+            // depth above the rest; whether it does is the net's opinion, not the search's.)
+            ("4k3/8/8/8/8/8/8/R3K3 w - - 99 80", 0),
         ] {
             let (extension, before, after) = singular(fen);
             assert_eq!(extension, expected, "{fen}");
