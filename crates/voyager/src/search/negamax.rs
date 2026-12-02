@@ -380,7 +380,7 @@ impl<'a> Searcher<'a> {
             Window::Full => -self.negamax(ply + 1, depth - 1, -beta, -alpha),
             Window::Scout(reduction) => {
                 // A check is never reduced. Asked only of moves that would be.
-                let reduction = if reduction > 0 && CheckInfo::new(&self.pos).in_check() {
+                let reduction = if reduction > 0 && movegen::in_check(&self.pos) {
                     0
                 } else {
                     reduction

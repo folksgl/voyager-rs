@@ -67,6 +67,38 @@ pub struct CheckInfo {
     key: crate::board::Key,
 }
 
+/// Whether the side to move in `position` is in check: [`CheckInfo::in_check`] without the
+/// pins and the check mask. The search asks it of every move it would reduce, after making it,
+/// and needs nothing else there.
+#[must_use]
+pub(crate) fn in_check(position: &Position) -> bool {
+    in_check_with::<Gen>(position)
+}
+
+/// [`in_check`] over a chosen sliding-attack backend (D-7). It tests the attackers
+/// [`CheckInfo::new_with`] collects, cheapest first, and stops at the first.
+#[must_use]
+pub(crate) fn in_check_with<S: SlidingAttacks>(position: &Position) -> bool {
+    let us = position.side_to_move();
+    let them = us.opposite();
+    let king = position.king_square(us);
+    let theirs = position.by_color(them);
+    // Kings cannot check: they are never adjacent (FEN rule S8, then legal play).
+    let leapers = (pawn_attacks(us, king) & position.pieces(them, PieceKind::Pawn))
+        | (knight_attacks(king) & position.pieces(them, PieceKind::Knight));
+    if !leapers.is_empty() {
+        return true;
+    }
+    let occupied = position.occupied();
+    let queens = position.by_kind(PieceKind::Queen);
+    let orthogonal = theirs & (position.by_kind(PieceKind::Rook) | queens);
+    if !orthogonal.is_empty() && !(S::rook_attacks(king, occupied) & orthogonal).is_empty() {
+        return true;
+    }
+    let diagonal = theirs & (position.by_kind(PieceKind::Bishop) | queens);
+    !diagonal.is_empty() && !(S::bishop_attacks(king, occupied) & diagonal).is_empty()
+}
+
 impl CheckInfo {
     /// The check and pin masks of `position`, for its side to move.
     #[must_use]

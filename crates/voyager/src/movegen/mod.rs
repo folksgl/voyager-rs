@@ -73,6 +73,7 @@ pub use attacks::{
     RayWalk, SlidingAttacks, is_attacked_by, king_attacks, knight_attacks, pawn_attacks,
 };
 pub use check::CheckInfo;
+pub(crate) use check::in_check;
 pub use evasions::evasions;
 pub use generate::generate;
 // Quiescence generates only the tactical moves (D-20).

@@ -207,6 +207,17 @@ pub(crate) fn assert_check_info_agrees(position: &Position, label: &str) {
     );
     let (checkers, pinned) = brute_force_masks(position);
     assert_eq!(info.checkers(), checkers, "{label}: checkers");
+    let in_check = !checkers.is_empty();
+    assert_eq!(
+        super::check::in_check_with::<RayWalk>(position),
+        in_check,
+        "{label}: in_check"
+    );
+    assert_eq!(
+        super::check::in_check_with::<Magic>(position),
+        in_check,
+        "{label}: in_check"
+    );
     assert_eq!(info.pinned(), pinned, "{label}: pinned");
     assert_eq!(info.king(), position.king_square(position.side_to_move()));
     let expected_mask = match checkers.count() {
