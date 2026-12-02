@@ -59,13 +59,13 @@ pub(crate) type Packed = i64;
 #[allow(clippy::cast_possible_wrap)]
 pub(crate) fn pack(key: i32, index: usize) -> Packed {
     debug_assert!(index < MoveList::CAPACITY, "generation index {index}");
-    (i64::from(key) << 8) | (255 - index as i64)
+    i64::from(key) * 256 + (255 - index as i64)
 }
 
 /// The lowest packed key with key `key`: a packed key is below it exactly when its own key is
 /// below `key`.
 fn floor(key: i32) -> Packed {
-    i64::from(key) << 8
+    i64::from(key) * 256
 }
 
 /// `packed` with its key replaced by `key`, keeping its place in generation order.
