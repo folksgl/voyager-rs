@@ -182,6 +182,15 @@ cycles, so a file-to-file A/B without fresh copies can't be trusted at these mar
 
 | Commit | Change | Parent median | Median | Ratio | Instructions | Runs, spread, load |
 | --- | --- | --- | --- | --- | --- | --- |
+| P1.1 | Quiets keyed by history only when the picker reaches them | 4.492 s | 4.390 s | 1.023× (8 of 9 pairs) | −5.10% | 9; spread 5.7% / 15.7%; load 0.38 |
+| P1.3 | Quiescence generates only the tactical moves | 4.558 s | 4.361 s | 1.045× (9 of 9 pairs) | −2.17% | 9; spread 21.4% / 7.8%; load 0.38 |
+| P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |
+| P5.1 | TT on 2 MiB huge pages (`voyager-sys`), child's bucket prefetched after `make_move` | 3.777 s | 3.114 s | 1.213× (9 of 9 pairs) | −0.89% | 9; spread 11.6% / 6.2%; load 0.39. Prefetch alone 1.162× (5 of 5), huge pages on top 1.070× (5 of 5); 1.224× at `bench 256` (7 of 7) |
+| P2.1–2 | Per-ply move lists in `ThreadData`; packed `i64` keys, so the picker swaps | 3.079 s | 2.838 s | 1.085× (9 of 9 pairs) | −2.64% | 9; spread 7.8% / 10.5%; load 0.38 (1.55 at end) |
+| P2.4 | The table move searched before generating; SEE read when a capture is reached | 2.681 s | 2.638 s | 1.016× (9 of 9 pairs) | −1.40% | 9; spread 2.0% / 2.8%; load 0.38 |
+| P3 | `move_piece` for plain moves; unmake restores the keys from `Undo`; no-op setter fast paths | 2.579 s | 2.482 s | 1.039× (9 of 9 pairs) | −5.40% | 9; spread 2.7% / 3.2%; load 0.38 |
+| P2.5 | Quiets generated when the picker reaches them (D-14's two stages, outside check) | 2.460 s | 2.385 s | 1.031× (9 of 9 pairs) | −3.76% | 9; spread 2.5% / 2.3%; load 0.36 |
+| P7.1 | A reduced move's check test reads the checkers only (`movegen::in_check`), not a whole `CheckInfo` | 2.437 s | 2.407 s | 1.013× (8 of 9 pairs) | −0.78% | 9; spread 7.7% / 6.7%; load 0.38 |
 
 ## Criterion baselines
 
@@ -229,12 +238,3 @@ session, not with this table.
 | S4.4 | `tt/probe_hit` | time / 55,031 keys | 781.9 µs | 70.4 Melem/s |  |
 | S4.4 | `tt/probe_miss` | time / 55,031 keys | 670.2 µs | 82.1 Melem/s |  |
 | S4.2 | `see/captures` | time / 4,403 calls | 101.27 µs | 43.5 Melem/s |  |
-| P1.1 | Quiets keyed by history only when the picker reaches them | 4.492 s | 4.390 s | 1.023× (8 of 9 pairs) | −5.10% | 9; spread 5.7% / 15.7%; load 0.38 |
-| P1.3 | Quiescence generates only the tactical moves | 4.558 s | 4.361 s | 1.045× (9 of 9 pairs) | −2.17% | 9; spread 21.4% / 7.8%; load 0.38 |
-| P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |
-| P5.1 | TT on 2 MiB huge pages (`voyager-sys`), child's bucket prefetched after `make_move` | 3.777 s | 3.114 s | 1.213× (9 of 9 pairs) | −0.89% | 9; spread 11.6% / 6.2%; load 0.39. Prefetch alone 1.162× (5 of 5), huge pages on top 1.070× (5 of 5); 1.224× at `bench 256` (7 of 7) |
-| P2.1–2 | Per-ply move lists in `ThreadData`; packed `i64` keys, so the picker swaps | 3.079 s | 2.838 s | 1.085× (9 of 9 pairs) | −2.64% | 9; spread 7.8% / 10.5%; load 0.38 (1.55 at end) |
-| P2.4 | The table move searched before generating; SEE read when a capture is reached | 2.681 s | 2.638 s | 1.016× (9 of 9 pairs) | −1.40% | 9; spread 2.0% / 2.8%; load 0.38 |
-| P3 | `move_piece` for plain moves; unmake restores the keys from `Undo`; no-op setter fast paths | 2.579 s | 2.482 s | 1.039× (9 of 9 pairs) | −5.40% | 9; spread 2.7% / 3.2%; load 0.38 |
-| P2.5 | Quiets generated when the picker reaches them (D-14's two stages, outside check) | 2.460 s | 2.385 s | 1.031× (9 of 9 pairs) | −3.76% | 9; spread 2.5% / 2.3%; load 0.36 |
-| P7.1 | A reduced move's check test reads the checkers only (`movegen::in_check`), not a whole `CheckInfo` | 2.437 s | 2.407 s | 1.013× (8 of 9 pairs) | −0.78% | 9; spread 7.7% / 6.7%; load 0.38 |
