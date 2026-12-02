@@ -141,6 +141,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N2.4 `db66f0d`: net v2s30-40 (v1a-30, then 40 superbatches on LC0's 404.2M positions, WDL to 0.1) replaces v1a-30 (test 69) | `2ce3947` (pinned) | gain `[0, 10]` | 556 | +54.8 ± 18.9 | +3.49 | **H1** (pass) | as test 66 |
 | 2026-12-02 | N2.4 `a1c1219`: net v2m-60 (superbatch 60 of 80 on the 483.3M sf-lc0 mix) replaces v1a-30 (test 70) | `2ce3947` (pinned) | gain `[0, 10]` | 382 | +74.8 ± 23.6 | +3.09 | **H1** (pass) | as test 66 |
 | 2026-12-02 | N2.4 at LTC, 40+0.4, Hash 64: net v2m-60 replaces v1a-30 (test 71) | `2ce3947` (pinned) | gain `[0, 10]` | 344 | +67.5 ± 19.2 | +2.95 | **H1** (pass; merged) | as test 66 |
+| 2026-12-02 | D1.3 `9c9b659`: net v1f-40 (N1.8's recipe on the lichess M₁ 40 / M₂ off re-filter, 116.1M) against v1d-40 (the same recipe, M₂ 50) (test 72) | `24feacb` (`nnue-v1d-40`) | gain `[0, 10]` | 272 | +119.5 ± 28.8 | +3.09 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
+| 2026-12-02 | D1.3 at LTC, 40+0.4, Hash 64: net v1f-40 against v1d-40 (test 73) | `24feacb` (`nnue-v1d-40`) | gain `[0, 10]` | 302 | +89.4 ± 21.8 | +2.98 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
@@ -170,6 +172,14 @@ LTC and a merge only if no N2 candidate is adopted.
 `v1a-30` by far more than any lichess-only net: the mixed run (`v2m-60`) by +74.8 and the staged
 one (`v2s30-40`, fine-tuned from `v1a-30` on LC0 alone) by +54.8. `v2m-60`, the higher, passed
 its LTC too (test 71, +67.5) and is merged: it is Voyager's net from `main` at the N2 merge on.
+
+**D1: the quiet filter.** `v1f-40` and `v1d-40` share the recipe and differ only in the
+lichess filter: M₁ 40 with M₂ off (116.1M positions) against M₁ 40 with M₂ 50 (79.1M). M₂
+rejected positions whose static eval and 40k-node score differ by more than 50 cp, and dropping it
+won by +119.5 at STC and +89.4 at LTC (tests 72, 73). The base, `nnue-v1d-40`, doesn't hold
+`main`'s net, so this decides the data rather than adopting `v1f-40`. LC0's set already uses
+M₁ 40 with no M₂, so the next mix is `train-m40n.bin` with the existing LC0 file. (The M₁ 60
+candidate, `v1g-40`, failed a release gate and was never tested.)
 
 S1.5 failed because the old clamp was consistent with the rest of time management. Under
 sudden death, `remaining / 20` is already about twice the even share of the moves really left,
