@@ -1,0 +1,10 @@
+{
+    "private": false,
+    "nps": 1900000,
+    "source": "https://github.com/folksgl/akimbo",
+    "build": {
+        "compilers": ["cargo"],
+        "cpuflags": ["AVX2", "POPCNT"],
+        "systems": ["Linux"]
+    }
+}

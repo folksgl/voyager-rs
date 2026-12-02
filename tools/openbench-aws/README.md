@@ -113,8 +113,9 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     `DISABLED`. Upload them once with `aws s3 sync ~/chess/syzygy s3://BUCKET/syzygy/` (the
     `.rtbw` and `.rtbz` files).
   - Foreign engines for the gauntlet are configured in `openbench/engines/` (Stockfish from the
-    `folksgl/Stockfish` fork, Stash). `ob-reconfigure` copies them to the server, and each is
-    registered once with `manage.py import_engines voyager/engines/NAME.json`.
+    `folksgl/Stockfish` fork, akimbo from `folksgl/akimbo`, Stash). `ob-reconfigure` copies them to
+    the server, and each is registered once with
+    `manage.py import_engines voyager/engines/NAME.json`.
   - A Spot notice makes the client stop. A lost worker costs only its last 30 s of unreported
     games, and the test carries on with the others.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that

@@ -8,3 +8,6 @@ Stockfish	sf19-ob	CEGT 40/20	3650	9	5100	Stockfish 19.0 x64 1CPU
 Stash	v37.0	CCRL Blitz	3418	11	2423	Stash 37.0 64-bit
 Stash	v37.0	CCRL 40/15	3372	12	1392	Stash 37.0 64-bit
 Stash	v37.0	CEGT 40/20	3276	10	3571	Stash 37.0 x64 1CPU
+akimbo	v1.0.0-ob	CCRL Blitz	3567	9	3399	akimbo 1.0.0 64-bit
+akimbo	v1.0.0-ob	CCRL 40/15	3473	9	2509	akimbo 1.0.0 64-bit
+akimbo	v1.0.0-ob	CEGT 40/20	3403	12	2099	Akimbo 1.0.0 x64 1CPU
