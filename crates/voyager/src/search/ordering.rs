@@ -40,12 +40,6 @@ const BAD_TACTICAL: i32 = -(1 << 28);
 /// The key of every under-promotion, capturing or not: last.
 const UNDER_PROMOTION: i32 = -(1 << 29);
 
-/// The key a quiet other than the killers starts with, inside the history band. It never
-/// decides anything: while a key at or above [`KILLER`] remains it can't be picked, and the
-/// first time none does, [`pick_bulk`] keys every quiet left from history before picking.
-/// So a node that cuts before its quiets never reads their history.
-const QUIET_UNKEYED: i32 = 0;
-
 /// The history bonus for a cutoff found at `depth` (INVARIANT 22): `16 × depth²`, capped at
 /// [`HISTORY_BONUS_MAX`]. A move that failed to cut is penalized by the same amount.
 pub(crate) fn history_bonus(depth: i32) -> i32 {
@@ -233,12 +227,18 @@ impl Killers {
     }
 }
 
-/// The initial ordering key of the pseudo-legal `m` (D-21). Higher sorts first, and the bands
-/// are disjoint: the table move; captures and queen promotions with SEE ≥ 0, by
-/// [`movegen::tactical_key`]; the two killers, newest first; the other quiets, which
-/// [`pick_bulk`] keys by history (within `±HISTORY_MAX`) when it reaches them; captures and
-/// queen promotions with SEE < 0, by the same key; and under-promotions.
-fn key(position: &Position, m: Move, tt_move: Option<Move>, killers: [Move; 2]) -> i32 {
+/// The ordering key of the pseudo-legal `m` (D-21). Higher sorts first, and the bands are
+/// disjoint: the table move; captures and queen promotions with SEE ≥ 0, by
+/// [`movegen::tactical_key`]; the two killers, newest first; the other quiets by history,
+/// within `±HISTORY_MAX`; captures and queen promotions with SEE < 0, by the same key; and
+/// under-promotions.
+fn key(
+    position: &Position,
+    m: Move,
+    tt_move: Option<Move>,
+    killers: [Move; 2],
+    history: &QuietHistory<'_>,
+) -> i32 {
     if Some(m) == tt_move {
         return TT_MOVE;
     }
@@ -260,25 +260,25 @@ fn key(position: &Position, m: Move, tt_move: Option<Move>, killers: [Move; 2]) 
     } else if m == killers[1] {
         KILLER
     } else {
-        QUIET_UNKEYED
+        history.get(position, m)
     }
 }
 
-/// Copies `generated` into `moves`, with each move's initial ordering key in `keys`, and
-/// returns how many there are. [`pick_bulk`] then yields them in D-21's order, ties in
-/// generation order, keying the quiets by history when it reaches them.
+/// Copies `generated` into `moves`, with each move's ordering key in `keys`, and returns how
+/// many there are. [`pick`] then yields them in D-21's order, ties in generation order.
 pub(crate) fn score_moves(
     position: &Position,
     generated: &MoveList,
     tt_move: Option<Move>,
     killers: [Move; 2],
+    history: &QuietHistory<'_>,
     moves: &mut [Move; MoveList::CAPACITY],
     keys: &mut [i32; MoveList::CAPACITY],
 ) -> usize {
     let generated = generated.as_slice();
     for (i, &m) in generated.iter().enumerate() {
         moves[i] = m;
-        keys[i] = key(position, m, tt_move, killers);
+        keys[i] = key(position, m, tt_move, killers, history);
     }
     generated.len()
 }
@@ -569,18 +569,14 @@ mod tests {
             &generated,
             Some(tt_move),
             killers,
+            &view,
             &mut moves,
             &mut keys,
         );
         assert_eq!(count, generated.len());
-        let mut refreshed = false;
         let order: Vec<String> = (0..count)
-            .map(|i| {
-                let (moves, keys) = (&mut moves[..count], &mut keys[..count]);
-                pick_bulk(&position, &view, moves, keys, i, &mut refreshed).to_string()
-            })
+            .map(|i| pick(&mut moves[..count], &mut keys[..count], i).to_string())
             .collect();
-        assert!(refreshed);
 
         // The table move, the winning tacticals by key, the killers newest first, then the
         // quiet with the best history.

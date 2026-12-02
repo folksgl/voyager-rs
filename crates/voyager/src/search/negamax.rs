@@ -798,6 +798,7 @@ impl<'a> Searcher<'a> {
             &generated,
             tt_move,
             self.td.killers.get(ply),
+            &self.quiet_history(contexts),
             &mut moves,
             &mut keys,
         );
@@ -1156,8 +1157,7 @@ fn qsearch_moves(
     if check_info.in_check() {
         movegen::evasions(position, check_info, &mut generated);
     } else {
-        // `generate`'s tactical moves in its order, so ties keep the same generation order.
-        movegen::generate_tacticals(position, &mut generated);
+        movegen::generate(position, &mut generated);
     }
     let mut count = 0;
     for &m in generated.as_slice() {
