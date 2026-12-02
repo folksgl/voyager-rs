@@ -198,6 +198,55 @@ twice Stockfish's count.
 | --- | --- | --- | --- | --- | --- |
 | `81015d8` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
 
+### Tree shape at `81015d8` (2026-12-02)
+
+`compare.py --stats` on `e9dab69`, whose search is `81015d8`'s. These replace `perf-profile`'s
+v1.0.0 figures, which predate S3, S4, S6 and three nets.
+
+| Metric | Value | Note |
+| --- | --- | --- |
+| Interior visits | 3,353,544 | |
+| Quiescence visits | 3,644,240 | 52.1% of visits |
+| Moves made in quiescence | 1,290,668 | 19.2% of nodes (v1.0.0: 21.0%) |
+| Interior TT hits / cutoffs | 41.9% / 10.0% | of visits; 28.8% of hits carry a usable move |
+| Static evaluations from the TT | 34.9% | interior, out of check |
+| Network evaluations | 4,821,365 | 0.72 per node |
+| Reverse futility cutoffs | 46.1% | of interior visits (v1.0.0: 49.0%) |
+| Null moves tried / cut | 206,635 / 44.1% | 16,107 verified |
+| Singular searches | 28,727 | 5,052 extended, 5,150 doubled, 12,674 multicut |
+| Beta cutoffs | 898,298 | 1st move 84.7%, 2nd 8.6%, 3rd–4th 3.8%, 5th+ 2.9% |
+| LMR scouts / re-searched | 1,437,950 / 1.1% | |
+| Quiet drops (futility / LMP nodes) | 150,566 / 265,265 | 6,878,537 generated quiets dropped |
+| Quiescence stand-pat cutoffs | 51.2% | of visits |
+
+| Context | Entries | Subtree nodes | Of `bench` | Not succeeding | Innermost, of `bench` |
+| --- | --- | --- | --- | --- | --- |
+| First root pass (Main) | 600 | 5,246,209 | 78.0% | 21.3% | 15.7% |
+| Aspiration re-search | 315 | 1,475,831 | 22.0% | 22.4% | 4.3% |
+| Late root move | 22,587 | 2,421,362 | 36.0% | 73.6% | 10.9% |
+| LMR re-search | 15,245 | 1,326,777 | 19.7% | 43.2% | 12.5% |
+| PVS re-search | 9,030 | 3,824,079 | 56.9% | 43.2% | 22.9% |
+| Null move | 206,635 | 345,050 | 5.1% | 38.2% | 4.3% |
+| Verification | 16,107 | 72,869 | 1.1% | 0.9% | 0.9% |
+| Singular search | 28,727 | 582,397 | 8.7% | 27.8% | 6.5% |
+| Losing capture | 585,551 | 1,781,959 | 26.5% | 94.0% | 22.0% |
+
+"Not succeeding" is the share of the subtree's nodes under entries that didn't do what they were
+for: a pass outside its window, a move that didn't raise alpha, a re-search that failed again, a
+null move that failed low, a verification that failed, a singular search that neither extended
+nor cut. Subtrees nest (a PVS re-search holds the PVS re-searches below it), so only the innermost
+column adds up, to 100%.
+
+- **Losing captures are the largest sink.** Their subtrees hold 26.5% of `bench`, and 94% of it
+  is under captures that don't raise alpha. At non-PV nodes of depth 1–3 alone they hold
+  1,104,734 nodes (16.4%), 93–95% failing. Patches 9 and 14 aim at these.
+- **Null moves are small.** Their searches hold 5.1%, the ones that fail low 2.0%, and
+  verifications 1.1%, of which 99% confirm. Patches 5–7 have the smallest ceiling in Part 1.
+- **The root costs more than expected.** Late root moves hold 36.0%, three quarters of it under
+  moves that don't raise alpha (patch 21b, LMR at the root). Aspiration re-searches hold 22.0%
+  (patch 27).
+- **PV re-searches** are 22.9% of nodes by innermost context (patch 26).
+
 ## Speedups
 
 Changes that leave the `bench` count byte-identical and lower its median (INVARIANT 37). Each row
