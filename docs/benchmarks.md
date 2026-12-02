@@ -191,6 +191,7 @@ cycles, so a file-to-file A/B without fresh copies can't be trusted at these mar
 | P3 | `move_piece` for plain moves; unmake restores the keys from `Undo`; no-op setter fast paths | 2.579 s | 2.482 s | 1.039× (9 of 9 pairs) | −5.40% | 9; spread 2.7% / 3.2%; load 0.38 |
 | P2.5 | Quiets generated when the picker reaches them (D-14's two stages, outside check) | 2.460 s | 2.385 s | 1.031× (9 of 9 pairs) | −3.76% | 9; spread 2.5% / 2.3%; load 0.36 |
 | P7.1 | A reduced move's check test reads the checkers only (`movegen::in_check`), not a whole `CheckInfo` | 2.437 s | 2.407 s | 1.013× (8 of 9 pairs) | −0.78% | 9; spread 7.7% / 6.7%; load 0.38 |
+| P4.2 | voyager-nnue's accumulator update compiled for a move's row counts (crate `78d1deb`) | 2.421 s | 2.057 s | 1.177× (9 of 9 pairs) | −39.77% | 9; spread 3.1% / 3.8%; load 0.37 |
 
 ## Criterion baselines
 

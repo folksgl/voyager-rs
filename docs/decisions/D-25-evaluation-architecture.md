@@ -136,6 +136,16 @@ D-43.
 - **What's next.** The plan's next lever, if refreshes come to cost strength, is the `k4`
   layout, which has fewer rank-1 buckets.
 
+**Measured 2026-12-02 (crate `78d1deb`, net `k1m-80`): a move's update runs a kernel compiled for
+its row counts.** The crate's kernels take their rows as a slice or as an array, and `update_from`
+passes arrays for the lists a move produces: one added row and one or two removed, or two of each
+for castling. Each path then compiles an unrolled loop with every row's pointer in a register,
+instead of a loop over a 32-slot batch; refreshes and longer lists keep the batched loop. The
+output is unchanged on every path (the crate's tests compare the fixed counts with the scalar
+kernel), so the crate stays 0.2.0 and `bench` doesn't move. In Voyager: 1.177× faster on D-44's
+protocol (9 of 9 pairs), instructions −39.8%, cycles −15.8%. The speed track made the change in
+the crate, by the user's decision of 2026-12-02.
+
 **Measured 2026-12-02 (arch 1, net `v1a-30`): updates stay eager.** The speed track tried lazy updates: a
 child's entry records only the move's feature changes, and is filled when its ply evaluates, from
 the nearest filled entry above it (branch `speed/lazy-acc`). The kernels wrap in `i16`, so the result

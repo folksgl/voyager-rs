@@ -634,7 +634,7 @@ dependencies = [
 [[package]]
 name = "voyager-nnue"
 version = "0.2.0"
-source = "git+https://github.com/folksgl/nnue?rev=69de0438df6e7b84b69e56095bedbeb7d78df0ba#69de0438df6e7b84b69e56095bedbeb7d78df0ba"
+source = "git+https://github.com/folksgl/nnue?rev=78d1debfd19541aa67ef3ec270060891270efd01#78d1debfd19541aa67ef3ec270060891270efd01"
 
 [[package]]
 name = "voyager-sys"

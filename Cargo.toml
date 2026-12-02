@@ -21,7 +21,7 @@ voyager-sys = { path = "crates/voyager-sys", version = "1.0.0" }
 # functional change (D-39, D-41). To build against a local nnue checkout while working on both,
 # pass `--config 'patch."https://github.com/folksgl/nnue".voyager-nnue.path="../nnue/crates/voyager-nnue"'`.
 # Git-only until the crate is published, which blocks publishing voyager.
-voyager-nnue = { git = "https://github.com/folksgl/nnue", rev = "69de0438df6e7b84b69e56095bedbeb7d78df0ba", version = "=0.2.0" }
+voyager-nnue = { git = "https://github.com/folksgl/nnue", rev = "78d1debfd19541aa67ef3ec270060891270efd01", version = "=0.2.0" }
 
 # D-33's Syzygy prober. MIT, transliterated from Pyrrhic and Fathom (both MIT); exactly pinned,
 # because it is young, `unsafe` inside, and process-global (S7.4, D-33 amended 2026-11-29).
