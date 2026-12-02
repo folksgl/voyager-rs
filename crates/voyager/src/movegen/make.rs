@@ -21,24 +21,25 @@
 //! # The ordering rule
 //!
 //! INVARIANT 9 makes the key's en-passant contribution a function of the target, the side to
-//! move *and* the board. So both functions obey one discipline — the en-passant square is
-//! cleared first and set last, around every board or side-to-move change:
+//! move *and* the board. So make obeys one discipline — the en-passant square is cleared first
+//! and set last, around every board or side-to-move change:
 //!
 //! ```text
 //! make:    clear ep -> move pieces -> update castling -> flip stm -> set ep
-//! unmake:  clear ep -> flip stm -> restore castling -> restore pieces -> set ep
+//! unmake:  restore pieces (unhashed) -> restore every key and the irreversible state whole
 //! ```
 //!
-//! Because every step is an XOR toggle and the sequences are exact mirrors, unmake rebuilds
-//! all three keys on its own. That is what makes [`Undo`]'s copies of them useful as an
-//! **oracle** rather than as a restore path: `unmake_move` asserts its reconstruction against
-//! them, which turns "the inverse bugs make/unmake invites are silent" (D-9) into a loud
-//! failure at the first mismatched ply.
+//! Unmake toggles nothing. It puts the pieces back with the `_unhashed` primitives, which keep
+//! the bitboards, mailbox and counts but leave the keys alone, then restores all three keys
+//! from [`Undo`] (D-9, amended 2026-12-02). The keys are right only if the pieces went back
+//! exactly, and debug builds check that at every ply: `assert_consistent` recomputes each key
+//! from the board, which turns "the inverse bugs make/unmake invites are silent" (D-9) into a
+//! loud failure at the first mismatched ply.
 
 use crate::board::castling::UPDATE_MASK;
 use crate::board::{
     CastlingRights, Color, File, Key, MaterialKey, PawnKey, Piece, PieceKind, Position, Rank,
-    Square,
+    Restored, Square,
 };
 
 use super::{Move, MoveFlag};
@@ -171,19 +172,19 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
         "a capture flag with nothing to capture on {to:?}"
     );
 
-    position.remove(from);
-    position.put(
-        to,
-        match flag.promotion() {
-            Some(kind) => Piece::new(mover, kind),
-            None => piece,
-        },
-    );
+    // `to` is empty now: a pseudo-legal move's target holds an enemy piece or nothing.
+    match flag.promotion() {
+        Some(kind) => {
+            position.remove(from);
+            position.put(to, Piece::new(mover, kind));
+        }
+        None => position.move_piece(from, to, piece),
+    }
 
     if matches!(flag, MoveFlag::KingCastle | MoveFlag::QueenCastle) {
         let (rook_from, rook_to) = castling_rook_squares(flag, from.rank());
-        if let Some(rook) = position.remove(rook_from) {
-            position.put(rook_to, rook);
+        if let Some(rook) = position.piece_at(rook_from) {
+            position.move_piece(rook_from, rook_to, rook);
         }
     }
 
@@ -247,17 +248,14 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
 pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
     let (from, to, flag) = (m.from(), m.to(), m.flag());
 
-    // The mirror of make's sequence, so every XOR cancels. Cleared first, set last.
-    position.set_en_passant(None);
-
+    // The pieces go back without touching the keys, and the token restores the keys whole,
+    // with the rest of the irreversible state: nothing is toggled twice.
     let mover = position.side_to_move().opposite();
-    position.set_side_to_move(mover);
-    position.set_castling(undo.castling);
 
     if matches!(flag, MoveFlag::KingCastle | MoveFlag::QueenCastle) {
         let (rook_from, rook_to) = castling_rook_squares(flag, from.rank());
-        if let Some(rook) = position.remove(rook_to) {
-            position.put(rook_from, rook);
+        if let Some(rook) = position.piece_at(rook_to) {
+            position.move_piece_unhashed(rook_to, rook_from, rook);
         }
     }
 
@@ -266,16 +264,13 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
         placed.is_some_and(|piece| piece.color == mover),
         "unmake_move: no {mover:?} piece on {to:?}"
     );
-    position.remove(to);
     if let Some(placed) = placed {
-        position.put(
-            from,
-            if flag.is_promotion() {
-                Piece::new(mover, PieceKind::Pawn)
-            } else {
-                placed
-            },
-        );
+        if flag.is_promotion() {
+            position.remove_unhashed(to);
+            position.put_unhashed(from, Piece::new(mover, PieceKind::Pawn));
+        } else {
+            position.move_piece_unhashed(to, from, placed);
+        }
     }
 
     if let Some(captured) = undo.captured {
@@ -284,32 +279,24 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
         } else {
             to
         };
-        position.put(victim_square, captured);
+        position.put_unhashed(victim_square, captured);
     }
 
-    position.set_move_counters(
-        undo.halfmove_clock,
-        position
+    position.restore(Restored {
+        side_to_move: mover,
+        castling: undo.castling,
+        en_passant: undo.en_passant,
+        halfmove_clock: undo.halfmove_clock,
+        fullmove_number: position
             .fullmove_number()
             .wrapping_sub(u16::from(mover == Color::Black)),
-    );
-    position.set_en_passant(undo.en_passant);
+        key: undo.key,
+        pawn_key: undo.pawn_key,
+        material_key: undo.material_key,
+    });
 
-    // The token's copies of the keys are an oracle, not a restore path: the toggle sequence
-    // above already rebuilt them, and comparing the two is a direct test of the inverse at
-    // every single ply of every perft that ever runs in a debug build.
-    debug_assert_eq!(position.key(), undo.key, "the main key did not invert");
-    debug_assert_eq!(
-        position.pawn_key(),
-        undo.pawn_key,
-        "the pawn key did not invert"
-    );
-    debug_assert_eq!(
-        position.material_key(),
-        undo.material_key,
-        "the material key did not invert"
-    );
-
+    // The restored keys are right only if the pieces went back exactly: debug builds recompute
+    // all three from the board and compare, at every ply of every perft and search.
     #[cfg(debug_assertions)]
     position.assert_consistent();
 }

@@ -130,6 +130,19 @@ pub struct Position {
     material_counts: [[u8; 6]; 2],
 }
 
+/// What [`Position::restore`] puts back: everything but the pieces.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Restored {
+    pub(crate) side_to_move: Color,
+    pub(crate) castling: CastlingRights,
+    pub(crate) en_passant: Option<Square>,
+    pub(crate) halfmove_clock: u16,
+    pub(crate) fullmove_number: u16,
+    pub(crate) key: Key,
+    pub(crate) pawn_key: PawnKey,
+    pub(crate) material_key: MaterialKey,
+}
+
 impl Position {
     /// An empty board with White to move, no castling rights, and the move counters at their
     /// starting values.
@@ -203,24 +216,71 @@ impl Position {
     /// `put`, so all three keys and the material counts come out right with no second code
     /// path and no "remember to refresh" step for a future caller to forget.
     pub(crate) fn put(&mut self, square: Square, piece: Piece) {
-        self.remove(square);
+        self.put_with::<true>(square, piece);
+    }
+
+    /// [`Position::put`], leaving the three keys alone: for unmake, which restores them whole
+    /// with [`Position::restore`].
+    pub(crate) fn put_unhashed(&mut self, square: Square, piece: Piece) {
+        self.put_with::<false>(square, piece);
+    }
+
+    /// [`Position::put`], updating the keys only if `HASH`.
+    fn put_with<const HASH: bool>(&mut self, square: Square, piece: Piece) {
+        self.remove_with::<HASH>(square);
 
         self.piece_bb[piece.color.index()] = self.piece_bb[piece.color.index()].set(square);
         self.piece_bb[KIND_BASE + piece.kind.index()] =
             self.piece_bb[KIND_BASE + piece.kind.index()].set(square);
         self.mailbox[usize::from(square.index())] = Some(piece);
 
-        self.key = self.key.toggle_piece(piece, square);
-        if piece.kind == PieceKind::Pawn {
-            self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
-        }
-
         let count = self.material_counts[piece.color.index()][piece.kind.index()];
-        self.material_key = self
-            .material_key
-            .toggle_count(piece, count)
-            .toggle_count(piece, count + 1);
+        if HASH {
+            self.key = self.key.toggle_piece(piece, square);
+            if piece.kind == PieceKind::Pawn {
+                self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
+            }
+            self.material_key = self
+                .material_key
+                .toggle_count(piece, count)
+                .toggle_count(piece, count + 1);
+        }
         self.material_counts[piece.color.index()][piece.kind.index()] = count + 1;
+    }
+
+    /// Moves `piece` from `from` to the empty square `to`: make and unmake's path for a piece
+    /// that neither captures nor changes kind. Equivalent to [`Position::remove`] then
+    /// [`Position::put`], without touching the material key or counts, which a move leaves as
+    /// they were: one XOR of both squares into each of the piece's two bitboards, two mailbox
+    /// writes and the key toggles.
+    pub(crate) fn move_piece(&mut self, from: Square, to: Square, piece: Piece) {
+        self.move_piece_with::<true>(from, to, piece);
+    }
+
+    /// [`Position::move_piece`], leaving the keys alone: for unmake ([`Position::restore`]).
+    pub(crate) fn move_piece_unhashed(&mut self, from: Square, to: Square, piece: Piece) {
+        self.move_piece_with::<false>(from, to, piece);
+    }
+
+    /// [`Position::move_piece`], updating the keys only if `HASH`.
+    fn move_piece_with<const HASH: bool>(&mut self, from: Square, to: Square, piece: Piece) {
+        debug_assert_eq!(self.piece_at(from), Some(piece), "no {piece:?} on {from:?}");
+        debug_assert!(self.piece_at(to).is_none(), "{to:?} is occupied");
+        let mask = Bitboard::from_square(from) | Bitboard::from_square(to);
+        self.piece_bb[piece.color.index()] ^= mask;
+        self.piece_bb[KIND_BASE + piece.kind.index()] ^= mask;
+        self.mailbox[usize::from(from.index())] = None;
+        self.mailbox[usize::from(to.index())] = Some(piece);
+        if !HASH {
+            return;
+        }
+        self.key = self.key.toggle_piece(piece, from).toggle_piece(piece, to);
+        if piece.kind == PieceKind::Pawn {
+            self.pawn_key = self
+                .pawn_key
+                .toggle_pawn(piece.color, from)
+                .toggle_pawn(piece.color, to);
+        }
     }
 
     /// Lifts whatever stands on `square` off the board, returning it.
@@ -228,6 +288,16 @@ impl Position {
     /// The exact inverse of [`Position::put`] on every field, which is what makes the whole
     /// make/unmake sequence an XOR involution — see `movegen::make`.
     pub(crate) fn remove(&mut self, square: Square) -> Option<Piece> {
+        self.remove_with::<true>(square)
+    }
+
+    /// [`Position::remove`], leaving the keys alone: for unmake ([`Position::restore`]).
+    pub(crate) fn remove_unhashed(&mut self, square: Square) -> Option<Piece> {
+        self.remove_with::<false>(square)
+    }
+
+    /// [`Position::remove`], updating the keys only if `HASH`.
+    fn remove_with<const HASH: bool>(&mut self, square: Square) -> Option<Piece> {
         let index = usize::from(square.index());
         let piece = self.mailbox[index]?;
 
@@ -236,21 +306,22 @@ impl Position {
         self.piece_bb[KIND_BASE + piece.kind.index()] -= mask;
         self.mailbox[index] = None;
 
-        self.key = self.key.toggle_piece(piece, square);
-        if piece.kind == PieceKind::Pawn {
-            self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
-        }
-
         let count = self.material_counts[piece.color.index()][piece.kind.index()];
         // The count cannot be zero while the mailbox holds the piece, and `assert_consistent`
         // is what proves that rather than this line. `saturating_sub` keeps a corrupted count
         // from turning into a panic inside make/unmake, which rec 3.1 puts off limits.
         debug_assert!(count > 0, "material count disagrees with the mailbox");
         let next = count.saturating_sub(1);
-        self.material_key = self
-            .material_key
-            .toggle_count(piece, count)
-            .toggle_count(piece, next);
+        if HASH {
+            self.key = self.key.toggle_piece(piece, square);
+            if piece.kind == PieceKind::Pawn {
+                self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
+            }
+            self.material_key = self
+                .material_key
+                .toggle_count(piece, count)
+                .toggle_count(piece, next);
+        }
         self.material_counts[piece.color.index()][piece.kind.index()] = next;
 
         Some(piece)
@@ -417,6 +488,10 @@ impl Position {
     ///
     /// Two XORs whatever the change, because the table holds one word per four-bit mask.
     pub(crate) fn set_castling(&mut self, castling: CastlingRights) {
+        // Most moves keep the rights, and toggling the same rights out and in is a no-op.
+        if castling == self.castling {
+            return;
+        }
         self.key = self
             .key
             .toggle_castling(self.castling)
@@ -443,6 +518,10 @@ impl Position {
     /// round-trips through FEN serialization. INVARIANT 9 governs the *hashing*, not the
     /// storage, which is precisely why the two are allowed to differ.
     pub(crate) fn set_en_passant(&mut self, square: Option<Square>) {
+        // Clearing a target that isn't set, as make does first on most moves, changes nothing.
+        if square.is_none() && self.en_passant.is_none() {
+            return;
+        }
         if let Some(file) = self.hashed_en_passant_file() {
             self.key = self.key.toggle_en_passant_file(file);
         }
@@ -481,6 +560,21 @@ impl Position {
     pub(crate) const fn set_move_counters(&mut self, halfmove_clock: u16, fullmove_number: u16) {
         self.halfmove_clock = halfmove_clock;
         self.fullmove_number = fullmove_number;
+    }
+
+    /// Sets the state a move can't take back by moving pieces, keys included, as unmake found
+    /// it in its token: no key is recomputed or toggled. The pieces must already stand where
+    /// they did, moved by the `_unhashed` primitives, or the keys describe another board, which
+    /// `assert_consistent` catches in debug builds (D-9, amended 2026-12-02).
+    pub(crate) const fn restore(&mut self, state: Restored) {
+        self.side_to_move = state.side_to_move;
+        self.castling = state.castling;
+        self.en_passant = state.en_passant;
+        self.halfmove_clock = state.halfmove_clock;
+        self.fullmove_number = state.fullmove_number;
+        self.key = state.key;
+        self.pawn_key = state.pawn_key;
+        self.material_key = state.material_key;
     }
 }
 

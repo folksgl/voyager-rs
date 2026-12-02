@@ -81,6 +81,25 @@ stronger: because the make/unmake sequence is an exact XOR involution, `unmake_m
 all three keys on its own and `debug_assert!`s them against the token's copies at every ply of
 every debug-build perft — so a mispaired or skipped token fails loudly rather than silently.
 
+## Amendment: unmake restores the keys (2026-12-02)
+
+`Undo` always carried the three Zobrist keys (the Decision lists them), but unmake used them only
+as an oracle: it re-toggled every key in the mirror of make's sequence and asserted the result
+against the token. It now **restores** them. The pieces go back through `_unhashed` variants of
+`put`, `remove` and the new `move_piece`, which keep the bitboards, mailbox and counts but leave
+the keys alone, and `Position::restore` sets the keys and the rest of the irreversible state from
+the token in one step. Nothing in unmake toggles a key, and the en-passant hashing test (INVARIANT
+9) no longer runs twice per unmake.
+
+The oracle survives as an assertion. A restored key is right only if the pieces went back exactly,
+and `assert_consistent` recomputes all three keys from the board after every unmake in debug
+builds, perft and tests included, so an inverse bug still fails loudly at the first wrong ply.
+
+Make gained `move_piece` for a piece that neither captures nor promotes: one XOR of both squares
+into its two bitboards and the key toggles, with no material-key churn and no second mailbox test.
+Measured on net `k1m-80`: 1.039× (9 of 9 ABBA pairs), −5.40% instructions, with `bench`
+unchanged.
+
 ## Why
 
 - Copy-make is trivially correct and genuinely competitive while a position is ~200 bytes, but the
