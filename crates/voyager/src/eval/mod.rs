@@ -9,6 +9,7 @@ pub mod net;
 pub mod score;
 
 pub use accumulator::Accumulators;
+pub(crate) use accumulator::RefreshCache;
 pub(crate) use accumulator::delta;
 pub use voyager_nnue::Network;
 

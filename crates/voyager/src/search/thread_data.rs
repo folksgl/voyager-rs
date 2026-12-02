@@ -14,7 +14,7 @@ use super::correction::PawnCorrection;
 use super::ordering::{ButterflyHistory, ContinuationHistory, Killers};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
-use crate::eval::Accumulators;
+use crate::eval::{Accumulators, RefreshCache};
 use crate::movegen::Move;
 
 /// The triangular principal-variation table (D-18): one row per ply, `MAX_PLY` moves wide,
@@ -79,6 +79,9 @@ pub struct ThreadData {
     /// search refreshes entry 0 at the root and fills each child's entry from its parent's
     /// as it makes a move. Unmaking needs nothing: the parent's entry is untouched.
     pub(crate) accumulators: Box<[Accumulators]>,
+    /// The accumulator refresh cache (D-25), which turns a king move's refresh into an update
+    /// from the last position refreshed with the king in the same slot.
+    pub(crate) refresh_cache: RefreshCache,
     /// Nodes searched in the current search. Counts only moves that passed `is_legal`
     /// (INVARIANT 10).
     pub(crate) nodes: u64,
@@ -144,6 +147,7 @@ impl ThreadData {
         Box::new(Self {
             pv: PvTable::new(),
             accumulators: vec![Accumulators::default(); MAX_PLY + 1].into_boxed_slice(),
+            refresh_cache: RefreshCache::new(),
             nodes: 0,
             tbhits: 0,
             seldepth: 0,
