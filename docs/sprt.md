@@ -136,6 +136,13 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | N1 `88a907e`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `2376ac1` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
 | 2026-12-02 | N1 `20f78b6`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `2376ac1` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
 | 2026-12-02 | N1 at LTC, 40+0.4, Hash 64: net v1a-30 replaces v1a-40 (test 64) | `2376ac1` (pinned) | gain `[0, 10]` | 7,094 | +4.8 ± 3.9 | +3.02 | **H1** (pass) | c8a Spot in us-east-2b and 2a, 0–6 workers; stalled on 2b capacity until 2a was added |
+| 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
+
+**Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
+with `bench` unchanged (INVARIANT 37), and runs one `nonreg` per batch as the end-to-end check.
+Batch 1's four commits were already on `main`. The base is `main` with the two that `2ce3947`
+already held reverted, on the same net, so the test weighs all four. About 1.4× the nps bought
++58.8 Elo at STC. The timings are in `docs/benchmarks.md`'s Speedups table.
 
 **N1: the first net-against-net tests** (`~/chess/nnue/docs/PLAN-nnue-strength.md`). Each
 candidate replaces only the embedded net on `base-2376ac1`, with the same `voyager-nnue` rev. Of
