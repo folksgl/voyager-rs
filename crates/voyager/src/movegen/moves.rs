@@ -531,6 +531,12 @@ impl MoveList {
         &self.moves[..self.len]
     }
 
+    /// The moves pushed so far, to reorder in place. The picker sorts a node's moves where they
+    /// were generated (D-15).
+    pub(crate) fn as_mut_slice(&mut self) -> &mut [Move] {
+        &mut self.moves[..self.len]
+    }
+
     /// How many moves the list holds.
     #[must_use]
     pub const fn len(&self) -> usize {

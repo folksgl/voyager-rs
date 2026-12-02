@@ -11,11 +11,11 @@
 use super::MAX_PLY;
 use super::Params;
 use super::correction::PawnCorrection;
-use super::ordering::{ButterflyHistory, ContinuationHistory, Killers};
+use super::ordering::{ButterflyHistory, ContinuationHistory, Killers, Packed};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
 use crate::eval::{Accumulators, RefreshCache};
-use crate::movegen::Move;
+use crate::movegen::{Move, MoveList};
 
 /// The triangular principal-variation table (D-18): one row per ply, `MAX_PLY` moves wide,
 /// in one flat heap allocation.
@@ -67,6 +67,32 @@ impl PvTable {
     }
 }
 
+/// One ply's moves and their ordering keys (D-15). A node generates into `list`, keys the moves
+/// into `keys` index for index, and the picker reorders both in place, so a node zeroes and
+/// copies nothing. Each ply has its own: a node's moves stay put while its children search.
+pub(crate) struct PlyMoves {
+    /// The node's moves as generated, then in the order the picker leaves them.
+    pub(crate) list: MoveList,
+    /// The packed ordering key of each move in `list`, at the same index.
+    pub(crate) keys: [Packed; MoveList::CAPACITY],
+}
+
+impl PlyMoves {
+    /// An empty list.
+    const fn new() -> Self {
+        Self {
+            list: MoveList::new(),
+            keys: [0; MoveList::CAPACITY],
+        }
+    }
+
+    /// Blanks out move `i`: one the node didn't search (illegal, excluded or pruned). History
+    /// reads the moves searched before a cutoff and skips blanks.
+    pub(crate) fn blank(&mut self, i: usize) {
+        self.list.as_mut_slice()[i] = Move::NONE;
+    }
+}
+
 /// One search thread's private state. Built with [`ThreadData::new`], which returns it boxed.
 #[allow(
     clippy::struct_excessive_bools,
@@ -82,6 +108,9 @@ pub struct ThreadData {
     /// The accumulator refresh cache (D-25), which turns a king move's refresh into an update
     /// from the last position refreshed with the king in the same slot.
     pub(crate) refresh_cache: RefreshCache,
+    /// The move list of every ply, `MAX_PLY + 1` of them (D-15). Allocated once, with the
+    /// thread, so the search allocates nothing (INVARIANT 20).
+    pub(crate) plies: Box<[PlyMoves]>,
     /// Nodes searched in the current search. Counts only moves that passed `is_legal`
     /// (INVARIANT 10).
     pub(crate) nodes: u64,
@@ -148,6 +177,7 @@ impl ThreadData {
             pv: PvTable::new(),
             accumulators: vec![Accumulators::default(); MAX_PLY + 1].into_boxed_slice(),
             refresh_cache: RefreshCache::new(),
+            plies: (0..=MAX_PLY).map(|_| PlyMoves::new()).collect(),
             nodes: 0,
             tbhits: 0,
             seldepth: 0,

@@ -37,7 +37,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | ~840 KiB | Magic attack tables, built by `const fn` from checked-in magic literals (black-magic variants would be ≈692 KiB) | D-7 |
 | 24 KiB, 196,608 bits | D-33's KPK bitbase, `kpk.bin`: one bit per position, set when the pawn's side wins; index `((stm × 24 + pawn) × 64 + strong king) × 64 + weak king` after normalising the pawn's side to White and the pawn to files a–d (`pawn = (rank − 1) × 4 + file`, ranks 2–7). 111,282 wins (S7.3) | D-33 |
 | 128 KB | Triangular PV table, 256 × 256 × 2, in heap `ThreadData` | D-18 |
-| 1,536 B / ply | `[Move; 256]` + `[i32; 256]` on the stack (~393 KB at the 256-ply maximum) | D-15 |
+| 2,568 B / ply | A `MoveList` (`[Move; 256]` and its length) + `[i64; 256]` of packed keys, `MAX_PLY + 1` of them in heap `ThreadData` (~645 KiB a thread) | D-15 |
 | 8 MiB | Explicit `stack_size` for spawned search threads (Rust's default is 2 MiB) | D-24 |
 | ~32 KB / thread | Butterfly history | D-21 |
 | 128 KB / thread | Pawn correction history: 2 × 16,384 `i32` entries in 1/256 cp, indexed by side to move and the pawn key's low 14 bits; a correction is at most ±64 cp, and an update weighs `depth + 1` (at most 16) parts in 256 (S4) | D-22 |

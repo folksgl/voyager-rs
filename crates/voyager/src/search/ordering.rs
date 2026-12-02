@@ -46,6 +46,32 @@ const UNDER_PROMOTION: i32 = -(1 << 29);
 /// So a node that cuts before its quiets never reads their history.
 const QUIET_UNKEYED: i32 = 0;
 
+/// An ordering key packed with the move's place in generation order: the key times 256, plus
+/// `255 − index`. Every packed key in a list is distinct, so the highest is unique, and of two
+/// moves with the same key the earlier generated packs higher, which is D-21's tie rule. A
+/// pick's choice then depends only on which moves are left, not on where they sit, so the
+/// picker swaps the best move into place instead of shifting the others (INVARIANT 11).
+pub(crate) type Packed = i64;
+
+/// `key` packed for the move generated `index`th ([`Packed`]).
+// `index` is below a move list's capacity, 256, so the cast is exact.
+#[allow(clippy::cast_possible_wrap)]
+pub(crate) fn pack(key: i32, index: usize) -> Packed {
+    debug_assert!(index < MoveList::CAPACITY, "generation index {index}");
+    (i64::from(key) << 8) | (255 - index as i64)
+}
+
+/// The lowest packed key with key `key`: a packed key is below it exactly when its own key is
+/// below `key`.
+fn floor(key: i32) -> Packed {
+    i64::from(key) << 8
+}
+
+/// `packed` with its key replaced by `key`, keeping its place in generation order.
+fn rekey(packed: Packed, key: i32) -> Packed {
+    floor(key) | (packed & 0xFF)
+}
+
 /// The history bonus for a cutoff found at `depth` (INVARIANT 22): `16 × depth²`, capped at
 /// [`HISTORY_BONUS_MAX`]. A move that failed to cut is penalized by the same amount.
 pub(crate) fn history_bonus(depth: i32) -> i32 {
@@ -264,31 +290,28 @@ fn key(position: &Position, m: Move, tt_move: Option<Move>, killers: [Move; 2]) 
     }
 }
 
-/// Copies `generated` into `moves`, with each move's initial ordering key in `keys`, and
-/// returns how many there are. [`pick_bulk`] then yields them in D-21's order, ties in
-/// generation order, keying the quiets by history when it reaches them.
+/// Writes the initial ordering key of each of `moves` into `keys`, at the same index, in
+/// place and packed with its generation index ([`Packed`]): the moves stay where they were
+/// generated. [`pick_bulk`] then yields them in D-21's order, ties in generation order, keying
+/// the quiets by history when it reaches them.
 pub(crate) fn score_moves(
     position: &Position,
-    generated: &MoveList,
+    moves: &[Move],
     tt_move: Option<Move>,
     killers: [Move; 2],
-    moves: &mut [Move; MoveList::CAPACITY],
-    keys: &mut [i32; MoveList::CAPACITY],
-) -> usize {
-    let generated = generated.as_slice();
-    for (i, &m) in generated.iter().enumerate() {
-        moves[i] = m;
-        keys[i] = key(position, m, tt_move, killers);
+    keys: &mut [Packed],
+) {
+    for (index, (slot, &m)) in keys.iter_mut().zip(moves).enumerate() {
+        *slot = pack(key(position, m, tt_move, killers), index);
     }
-    generated.len()
 }
 
-/// The index of the highest-keyed of `keys[i..]`, the earliest of equal keys. Moves nothing.
-pub(super) fn best_index(keys: &[i32], i: usize) -> usize {
-    let mut best = i;
-    for j in i + 1..keys.len() {
-        if keys[j] > keys[best] {
-            best = j;
+/// The index of the highest of `keys[i..]`, which is unique ([`Packed`]). Moves nothing.
+pub(super) fn best_index(keys: &[Packed], i: usize) -> usize {
+    let (mut best, mut best_key) = (i, keys[i]);
+    for (j, &key) in keys.iter().enumerate().skip(i + 1) {
+        if key > best_key {
+            (best, best_key) = (j, key);
         }
     }
     best
@@ -300,7 +323,11 @@ pub(super) fn best_index(keys: &[i32], i: usize) -> usize {
 ///
 /// The main search calls it when futility or late move pruning starts skipping quiets (D-22):
 /// from then on it would skip every one, so they go together.
-pub(super) fn drop_quiets(moves: &mut [Move], keys: &mut [i32], excluded: Move) -> (usize, bool) {
+pub(super) fn drop_quiets(
+    moves: &mut [Move],
+    keys: &mut [Packed],
+    excluded: Move,
+) -> (usize, bool) {
     let mut kept = 0;
     let mut dropped = false;
     for j in 0..moves.len() {
@@ -316,19 +343,19 @@ pub(super) fn drop_quiets(moves: &mut [Move], keys: &mut [i32], excluded: Move) 
     (kept, dropped)
 }
 
-/// Brings `moves[best]` to index `i` and returns it. The moves it passes over shift up one
-/// place rather than being swapped, so they keep their relative order.
-pub(super) fn take(moves: &mut [Move], keys: &mut [i32], i: usize, best: usize) -> Move {
-    moves[i..=best].rotate_right(1);
-    keys[i..=best].rotate_right(1);
+/// Swaps `moves[best]`, and its key, to index `i` and returns it. The move it displaces lands
+/// at `best`: the moves left are reordered, which no later pick can see ([`Packed`]).
+pub(super) fn take(moves: &mut [Move], keys: &mut [Packed], i: usize, best: usize) -> Move {
+    moves.swap(i, best);
+    keys.swap(i, best);
     moves[i]
 }
 
-/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. Of
-/// equal keys the earliest wins, and the others keep their relative order ([`take`]). The
-/// sequence is that of a stable sort by key: a total order (INVARIANT 11's rule). `moves[..i]`
-/// is left as the sequence so far.
-pub(crate) fn pick(moves: &mut [Move], keys: &mut [i32], i: usize) -> Move {
+/// Selection pick: brings the highest-keyed of `moves[i..]` to index `i` and returns it. The
+/// keys are packed ([`Packed`]), so of equal keys the earliest generated wins, and the
+/// sequence is that of a stable sort by key in generation order: a total order (INVARIANT 11's
+/// rule). `moves[..i]` is left as the sequence so far.
+pub(crate) fn pick(moves: &mut [Move], keys: &mut [Packed], i: usize) -> Move {
     let best = best_index(keys, i);
     take(moves, keys, i, best)
 }
@@ -346,16 +373,16 @@ pub(super) fn pick_bulk(
     position: &Position,
     history: &QuietHistory<'_>,
     moves: &mut [Move],
-    keys: &mut [i32],
+    keys: &mut [Packed],
     i: usize,
     refreshed: &mut bool,
 ) -> Move {
     let mut best = best_index(keys, i);
-    if !*refreshed && keys[best] < KILLER {
+    if !*refreshed && keys[best] < floor(KILLER) {
         *refreshed = true;
         for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
             if is_quiet(m) {
-                *key = history.get(position, m);
+                *key = rekey(*key, history.get(position, m));
             }
         }
         best = best_index(keys, i);
@@ -387,10 +414,10 @@ mod tests {
         let mut list = MoveList::new();
         movegen::generate(&position, &mut list);
         let generated = list.as_slice();
-        let keys: Vec<i32> = (0..generated.len())
-            .map(|j| i32::try_from(j).unwrap() * 7)
+        let keys: Vec<Packed> = (0..generated.len())
+            .map(|j| i64::try_from(j).unwrap() * 7)
             .collect();
-        let expected: Vec<(Move, i32)> = generated
+        let expected: Vec<(Move, Packed)> = generated
             .iter()
             .zip(&keys)
             .filter(|&(&m, _)| !is_quiet(m))
@@ -402,7 +429,7 @@ mod tests {
         for excluded in [Move::NONE, first_quiet] {
             let (mut moves, mut keys) = (generated.to_vec(), keys.clone());
             let (kept, dropped) = drop_quiets(&mut moves, &mut keys, excluded);
-            let left: Vec<(Move, i32)> = moves[..kept]
+            let left: Vec<(Move, Packed)> = moves[..kept]
                 .iter()
                 .copied()
                 .zip(keys[..kept].iter().copied())
@@ -423,7 +450,11 @@ mod tests {
         movegen::generate(&Position::startpos(), &mut list);
         let generated = &list.as_slice()[..5];
         let mut moves = generated.to_vec();
-        let mut keys = vec![0, 2, 1, 2, 0];
+        let mut keys: Vec<Packed> = [0, 2, 1, 2, 0]
+            .into_iter()
+            .zip(0..)
+            .map(|(k, i)| pack(k, i))
+            .collect();
         let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
         let expected: Vec<Move> = [1, 3, 2, 0, 4].iter().map(|&i| generated[i]).collect();
         assert_eq!(order, expected);
@@ -436,11 +467,15 @@ mod tests {
         let mut list = MoveList::new();
         movegen::generate(&position, &mut list);
         let m = &list.as_slice()[..5];
-        let initial = [GOOD_TACTICAL, 0, 0, 0, KILLER];
+        let initial: Vec<Packed> = [GOOD_TACTICAL, 0, 0, 0, KILLER]
+            .into_iter()
+            .zip(0..)
+            .map(|(key, index)| pack(key, index))
+            .collect();
         let mut history = ButterflyHistory::new();
         let continuation = ContinuationHistory::new();
         let mut moves = m.to_vec();
-        let mut keys = initial.to_vec();
+        let mut keys = initial.clone();
         let mut refreshed = false;
         let mut order = Vec::new();
         for i in 0..5 {
@@ -472,7 +507,7 @@ mod tests {
 
         // `pick` never reads history: the stable sort of the initial keys.
         let mut moves = m.to_vec();
-        let mut keys = initial.to_vec();
+        let mut keys = initial.clone();
         let order: Vec<Move> = (0..5).map(|i| pick(&mut moves, &mut keys, i)).collect();
         assert_eq!(order, [m[0], m[4], m[1], m[2], m[3]]);
     }
@@ -616,23 +651,16 @@ mod tests {
 
         let mut generated = MoveList::new();
         movegen::generate(&position, &mut generated);
-        let mut moves = [Move::NONE; MoveList::CAPACITY];
-        let mut keys = [0; MoveList::CAPACITY];
+        let mut moves = generated.as_slice().to_vec();
+        let mut keys = vec![0; moves.len()];
         let continuation = ContinuationHistory::new();
         let view = QuietHistory {
             butterfly: &history,
             continuation: &continuation,
             contexts: [None, None],
         };
-        let count = score_moves(
-            &position,
-            &generated,
-            Some(tt_move),
-            killers,
-            &mut moves,
-            &mut keys,
-        );
-        assert_eq!(count, generated.len());
+        score_moves(&position, &moves, Some(tt_move), killers, &mut keys);
+        let count = moves.len();
         let mut refreshed = false;
         let order: Vec<String> = (0..count)
             .map(|i| {

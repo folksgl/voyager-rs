@@ -175,6 +175,11 @@ Rows P1.1 to P5.1 were timed with net `v1a-40`, at bench 7,879,387. When N1 merg
 (bench 7,437,697), P1.5 and P5.1 were rebased and each checked byte-identical on it. Their
 instruction and cycle deltas held: P1.5 −7.99% instructions and −10.5% cycles, P5.1 −19.8% cycles.
 
+Rows from P2.1–2 on are timed with net `k1m-80`, at bench 6,722,040, and every timed run executes
+a fresh copy of its binary (`tools/speed/fresh.sh`). The page-cache placement of one file biased
+`bench` by up to 30% between byte-identical copies, and fresh copies spread over about 10% of
+cycles, so a file-to-file A/B without fresh copies can't be trusted at these margins.
+
 | Commit | Change | Parent median | Median | Ratio | Instructions | Runs, spread, load |
 | --- | --- | --- | --- | --- | --- | --- |
 
@@ -228,3 +233,4 @@ session, not with this table.
 | P1.3 | Quiescence generates only the tactical moves | 4.558 s | 4.361 s | 1.045× (9 of 9 pairs) | −2.17% | 9; spread 21.4% / 7.8%; load 0.38 |
 | P1.5 | Every quiet skipped at once when futility or late move pruning starts; quiescence stands pat on the table's raw eval | 4.201 s | 3.778 s | 1.112× (9 of 9 pairs) | −8.07% | 9; spread 15.5% / 22.4%; load 0.37 |
 | P5.1 | TT on 2 MiB huge pages (`voyager-sys`), child's bucket prefetched after `make_move` | 3.777 s | 3.114 s | 1.213× (9 of 9 pairs) | −0.89% | 9; spread 11.6% / 6.2%; load 0.39. Prefetch alone 1.162× (5 of 5), huge pages on top 1.070× (5 of 5); 1.224× at `bench 256` (7 of 7) |
+| P2.1–2 | Per-ply move lists in `ThreadData`; packed `i64` keys, so the picker swaps | 3.079 s | 2.838 s | 1.085× (9 of 9 pairs) | −2.64% | 9; spread 7.8% / 10.5%; load 0.38 (1.55 at end) |

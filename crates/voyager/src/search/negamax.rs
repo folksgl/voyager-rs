@@ -63,6 +63,7 @@ use super::kpk;
 use super::ordering::{self, pick};
 use super::smp::{self, Role};
 use super::syzygy;
+use super::thread_data::PlyMoves;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
 use crate::board::{Key, PieceKind, Position};
 use crate::eval::{
@@ -429,15 +430,6 @@ impl<'a> Searcher<'a> {
         [played(1), played(2)]
     }
 
-    /// The quiet-ordering view at a node with `contexts` (S3).
-    fn quiet_history(&self, contexts: [Option<usize>; 2]) -> ordering::QuietHistory<'_> {
-        ordering::QuietHistory {
-            butterfly: &self.td.history,
-            continuation: &self.td.continuation,
-            contexts,
-        }
-    }
-
     /// Takes back `m`, played by [`Self::play`], and forgets its key. The child's accumulators
     /// need no undoing: the next move played from this ply overwrites them.
     fn unplay(&mut self, m: Move, undo: Undo) {
@@ -787,26 +779,21 @@ impl<'a> Searcher<'a> {
                 Singular::Cut(score) => return score,
             }
         };
-        let mut generated = MoveList::new();
+        // The moves are generated, keyed and picked in this ply's own list (D-15). Every other
+        // search at this ply (quiescence, null-move verification, singular) has returned.
+        let killers = self.td.killers.get(ply);
+        let PlyMoves { list, keys } = &mut self.td.plies[ply];
         if check_info.in_check() {
-            movegen::evasions(&self.pos, &check_info, &mut generated);
+            movegen::evasions(&self.pos, &check_info, list);
         } else {
-            movegen::generate(&self.pos, &mut generated);
+            movegen::generate(&self.pos, list);
         }
         // D-21's order. The table move, already shown pseudo-legal (INVARIANT 15), is scored
         // inside the generated list: a legal table move is always in it, evasions included
         // (INVARIANT 12), so one that isn't would have failed `is_legal` anyway.
-        let mut moves = [Move::NONE; MoveList::CAPACITY];
-        let mut keys = [0_i32; MoveList::CAPACITY];
+        let count = list.len();
+        ordering::score_moves(&self.pos, list.as_slice(), tt_move, killers, keys);
         let contexts = self.quiet_contexts(ply);
-        let count = ordering::score_moves(
-            &self.pos,
-            &generated,
-            tt_move,
-            self.td.killers.get(ply),
-            &mut moves,
-            &mut keys,
-        );
 
         // The window as searched, after mate-distance pruning: a score is a bound only on the
         // window it was searched under.
@@ -836,8 +823,9 @@ impl<'a> Searcher<'a> {
                 quiets_dropped = true;
                 // No quiet is left for the picker to key.
                 refreshed = true;
-                let (kept, skipped) =
-                    ordering::drop_quiets(&mut moves[i..end], &mut keys[i..end], excluded);
+                let PlyMoves { list, keys } = &mut self.td.plies[ply];
+                let moves = &mut list.as_mut_slice()[i..end];
+                let (kept, skipped) = ordering::drop_quiets(moves, &mut keys[i..end], excluded);
                 end = i + kept;
                 // Fail-soft, as delta pruning (D-20): a skipped quiet could reach at most this.
                 if skipped && let Some(futility) = futile {
@@ -847,23 +835,26 @@ impl<'a> Searcher<'a> {
             if i == end {
                 break;
             }
-            // `moves[..i]` is the order searched so far, with illegal and excluded moves blanked
-            // out. The skipped quiets are gone from the list.
+            // The list's first `i` moves are the order searched so far, with illegal and excluded
+            // moves blanked out. The skipped quiets are gone from it.
+            let PlyMoves { list, keys } = &mut self.td.plies[ply];
+            let history = ordering::QuietHistory {
+                butterfly: &self.td.history,
+                continuation: &self.td.continuation,
+                contexts,
+            };
+            let moves = &mut list.as_mut_slice()[..end];
             let m = ordering::pick_bulk(
                 &self.pos,
-                &self.quiet_history(contexts),
-                &mut moves[..end],
+                &history,
+                moves,
                 &mut keys[..end],
                 i,
                 &mut refreshed,
             );
             // The singular search's excluded move: never searched, so blanked out.
-            if m == excluded {
-                moves[i] = Move::NONE;
-                continue;
-            }
-            if !movegen::is_legal(&self.pos, &check_info, m) {
-                moves[i] = Move::NONE;
+            if m == excluded || !movegen::is_legal(&self.pos, &check_info, m) {
+                self.td.plies[ply].blank(i);
                 continue;
             }
             let window = if legal == 0 {
@@ -892,8 +883,8 @@ impl<'a> Searcher<'a> {
                             // The quiets searched before it failed to cut: they pay for it.
                             self.td.killers.insert(ply, m);
                             let side = self.pos.side_to_move();
-                            self.td.history.update(side, m, &moves[..i], depth);
-                            let tried = &moves[..i];
+                            let tried = &self.td.plies[ply].list.as_slice()[..i];
+                            self.td.history.update(side, m, tried, depth);
                             (self.td.continuation).update(contexts, &self.pos, m, tried, depth);
                         }
                         break;
@@ -1035,13 +1026,12 @@ impl<'a> Searcher<'a> {
 
         // A stand-pat at or above beta is already the cutoff: straight to the store.
         if best_score < beta {
-            let mut moves = [Move::NONE; MoveList::CAPACITY];
-            let mut keys = [0_i32; MoveList::CAPACITY];
-            let count = qsearch_moves(&self.pos, &check_info, &mut moves, &mut keys);
+            let count = qsearch_moves(&self.pos, &check_info, &mut self.td.plies[ply]);
 
             let mut legal = 0;
             for i in 0..count {
-                let m = pick(&mut moves[..count], &mut keys[..count], i);
+                let PlyMoves { list, keys } = &mut self.td.plies[ply];
+                let m = pick(&mut list.as_mut_slice()[..count], &mut keys[..count], i);
                 if let Some(stand_pat) = stand_pat {
                     if let Some(futility) = self
                         .td
@@ -1168,25 +1158,22 @@ fn cuts(hit: &TtHit, alpha: i32, beta: i32) -> bool {
     }
 }
 
-/// Writes quiescence's moves into `moves`, with their ordering keys in `keys`, and returns how
-/// many there are. In check, every evasion, keyed equally so they keep generation order. Out
-/// of check, the captures and queen promotions, keyed by [`movegen::tactical_key`];
-/// under-promotions, capturing or not, are left out.
-fn qsearch_moves(
-    position: &Position,
-    check_info: &CheckInfo,
-    moves: &mut [Move; MoveList::CAPACITY],
-    keys: &mut [i32; MoveList::CAPACITY],
-) -> usize {
-    let mut generated = MoveList::new();
+/// Generates quiescence's moves into the ply's list, keeps the wanted ones at its front with
+/// their ordering keys, and returns how many there are. In check, every evasion, keyed equally
+/// so they keep generation order. Out of check, the captures and queen promotions, keyed by
+/// [`movegen::tactical_key`]; under-promotions, capturing or not, are left out.
+fn qsearch_moves(position: &Position, check_info: &CheckInfo, ply_moves: &mut PlyMoves) -> usize {
+    let PlyMoves { list, keys } = ply_moves;
     if check_info.in_check() {
-        movegen::evasions(position, check_info, &mut generated);
+        movegen::evasions(position, check_info, list);
     } else {
         // `generate`'s tactical moves in its order, so ties keep the same generation order.
-        movegen::generate_tacticals(position, &mut generated);
+        movegen::generate_tacticals(position, list);
     }
+    let moves = list.as_mut_slice();
     let mut count = 0;
-    for &m in generated.as_slice() {
+    for index in 0..moves.len() {
+        let m = moves[index];
         let wanted = check_info.in_check()
             || match m.promotion() {
                 Some(kind) => kind == PieceKind::Queen,
@@ -1194,11 +1181,13 @@ fn qsearch_moves(
             };
         if wanted {
             moves[count] = m;
-            keys[count] = if check_info.in_check() {
+            let key = if check_info.in_check() {
                 0
             } else {
                 movegen::tactical_key(position, m)
             };
+            // Packed with its generation index, so ties keep generation order.
+            keys[count] = ordering::pack(key, index);
             count += 1;
         }
     }

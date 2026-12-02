@@ -42,7 +42,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-12†→ | [Legal vs. pseudo-legal move generation](D-12-legal-vs-pseudo-legal.md) | Pseudo-legal generation with a lazy is_legal(m) test applied as the picker yields each move |
 | D-13 | [Move encoding](D-13-move-encoding.md) | Packed 16-bit Move(u16) — from, to, flag — with castling encoded king-to-G1/C1 |
 | D-14 | [Bulk vs. staged move generation](D-14-bulk-vs-staged-movegen.md) | Bulk generator first, then a staged picker with incremental selection sort, byte-identical to it |
-| D-15 | [Move-list storage](D-15-move-list-storage.md) | Fixed [Move; 256] plus parallel [i32; 256] per ply on the stack; no allocation in search |
+| D-15 | [Move-list storage](D-15-move-list-storage.md) | Fixed [Move; 256] plus a parallel array of keys per ply, in heap ThreadData since 2026-12-02; no allocation in search |
 
 ## D. Search architecture
 

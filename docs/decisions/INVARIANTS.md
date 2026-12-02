@@ -96,8 +96,8 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     thread writes only for itself and only the main thread reads. Everything else lives in
     per-thread, heap-allocated `ThreadData`. The tablebase prober keeps process-wide state of its own
     behind its safe wrapper, which is why one set of tables is open at a time (D-33). (D-24, D-33)
-20. No allocation anywhere in the search. Move lists are fixed-size arrays, one per ply, on the stack.
-    (D-15)
+20. No allocation anywhere in the search. Move lists are fixed-size arrays, one per ply, allocated
+    with the thread in its heap `ThreadData` (D-15, amended 2026-12-02).
 21. Spawned search threads set `stack_size` explicitly â€” Rust's 2 MiB default is not a budget to
     inherit silently. (D-15, D-24)
 22. A single shared gravity-bounded `history_bonus(depth)` performs every history update, so one scale
