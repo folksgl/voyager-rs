@@ -584,10 +584,12 @@ mod tests {
                 MATE - 1,
                 Some("a1a8"),
             ),
-            // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one. Depth 5, not
-            // the 4 it took before S7.2: at `RfpMargin` 72, reverse futility cuts White's
-            // depth-2 node after 1. Ra7 Kg8 on its static eval before 2. Rb8# is seen.
-            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 5, MATE - 3, None),
+            // A rook roller: 1. Ra7 Kg8 2. Rb8#, or the mirror. No mate in one. Reverse
+            // futility can cut White's depth-2 node after 1. Ra7 Kg8 on its static eval before
+            // 2. Rb8# is seen, so the depth that first finds the mate depends on the net: 4 for
+            // v1a-30, 6 for v1d-40, 3 to 5 for the other N1.8/N2 candidates. Depth 8 leaves
+            // two plies for the next net.
+            ("7k/8/8/8/8/8/R7/1R4K1 w - - 0 1", 8, MATE - 3, None),
             // Black's only move walks into Rb8#.
             (
                 "7k/R7/8/8/8/8/8/1R4K1 b - - 0 1",
@@ -683,10 +685,12 @@ mod tests {
             &Signals::new(),
         );
         assert_eq!(drawn.scores.last(), Some(&draw_score(0)));
-        // Black to move in the same position loses: wins are searched, not cut.
+        // Black to move in the same position loses: wins are searched, not cut. Below about
+        // depth 10 the promotion is out of sight and the score is the net's view of the pawn
+        // (-44 to -317 across the N1.8/N2 nets); from depth 12 every one is below -450.
         let lost = run_from(
             &fen::parse("8/4k3/8/4K3/4P3/8/8/8 b - - 0 1").unwrap(),
-            &to_depth(8),
+            &to_depth(12),
             &Signals::new(),
         );
         assert!(lost.scores.last().is_some_and(|&score| score < -100));
