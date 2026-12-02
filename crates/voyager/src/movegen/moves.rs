@@ -553,6 +553,13 @@ impl MoveList {
     pub const fn clear(&mut self) {
         self.len = 0;
     }
+
+    /// Keeps the first `len` moves and discards the rest. A `len` past the end changes nothing.
+    pub(crate) const fn truncate(&mut self, len: usize) {
+        if len < self.len {
+            self.len = len;
+        }
+    }
 }
 
 impl Default for MoveList {

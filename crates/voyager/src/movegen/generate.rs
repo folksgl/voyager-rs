@@ -29,9 +29,9 @@
 //!
 //! Every piece's target set is split into captures and quiet moves, emitted in that order,
 //! with the flag decided by which half a move came from rather than by a per-move test. Those
-//! are the primitive generation functions D-14 builds its staged picker from:
-//! [`generate_tacticals`] is [`generate`]'s output cut down to captures and promotions, in its
-//! original order, because generation order breaks ordering ties. The same
+//! are the primitive generation functions D-14's staged generation is built from:
+//! [`generate_tacticals`] and [`generate_quiets`] are [`generate`]'s output split in two, each
+//! part in its original order, because generation order breaks ordering ties. The same
 //! functions narrowed to the check mask are [`evasions`](super::evasions) (D-20), which is why
 //! `pawn_moves` takes a mask that bulk generation passes as `Bitboard::FULL`. Pawns are generated
 //! setwise, a whole rank of them per shift, through D-8's named helpers; the colour is chosen
@@ -107,6 +107,28 @@ fn generate_tacticals_with<S: SlidingAttacks>(position: &Position, list: &mut Mo
         Color::Black => pawn_tacticals::<BlackPawns>(position, us, empty, capturable, mask, list),
     }
     piece_set_moves::<S>(position, us, capturable, Bitboard::EMPTY, list);
+}
+
+/// Appends the pseudo-legal **quiet** moves to `list`, after what is there: neither a capture nor
+/// a promotion, castling included. They come out in the order [`generate`] makes them, so they
+/// are [`generate`]'s output filtered to quiet moves, the complement of [`generate_tacticals`].
+/// The main search generates them only once its picker reaches them (D-14).
+pub(crate) fn generate_quiets(position: &Position, list: &mut MoveList) {
+    generate_quiets_with::<Gen>(position, list);
+}
+
+/// [`generate_quiets`] over a chosen sliding-attack backend (D-7).
+fn generate_quiets_with<S: SlidingAttacks>(position: &Position, list: &mut MoveList) {
+    let us = position.side_to_move();
+    let occupied = position.occupied();
+    let empty = !occupied;
+    let mask = Bitboard::FULL;
+    match us {
+        Color::White => pawn_quiets::<WhitePawns>(position, us, empty, mask, list),
+        Color::Black => pawn_quiets::<BlackPawns>(position, us, empty, mask, list),
+    }
+    piece_set_moves::<S>(position, us, Bitboard::EMPTY, empty, list);
+    castling_moves(position, us, occupied, list);
 }
 
 /// Every knight, bishop, rook, queen and king move for `us` onto `capturable` (as captures) or
@@ -803,9 +825,9 @@ mod tests {
     }
 
     #[test]
-    fn the_tacticals_are_the_bulk_sequence_filtered_in_order() {
-        // Generation order breaks ordering ties, so the tacticals must be the bulk list
-        // filtered, not merely the same set.
+    fn the_tacticals_and_the_quiets_are_the_bulk_sequence_filtered_in_order() {
+        // Generation order breaks ordering ties, so each part must be the bulk list filtered,
+        // not merely the same set.
         let mut positions = sample_positions();
         positions.extend(legal_playout_positions(
             &[
@@ -833,6 +855,27 @@ mod tests {
             assert_eq!(part.as_slice(), tacticals.as_slice(), "ray walk: {label}");
             generate_tacticals(&position, &mut part);
             assert_eq!(part.as_slice(), tacticals.as_slice(), "{label}");
+
+            // The quiets are appended: after the tacticals, the list is a partition of the bulk
+            // list, each half in order.
+            let quiets: Vec<Move> = bulk
+                .as_slice()
+                .iter()
+                .filter(|m| !m.is_capture() && !m.is_promotion())
+                .copied()
+                .collect();
+            generate_quiets_with::<Magic>(&position, &mut part);
+            assert_eq!(
+                &part.as_slice()[tacticals.len()..],
+                quiets.as_slice(),
+                "{label}"
+            );
+            part.clear();
+            generate_quiets_with::<RayWalk>(&position, &mut part);
+            assert_eq!(part.as_slice(), quiets.as_slice(), "ray walk: {label}");
+            part.clear();
+            generate_quiets(&position, &mut part);
+            assert_eq!(part.as_slice(), quiets.as_slice(), "{label}");
         }
     }
 

@@ -360,15 +360,117 @@ pub(crate) fn pick(moves: &mut [Move], keys: &mut [Packed], i: usize) -> Move {
     take(moves, keys, i, best)
 }
 
-/// The main search's bulk pick (D-14, D-21): [`pick`], except that the quiets read history
-/// late. The first time the best remaining key falls below the killers, every quiet still in
-/// `moves[i..]` is keyed again from `history` as it stands now, and `refreshed` is set. The
-/// table move and the killers have all been taken by then, because their keys are higher, so
-/// every quiet left is in the history band.
+/// Where a node's quiet moves stand, for [`pick_bulk`] (D-14).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Quiets {
+    /// Generated with every other move and keyed below the killers until history keys them:
+    /// evasions.
+    Unkeyed,
+    /// Not generated yet ([`stage_tacticals`]): [`pick_bulk`] returns `None` on reaching them,
+    /// and the caller generates them with [`stage_quiets`].
+    Ungenerated,
+    /// Keyed by history, or dropped by the pruning: the picker has nothing left to do for them.
+    Keyed,
+}
+
+/// D-14's first stage, for a node not in check: the tactical moves, then the table move if it
+/// is quiet, then each killer that is pseudo-legal here, written to `list` and keyed into `keys`
+/// ([`score_moves`]). Returns the list's length.
 ///
-/// The late read is what lets the staged picker match this sequence exactly (INVARIANT 11).
-/// The picker can't key a quiet before it generates it, and by then the moves searched first
-/// have trained history below this node.
+/// These are every move the full list keys at or above the killers, keyed as they would be
+/// there, so [`pick_bulk`] yields the same sequence until it reaches the history band. The
+/// table move is pseudo-legal already (D-19). A killer is a quiet, and `generate` makes a quiet
+/// exactly when [`movegen::is_pseudo_legal`] accepts it. The tactical moves keep generation
+/// order ([`movegen::generate_tacticals`]), which breaks their ties, and the table move and
+/// killers have keys of their own.
+pub(super) fn stage_tacticals(
+    position: &Position,
+    list: &mut MoveList,
+    keys: &mut [Packed],
+    tt_move: Option<Move>,
+    killers: [Move; 2],
+) -> usize {
+    movegen::generate_tacticals(position, list);
+    if let Some(m) = tt_move
+        && is_quiet(m)
+    {
+        list.push(m);
+    }
+    for (slot, killer) in killers.into_iter().enumerate() {
+        if Some(killer) != tt_move
+            && (slot == 0 || killer != killers[0])
+            && is_quiet(killer)
+            && movegen::is_pseudo_legal(position, killer)
+        {
+            list.push(killer);
+        }
+    }
+    score_moves(position, list.as_slice(), tt_move, killers, keys);
+    list.len()
+}
+
+/// D-14's second stage: appends the quiet moves to `list`, leaving out `staged` (the table move
+/// and the killers, which [`stage_tacticals`] wrote), and keys each from `history` as it stands
+/// now. Returns the list's length.
+///
+/// The caller runs it when [`pick_bulk`] first reaches the band below the killers, which is
+/// when the full list's quiets read history. The quiets keep generation order
+/// ([`movegen::generate_quiets`]), which breaks their ties, so they come out in the full list's
+/// order. They are generated in full before the staged moves are left out, so the list briefly
+/// holds up to three moves twice. D-15's 256 has room for that above the lists real positions
+/// produce (the most legal moves known in one is 218).
+pub(super) fn stage_quiets(
+    position: &Position,
+    history: &QuietHistory<'_>,
+    list: &mut MoveList,
+    keys: &mut [Packed],
+    staged: [Move; 3],
+) -> usize {
+    let start = list.len();
+    movegen::generate_quiets(position, list);
+    let moves = list.as_mut_slice();
+    let mut end = start;
+    for j in start..moves.len() {
+        let m = moves[j];
+        if !staged.contains(&m) {
+            moves[end] = m;
+            keys[end] = pack(history.get(position, m), end);
+            end += 1;
+        }
+    }
+    list.truncate(end);
+    end
+}
+
+/// Whether the quiet moves not generated yet include one other than `staged` and `excluded`:
+/// what [`drop_quiets`] would report for them had [`stage_quiets`] run. Generates them past the
+/// list's end as scratch and leaves `list` as it was.
+pub(super) fn quiet_left(
+    position: &Position,
+    list: &mut MoveList,
+    staged: [Move; 3],
+    excluded: Move,
+) -> bool {
+    let len = list.len();
+    movegen::generate_quiets(position, list);
+    let left = list.as_slice()[len..]
+        .iter()
+        .any(|m| !staged.contains(m) && *m != excluded);
+    list.truncate(len);
+    left
+}
+
+/// The main search's pick (D-14, D-21): [`pick`], except that the quiets read history late.
+/// The first time the best remaining key falls below the killers, the quiets are keyed from
+/// `history` as it stands then. The table move and the killers have all been taken by then,
+/// because their keys are higher. What that takes depends on `quiets`:
+/// - [`Quiets::Unkeyed`]: every quiet still in `moves[i..]` is keyed again, and the pick goes on.
+/// - [`Quiets::Ungenerated`]: returns `None`. The caller runs [`stage_quiets`], which keys them
+///   as they are generated, sets [`Quiets::Keyed`], and picks again.
+/// - [`Quiets::Keyed`]: nothing is left to do.
+///
+/// Both ways give the same sequence (INVARIANT 11), because both key the quiets at the same
+/// moment, and by then the moves searched first have trained history below this node.
 ///
 /// SEE is read late too. A tactical move in the winning band hasn't been checked: when it is
 /// the best left, its SEE is worked out, and a loser drops to the losing band, keeping its
@@ -382,8 +484,8 @@ pub(super) fn pick_bulk(
     moves: &mut [Move],
     keys: &mut [Packed],
     i: usize,
-    refreshed: &mut bool,
-) -> Move {
+    quiets: &mut Quiets,
+) -> Option<Move> {
     let winning = floor(GOOD_TACTICAL)..floor(TT_MOVE);
     loop {
         let best = best_index(keys, i);
@@ -392,16 +494,22 @@ pub(super) fn pick_bulk(
             keys[best] = key - floor(GOOD_TACTICAL - BAD_TACTICAL);
             continue;
         }
-        if !*refreshed && key < floor(KILLER) {
-            *refreshed = true;
-            for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
-                if is_quiet(m) {
-                    *key = rekey(*key, history.get(position, m));
+        if key < floor(KILLER) {
+            match *quiets {
+                Quiets::Unkeyed => {
+                    *quiets = Quiets::Keyed;
+                    for (&m, key) in moves[i..].iter().zip(&mut keys[i..]) {
+                        if is_quiet(m) {
+                            *key = rekey(*key, history.get(position, m));
+                        }
+                    }
+                    continue;
                 }
+                Quiets::Ungenerated => return None,
+                Quiets::Keyed => {}
             }
-            continue;
         }
-        return take(moves, keys, i, best);
+        return Some(take(moves, keys, i, best));
     }
 }
 
@@ -491,7 +599,7 @@ mod tests {
         let continuation = ContinuationHistory::new();
         let mut moves = m.to_vec();
         let mut keys = initial.clone();
-        let mut refreshed = false;
+        let mut quiets = Quiets::Unkeyed;
         let mut order = Vec::new();
         for i in 0..5 {
             if i == 2 {
@@ -508,16 +616,12 @@ mod tests {
                 continuation: &continuation,
                 contexts: [None, None],
             };
-            order.push(pick_bulk(
-                &position,
-                &view,
-                &mut moves,
-                &mut keys,
-                i,
-                &mut refreshed,
-            ));
+            order.push(
+                pick_bulk(&position, &view, &mut moves, &mut keys, i, &mut quiets)
+                    .expect("generated in full"),
+            );
         }
-        assert!(refreshed);
+        assert_eq!(quiets, Quiets::Keyed);
         assert_eq!(order, [m[0], m[4], m[3], m[2], m[1]]);
 
         // `pick` never reads history: the stable sort of the initial keys.
@@ -676,14 +780,15 @@ mod tests {
         };
         score_moves(&position, &moves, Some(tt_move), killers, &mut keys);
         let count = moves.len();
-        let mut refreshed = false;
+        let mut quiets = Quiets::Unkeyed;
         let order: Vec<String> = (0..count)
             .map(|i| {
                 let (moves, keys) = (&mut moves[..count], &mut keys[..count]);
-                pick_bulk(&position, &view, moves, keys, i, &mut refreshed).to_string()
+                let m = pick_bulk(&position, &view, moves, keys, i, &mut quiets);
+                m.expect("generated in full").to_string()
             })
             .collect();
-        assert!(refreshed);
+        assert_eq!(quiets, Quiets::Keyed);
 
         // The table move, the winning tacticals by key, the killers newest first, then the
         // quiet with the best history.
@@ -712,5 +817,171 @@ mod tests {
             .filter(|m| !["a1b1", "g1g2", "g1h1", "g1f2", "a1c1"].contains(&m.as_str()))
             .collect();
         assert_eq!(middle, quiets.as_slice());
+    }
+
+    /// What `negamax` makes of one node's moves, full or staged (D-14): the sequence picked,
+    /// and, if the quiets are dropped at pick `drop_at`, whether futility's fail-soft bound
+    /// would count one as skipped. History is trained before every pick by `train`.
+    fn node_sequence(
+        position: &Position,
+        tt_move: Option<Move>,
+        killers: [Move; 2],
+        excluded: Move,
+        staged_generation: bool,
+        drop_at: Option<usize>,
+        train: &dyn Fn(usize, &mut ButterflyHistory),
+    ) -> (Vec<Move>, Option<bool>) {
+        let mut history = ButterflyHistory::new();
+        let continuation = ContinuationHistory::new();
+        let mut list = MoveList::new();
+        let mut keys = [0; MoveList::CAPACITY];
+        let staged = [tt_move.unwrap_or(Move::NONE), killers[0], killers[1]];
+        let (mut end, mut quiets) = if staged_generation {
+            let end = stage_tacticals(position, &mut list, &mut keys, tt_move, killers);
+            (end, Quiets::Ungenerated)
+        } else {
+            movegen::generate(position, &mut list);
+            score_moves(position, list.as_slice(), tt_move, killers, &mut keys);
+            (list.len(), Quiets::Unkeyed)
+        };
+        let mut order = Vec::new();
+        let mut skipped = None;
+        for i in 0.. {
+            train(i, &mut history);
+            if Some(i) == drop_at {
+                let moves = &mut list.as_mut_slice()[i..end];
+                let (kept, mut dropped) = drop_quiets(moves, &mut keys[i..end], excluded);
+                end = i + kept;
+                if !dropped && quiets == Quiets::Ungenerated {
+                    dropped = quiet_left(position, &mut list, staged, excluded);
+                }
+                skipped = Some(dropped);
+                quiets = Quiets::Keyed;
+            }
+            let view = QuietHistory {
+                butterfly: &history,
+                continuation: &continuation,
+                contexts: [None, None],
+            };
+            let picked = loop {
+                if i < end {
+                    let moves = &mut list.as_mut_slice()[..end];
+                    if let Some(m) =
+                        pick_bulk(position, &view, moves, &mut keys[..end], i, &mut quiets)
+                    {
+                        break Some(m);
+                    }
+                } else if quiets != Quiets::Ungenerated {
+                    break None;
+                }
+                quiets = Quiets::Keyed;
+                end = stage_quiets(position, &view, &mut list, &mut keys, staged);
+            };
+            match picked {
+                Some(m) => order.push(m),
+                None => break,
+            }
+        }
+        (order, skipped)
+    }
+
+    #[test]
+    fn staged_generation_yields_the_full_lists_sequence() {
+        // INVARIANT 11, over every position of the corpus that isn't in check: table moves
+        // quiet, tactical or absent; killers legal here, foreign or missing; history full of
+        // ties and trained between picks; and the quiets sometimes dropped part-way, with the
+        // excluded move a quiet the stages hold or one they don't.
+        let corpus = include_str!("../../tests/data/position-corpus.tsv");
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = |bound: usize| {
+            state = movegen::test_support::xorshift(state);
+            usize::try_from(state % u64::try_from(bound.max(1)).unwrap()).unwrap()
+        };
+        let mut checked = 0;
+        let mut skips = 0;
+        for line in corpus.lines().filter(|line| !line.starts_with('#')) {
+            let position = fen::parse(line.split('\t').nth(1).unwrap()).unwrap();
+            if movegen::CheckInfo::new(&position).in_check() {
+                continue;
+            }
+            let mut full = MoveList::new();
+            movegen::generate(&position, &mut full);
+            let quiet: Vec<Move> = full
+                .as_slice()
+                .iter()
+                .copied()
+                .filter(|&m| is_quiet(m))
+                .collect();
+            let tactical: Vec<Move> = full
+                .as_slice()
+                .iter()
+                .copied()
+                .filter(|&m| !is_quiet(m))
+                .collect();
+            let any = |moves: &[Move], r: usize| {
+                moves
+                    .get(r % moves.len().max(1))
+                    .copied()
+                    .unwrap_or(Move::NONE)
+            };
+            let tt_move = match next(3) {
+                0 => None,
+                1 => Some(any(&quiet, next(1 << 16))),
+                _ => Some(any(&tactical, next(1 << 16))),
+            }
+            .filter(|&m| m != Move::NONE);
+            // A foreign killer: a quiet encoding from another position, usually not pseudo-legal.
+            let foreign = Move::new(
+                crate::board::Square::new(u8::try_from(next(64)).unwrap()).unwrap(),
+                crate::board::Square::new(u8::try_from(next(64)).unwrap()).unwrap(),
+                movegen::MoveFlag::Quiet,
+            );
+            let second = [any(&quiet, next(1 << 16)), foreign, Move::NONE][next(3)];
+            let mut killers = [any(&quiet, next(1 << 16)), second];
+            if killers[0] == killers[1] {
+                killers[1] = Move::NONE;
+            }
+            let excluded = [
+                Move::NONE,
+                tt_move.unwrap_or(Move::NONE),
+                any(&quiet, next(1 << 16)),
+            ][next(3)];
+            let drop_at = (next(2) == 0).then(|| next(full.len() + 2));
+            let seed = u64::try_from(next(usize::MAX)).unwrap();
+            let side = position.side_to_move();
+            let quiet_for_training = quiet.clone();
+            let train = move |i: usize, history: &mut ButterflyHistory| {
+                if i == 0 {
+                    // Ties everywhere: three values over all the quiets.
+                    for (j, &m) in quiet_for_training.iter().enumerate() {
+                        let value = i32::try_from((seed >> (j % 60)) % 3).unwrap() * 10 - 10;
+                        *history.entry_mut(side, m) = value;
+                    }
+                } else if !quiet_for_training.is_empty() {
+                    let j = usize::try_from(seed.rotate_left(u32::try_from(i).unwrap()) % 997)
+                        .unwrap()
+                        % quiet_for_training.len();
+                    let m = quiet_for_training[j];
+                    *history.entry_mut(side, m) += i32::try_from(i).unwrap() * 7;
+                }
+            };
+            let bulk = node_sequence(
+                &position, tt_move, killers, excluded, false, drop_at, &train,
+            );
+            let staged =
+                node_sequence(&position, tt_move, killers, excluded, true, drop_at, &train);
+            let label = fen::serialize(&position);
+            assert_eq!(
+                staged, bulk,
+                "{label}: tt {tt_move:?} killers {killers:?} drop {drop_at:?}"
+            );
+            if drop_at.is_none() {
+                assert_eq!(bulk.0.len(), full.len(), "{label}: every move is picked");
+            }
+            checked += 1;
+            skips += usize::from(bulk.1 == Some(true));
+        }
+        assert!(checked >= 9_000, "{checked}");
+        assert!(skips > 1_000, "{skips}");
     }
 }

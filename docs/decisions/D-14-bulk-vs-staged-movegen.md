@@ -7,7 +7,7 @@ hard_to_reverse: false
 status: settled
 decided: 2026-09-04
 ratifies_existing_code: false
-one_line: Bulk generator first, then a staged picker with incremental selection sort, byte-identical to it
+one_line: Bulk generator first; since 2026-12-02 the search stages it, quiets generated when reached, byte-identical to it
 depends_on:
 - D-12
 - D-13
@@ -19,8 +19,6 @@ depends_on:
 constrains:
 - D-21
 - D-44
-parked_on_d44:
-- staged move picker
 refs:
 - Move_Ordering.md
 - Move_List.md
@@ -81,6 +79,29 @@ is unchanged:
 
 Measured with D-44's protocol on net `k1m-80`: 1.016× (9 of 9 ABBA pairs), −1.40% instructions.
 Generating quiets lazily, the rest of the parked picker, is still open.
+
+**Amended 2026-12-02: the quiets are generated when the picker reaches them (speed track).** A
+node not in check now generates in two stages, and the bulk path is left for evasions:
+- **First stage** (`ordering::stage_tacticals`). The tactical moves (`generate_tacticals`), then
+  the table move if it is quiet, then each killer that `is_pseudo_legal` accepts. These are every
+  move the full list keys at or above the killers, with the same keys.
+- **Second stage** (`ordering::stage_quiets`). The quiets (`generate_quiets`), less the table move
+  and the killers, keyed from history as they are written. It runs when `pick_bulk` first finds
+  nothing left at or above the killers, which is the moment S4.9 made the full list read history.
+- **Why the order holds.** Each of `generate`'s two halves keeps its own order, and ties only
+  happen inside a band: the winning tacticals, the losing ones, the quiets, the
+  under-promotions. Every band is generated whole, in one stage, so every tie breaks as before.
+- **Futility's fail-soft bound** asks whether a dropped quiet was skipped. With the quiets not
+  generated yet, the node generates them to answer (`ordering::quiet_left`), but only when the
+  answer would raise the score.
+
+On `bench`, 64% of the nodes that generate never reach their quiets. 51% cut on a tactical move or
+a killer, and 13% drop the quiets first. Those nodes no longer generate or key about 32 quiets
+each, and the picker's scans no longer pass over them. A differential test runs both ways over the
+corpus's 9,000 positions that aren't in check. Its table moves and killers are quiet, tactical,
+foreign or missing; its history is full of ties and trained between picks; and its quiets are
+sometimes dropped part-way. Measured with D-44's protocol on net `k1m-80`: 1.031× (9 of 9 ABBA
+pairs), −3.76% instructions and −5.9% branch misses, with `bench` unchanged.
 
 ## Why
 

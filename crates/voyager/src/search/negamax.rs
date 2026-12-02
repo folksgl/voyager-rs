@@ -60,7 +60,7 @@ use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::kpk;
-use super::ordering::{self, pick};
+use super::ordering::{self, Quiets, pick};
 use super::smp::{self, Role};
 use super::syzygy;
 use super::thread_data::PlyMoves;
@@ -792,15 +792,17 @@ impl<'a> Searcher<'a> {
         let mut best_score = -INFINITE;
         let mut best_move = Move::NONE;
         let mut legal: usize = 0;
-        let mut refreshed = false;
         let prune_limit = self.late_move_pruning_limit(depth, pv_node, check_info.in_check());
         let futile = self.futile(depth, alpha, pv_node, static_eval);
-        // Once generated, the moves not yet picked are `moves[i..end]`. `end` falls once, when
-        // the quiets go.
+        // Once generated, the moves not yet picked are `moves[i..end]`. `end` grows once, when
+        // the quiets are generated (D-14's second stage), and falls once, when they go.
         let mut end = 0;
         let mut generated = false;
         let mut quiets_dropped = false;
-        for i in 0.. {
+        let mut quiets = Quiets::Keyed;
+        // The table move and the killers, which the first stage writes and the second leaves out.
+        let mut staged = [Move::NONE; 3];
+        'moves: for i in 0.. {
             let m = if i == 0
                 && let Some(m) = tt_first
             {
@@ -808,7 +810,9 @@ impl<'a> Searcher<'a> {
             } else {
                 if !generated {
                     generated = true;
-                    end = self.generate_moves(ply, &check_info, tt_move);
+                    let killers = self.td.killers.get(ply);
+                    staged = [tt_move.unwrap_or(Move::NONE), killers[0], killers[1]];
+                    (end, quiets) = self.generate_moves(ply, &check_info, tt_move, killers);
                     if tt_first.is_some() {
                         // The pick at 0 the table move's search stood in for: its key is the
                         // highest, so it is the move swapped to the front.
@@ -822,46 +826,59 @@ impl<'a> Searcher<'a> {
                 // would make unneeded, and only once something searched isn't a forced loss, which
                 // also means `legal > 0`. Neither condition stops holding once it holds: `best_score`
                 // and `legal` only rise, and `futile` is fixed. So the first time it holds, every
-                // quiet left is skipped at once, before the picker keys them by history or scans past
-                // them. A skipped move is never searched, so it isn't a quiet that failed to cut, and
-                // history doesn't punish it. `legal` counts the moves searched here, all of which
-                // passed `is_legal` (INVARIANT 17).
+                // quiet left is skipped at once, before the picker keys them by history, scans past
+                // them or generates them. A skipped move is never searched, so it isn't a quiet that
+                // failed to cut, and history doesn't punish it. `legal` counts the moves searched
+                // here, all of which passed `is_legal` (INVARIANT 17).
                 if !quiets_dropped
                     && best_score > -TB_WIN_IN_MAX_PLY
                     && (futile.is_some() || prune_limit.is_some_and(|limit| legal >= limit))
                 {
                     quiets_dropped = true;
-                    // No quiet is left for the picker to key.
-                    refreshed = true;
                     let PlyMoves { list, keys } = &mut self.td.plies[ply];
                     let moves = &mut list.as_mut_slice()[i..end];
-                    let (kept, skipped) = ordering::drop_quiets(moves, &mut keys[i..end], excluded);
+                    let (kept, mut skipped) =
+                        ordering::drop_quiets(moves, &mut keys[i..end], excluded);
                     end = i + kept;
                     // Fail-soft, as delta pruning (D-20): a skipped quiet could reach at most this.
-                    if skipped && let Some(futility) = futile {
-                        best_score = best_score.max(futility);
+                    // Quiets not generated yet are skipped too, and are looked for only when the
+                    // answer can raise the score.
+                    if let Some(futility) = futile
+                        && futility > best_score
+                    {
+                        if !skipped && quiets == Quiets::Ungenerated {
+                            skipped = ordering::quiet_left(&self.pos, list, staged, excluded);
+                        }
+                        if skipped {
+                            best_score = futility;
+                        }
                     }
-                }
-                if i == end {
-                    break;
+                    // No quiet is left for the picker to key or generate.
+                    quiets = Quiets::Keyed;
                 }
                 // The list's first `i` moves are the order searched so far, with illegal and excluded
                 // moves blanked out. The skipped quiets are gone from it.
-                let PlyMoves { list, keys } = &mut self.td.plies[ply];
-                let history = ordering::QuietHistory {
-                    butterfly: &self.td.history,
-                    continuation: &self.td.continuation,
-                    contexts,
+                let m = loop {
+                    let PlyMoves { list, keys } = &mut self.td.plies[ply];
+                    let history = ordering::QuietHistory {
+                        butterfly: &self.td.history,
+                        continuation: &self.td.continuation,
+                        contexts,
+                    };
+                    if i < end {
+                        let (moves, keys) = (&mut list.as_mut_slice()[..end], &mut keys[..end]);
+                        let picked =
+                            ordering::pick_bulk(&self.pos, &history, moves, keys, i, &mut quiets);
+                        if let Some(m) = picked {
+                            break m;
+                        }
+                    } else if quiets != Quiets::Ungenerated {
+                        break 'moves;
+                    }
+                    // The picker has reached the band below the killers: D-14's second stage.
+                    quiets = Quiets::Keyed;
+                    end = ordering::stage_quiets(&self.pos, &history, list, keys, staged);
                 };
-                let moves = &mut list.as_mut_slice()[..end];
-                let m = ordering::pick_bulk(
-                    &self.pos,
-                    &history,
-                    moves,
-                    &mut keys[..end],
-                    i,
-                    &mut refreshed,
-                );
                 // The singular search's excluded move: never searched, so blanked out.
                 if m == excluded || !movegen::is_legal(&self.pos, &check_info, m) {
                     self.td.plies[ply].blank(i);
@@ -1116,24 +1133,28 @@ impl<'a> Searcher<'a> {
     }
 
     /// Generates the node's moves into its ply's list and keys them (D-15, D-21), returning
-    /// how many there are. The table move, already shown pseudo-legal (INVARIANT 15), is keyed
-    /// inside the list: a legal table move is always in it, evasions included (INVARIANT 12),
-    /// so one that isn't would have failed `is_legal` anyway.
+    /// how many there are and where the quiets stand. In check, that is every evasion. Otherwise
+    /// it is D-14's first stage, the tactical moves with the table move and the killers
+    /// ([`ordering::stage_tacticals`]), and the quiets wait until the picker reaches them. The
+    /// table move, already shown pseudo-legal (INVARIANT 15), is keyed inside the list: a legal
+    /// table move is always in it, evasions included (INVARIANT 12), so one that isn't would
+    /// have failed `is_legal` anyway.
     fn generate_moves(
         &mut self,
         ply: usize,
         check_info: &CheckInfo,
         tt_move: Option<Move>,
-    ) -> usize {
-        let killers = self.td.killers.get(ply);
+        killers: [Move; 2],
+    ) -> (usize, Quiets) {
         let PlyMoves { list, keys } = &mut self.td.plies[ply];
         if check_info.in_check() {
             movegen::evasions(&self.pos, check_info, list);
+            ordering::score_moves(&self.pos, list.as_slice(), tt_move, killers, keys);
+            (list.len(), Quiets::Unkeyed)
         } else {
-            movegen::generate(&self.pos, list);
+            let end = ordering::stage_tacticals(&self.pos, list, keys, tt_move, killers);
+            (end, Quiets::Ungenerated)
         }
-        ordering::score_moves(&self.pos, list.as_slice(), tt_move, killers, keys);
-        list.len()
     }
 
     /// The raw static evaluation of the position at `ply`, from that ply's accumulators: no

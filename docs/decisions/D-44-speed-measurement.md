@@ -38,7 +38,8 @@ never change without a version bump, because every historical comparison hangs o
 Two questions are parked here rather than left open, and are the first work this discipline exists
 for: D-6's packed `[u8; 64]` mailbox and D-14's staged move picker. (Amended 2026-10-02 by D-25: D-10's
 incremental piece-square accumulator and D-27's pawn hash were also parked here, and were dropped
-when NNUE moved into v1.)
+when NNUE moved into v1. Amended 2026-12-02: D-14's question is answered, since the search now
+generates its quiets only when it reaches them.)
 
 ## Why
 

@@ -236,3 +236,4 @@ session, not with this table.
 | P2.1–2 | Per-ply move lists in `ThreadData`; packed `i64` keys, so the picker swaps | 3.079 s | 2.838 s | 1.085× (9 of 9 pairs) | −2.64% | 9; spread 7.8% / 10.5%; load 0.38 (1.55 at end) |
 | P2.4 | The table move searched before generating; SEE read when a capture is reached | 2.681 s | 2.638 s | 1.016× (9 of 9 pairs) | −1.40% | 9; spread 2.0% / 2.8%; load 0.38 |
 | P3 | `move_piece` for plain moves; unmake restores the keys from `Undo`; no-op setter fast paths | 2.579 s | 2.482 s | 1.039× (9 of 9 pairs) | −5.40% | 9; spread 2.7% / 3.2%; load 0.38 |
+| P2.5 | Quiets generated when the picker reaches them (D-14's two stages, outside check) | 2.460 s | 2.385 s | 1.031× (9 of 9 pairs) | −3.76% | 9; spread 2.5% / 2.3%; load 0.36 |

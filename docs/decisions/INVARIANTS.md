@@ -64,7 +64,9 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     byte-identical. Because incremental selection sort is not stable, the ordering key must be a
     **total** order â€” ties broken by the move's own value or its generated index. Both paths read
     butterfly history for the quiets at the same moment: when the search first reaches the band
-    below the killers, not at node entry (amended 2026-11-27). (D-14)
+    below the killers, not at node entry (amended 2026-11-27). Since 2026-12-02 the main search
+    is staged outside check: the quiets are generated at that moment, and a differential test
+    holds the sequence to the full list's. (D-14)
 12. Evasion generation is verified by set equality, not count equality: for every in-check position,
     evasions filtered by `is_legal` must equal full generation filtered by `is_legal` as a **set**.
     (D-20, D-40)
