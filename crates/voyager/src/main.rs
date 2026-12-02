@@ -6,7 +6,8 @@
 //! - game state, options and the search lifecycle in `control`
 //!
 //! **Modes.** `voyager bench` runs D-39's functional signature (`voyager::bench`), prints
-//! one line per position and then the totals, and exits. `voyager "genfens N seed S book None"`
+//! one line per position and then the totals, and exits. `voyager bench <MiB>` runs it in a
+//! table of that size instead, for speed measurements; its count is not the signature. `voyager "genfens N seed S book None"`
 //! is `OpenBench`'s data-generation hook (`voyager::genfens`): it prints `N` lines of
 //! `info string genfens <FEN>` and exits, ignoring the `quit` argument `OpenBench` adds. Any
 //! other invocation speaks UCI on stdin and stdout.
@@ -44,7 +45,15 @@ fn main() -> Result<()> {
     let net = Arc::new(voyager::eval::net::load()?);
     let mode = std::env::args().nth(1);
     if mode.as_deref() == Some("bench") {
-        return bench(&net);
+        let hash_mb = match std::env::args().nth(2) {
+            None => voyager::bench::HASH_MB,
+            Some(text) => text
+                .parse()
+                .ok()
+                .filter(|&mb| mb > 0)
+                .ok_or_else(|| anyhow!("bench: `{text}` is not a table size in MiB"))?,
+        };
+        return bench(&net, hash_mb);
     }
     if let Some(request) = mode.as_deref().filter(|m| m.starts_with("genfens ")) {
         return genfens(&net, request);
@@ -74,13 +83,13 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// `voyager bench`: the per-position counts, then the totals in the form `OpenBench` reads.
-/// `examples/timing.rs` needs the single `Nodes searched` line.
-fn bench(net: &voyager::eval::Network) -> Result<()> {
+/// `voyager bench [MiB]`: the per-position counts, then the totals in the form `OpenBench`
+/// reads. `examples/timing.rs` needs the single `Nodes searched` line.
+fn bench(net: &voyager::eval::Network, hash_mb: usize) -> Result<()> {
     let total = voyager::bench::POSITIONS.len();
     // `run` calls back on its worker thread, which a lock can't be sent to; `Stdout` can.
     let mut out = std::io::stdout();
-    let summary = voyager::bench::run(net, voyager::bench::DEPTH, |index, nodes| {
+    let summary = voyager::bench::run(net, voyager::bench::DEPTH, hash_mb, |index, nodes| {
         // A closed stdout is not worth failing the count over: the totals still print.
         let _ = writeln!(out, "position {}/{total}: {nodes} nodes", index + 1);
     })?;

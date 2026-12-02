@@ -156,6 +156,21 @@ Rows before the resize are at depth 6 and compare only with each other.
 | S6b | 1.0.0 | 12 | 6,424,636 | 3.552 s (5 runs, spread 2.9%, load 0.37) | Double extensions for a table move far better than the rest, at most 6 per path (D-22). |
 | S6d | 1.0.0 | 12 | 7,879,387 | 4.343 s (5 runs, spread 4.4%, load 0.37) | Singular extensions from depth 6, not 8, on S6b (D-22). |
 
+## Speedups
+
+Changes that leave the `bench` count byte-identical and lower its median (INVARIANT 37). Each row
+is a timing.rs ABBA run of the commit against its parent, measured with `tools/speed/ab.sh`. The
+script also runs `perf stat` on each side's `bench`. Instructions retired are deterministic for a
+fixed binary (±0.00% over runs), so they show changes far below the ~1% wall-clock noise. They
+sit beside the median and never replace it. Cycles are as noisy as the clock.
+
+The starting point, `01f4e4e` (S6d's engine with net `v1a-40`): **4.459 s** median (9 runs, spread
+3.2%, load 0.38), 53,116 M instructions, 21,196 M cycles and 146.7 M branch misses. That is
+about 6,740 instructions and 2,690 cycles per node.
+
+| Commit | Change | Parent median | Median | Ratio | Instructions | Runs, spread, load |
+| --- | --- | --- | --- | --- | --- | --- |
+
 ## Criterion baselines
 
 Throughput is criterion's own; "Median" is the middle estimate of its confidence interval.

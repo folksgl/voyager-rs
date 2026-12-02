@@ -8,6 +8,10 @@
 //! the count before it compares wall-clock times. Each functional commit records its count as
 //! a `Bench: <N>` line in the commit message, and `docs/benchmarks.md` keeps the history.
 //!
+//! `voyager bench <MiB>` runs the same search in a table of another size, for measuring speed at
+//! the hash sizes rating lists use. Its count is not the signature: a different table size
+//! replaces different entries.
+//!
 //! [`run`] clears the table and the thread's learned state before **every** position, the same
 //! pair `ucinewgame` clears (INVARIANT 30). So each position's count depends on nothing searched
 //! before it. One position's count can be reproduced alone, with `ucinewgame`, `position fen`
@@ -93,10 +97,11 @@ pub enum BenchError {
     },
 }
 
-/// Searches every position in [`POSITIONS`] to `depth`, calling `each(index, nodes)` after each
-/// one, in order, and returns the totals.
+/// Searches every position in [`POSITIONS`] to `depth` in a table of `hash_mb` mebibytes,
+/// calling `each(index, nodes)` after each one, in order, and returns the totals.
 ///
-/// Only `depth == DEPTH` is the signature. The parameter exists so tests can run shallow.
+/// Only `depth == DEPTH` with `hash_mb == HASH_MB` is the signature. The parameters exist so
+/// tests can run shallow and speed can be measured at larger table sizes.
 ///
 /// # Errors
 ///
@@ -105,6 +110,7 @@ pub enum BenchError {
 pub fn run(
     net: &Network,
     depth: u32,
+    hash_mb: usize,
     mut each: impl FnMut(usize, u64) + Send,
 ) -> Result<Summary, BenchError> {
     thread::scope(|scope| {
@@ -112,7 +118,7 @@ pub fn run(
             .name("bench".to_owned())
             .stack_size(SEARCH_STACK)
             .spawn_scoped(scope, || {
-                let tt = TranspositionTable::new(HASH_MB);
+                let tt = TranspositionTable::new(hash_mb);
                 let signals = Signals::new();
                 let shared = Shared {
                     signals: &signals,
@@ -228,7 +234,10 @@ mod tests {
 
     fn per_position(depth: u32) -> (Summary, Vec<(usize, u64)>) {
         let mut seen = Vec::new();
-        let summary = run(&NET, depth, |index, nodes| seen.push((index, nodes))).unwrap();
+        let summary = run(&NET, depth, HASH_MB, |index, nodes| {
+            seen.push((index, nodes));
+        })
+        .unwrap();
         (summary, seen)
     }
 
