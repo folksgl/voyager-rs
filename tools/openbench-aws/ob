@@ -275,7 +275,7 @@ spsa_inputs() {
   dir=$(mktemp -d)
   # shellcheck disable=SC2064 # expand now: $dir is local
   # EXIT too: `die` exits without returning, and RETURN alone left the worktree behind.
-  trap "git -C '$repo' worktree remove --force '$dir/src' 2>/dev/null; rm -rf '$dir'" RETURN EXIT
+  trap "git -C '$repo' worktree remove --force '$dir/src' 2>/dev/null || true; rm -rf '$dir'" RETURN EXIT
   git -C "$repo" worktree add -q --detach "$dir/src" FETCH_HEAD
   # A plain make, as the workers run it: the branch's own Makefile decides whether it's a tune build.
   CARGO_TARGET_DIR=$(cd "$repo" && pwd)/target/ob-tune make -s -C "$dir/src" EXE="$dir/voyager" \
