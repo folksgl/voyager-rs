@@ -107,7 +107,8 @@ and each source is recorded in the net's `PROVENANCE.json`.
 **Amended 2026-12-03: `ob tune --params A,B,…` tunes only the named parameters.** Test 14 showed
 that the depth thresholds should be frozen, and until now a run took the whole registry. The
 registry is still the only list: a name it doesn't hold is refused. The roadmap's R0, the six
-centipawn margins, is the first run to use it.
+centipawn margins, is the first run to use it. Its six values passed STC and LTC (tests 91–93)
+and are the defaults.
 
 ## Why
 

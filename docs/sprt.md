@@ -152,6 +152,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
 | 2026-12-02 | A.1: `main`'s engine `81015d8` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `8bbdf9f` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
 | 2026-12-02 | A.1 at LTC, 40+0.4, Hash 64 (test 90) | as test 89 | none: 4,000 fixed games | 4,010 | +244.8 ± 8.4 | — | W 2,474, L 39, D 1,497 | as test 89 |
+| 2026-12-03 | R0 `ed64f13`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `18e16f3` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
+| 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `18e16f3` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the
@@ -318,4 +320,17 @@ All 13 changes together failed (test 15). The nine margin and count changes alon
     favour dev in expectation.
   - No crashes or time losses were recorded on any machine.
   - The next tune, in `MULTIPLE` mode with about 2,500 independent perturbations, will show a
-    symmetric W/L if this is right.
+    symmetric W/L if this is right. *It did: test 91's was 5,695 / 5,552, +1.3σ.*
+
+**Test 91 (R0): the six centipawn margins, on k1m-80.** The first tune over a subset
+(`ob tune --params`), with the depth thresholds and counts frozen: 2,500 iterations of 8 pairs,
+40,048 games, about 75 minutes. No value ended at its range's edge.
+
+| Parameter | Start | Final | | Parameter | Start | Final |
+| --- | --- | --- | --- | --- | --- | --- |
+| DeltaMargin | 259 | **263** | | FutMargin | 80 | **76** |
+| RfpMargin | 72 | **66** | | SeMargin | 3 | **2** |
+| FutBase | 106 | **99** | | SeDoubleMargin | 20 | **19** |
+
+All six together passed STC (test 92) and LTC (test 93) and are the defaults now. `SeMargin` is a
+small integer that a tune can move only in whole steps, so its own share of the gain is unknown.
