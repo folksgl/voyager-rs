@@ -180,6 +180,19 @@ thresholds out of the next tune, since probabilistic rounding turns each perturb
 whole ply. It stacks on S6b: S6c, the negative extension, failed its STC and was dropped. WAC
 solves 253/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-12-03: late moves are reduced more at expected cut nodes (search block patch 4).**
+`negamax` is told whether its node is expected to fail high:
+- **The rules.** A later move's first search is a cut node. A first move's child is one when its
+  parent is neither a PV nor a cut node. The full-depth re-search after a reduced scout fails high
+  expects the opposite of its node. The PVS re-search, the null move and its verification are never
+  cut nodes, and a singular search inherits its node's expectation. On `bench`, expected cut nodes
+  fail high 88% of the time, and expected all nodes 21%.
+- **The reduction.** At an expected cut node, a late quiet move is searched `LmrCutNode` (2) plies
+  shallower than the table says, within the same clamp. At 1, nodes on 1,000 real-game positions
+  didn't fall (−0.3% ± 1.8%); at 2 they fell 2.2% ± 1.8%.
+
+WAC solves 258/300 at 200k nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

@@ -136,6 +136,9 @@ pub struct ThreadData {
     /// Whether the main search reduces late quiet moves (D-22). Always on in play. It can
     /// change a search's value, so the minimax test turns it off.
     pub(crate) late_move_reductions: bool,
+    /// Whether late move reductions are larger at expected cut nodes (D-22). Always on in play. It
+    /// can change a search's value, so the minimax test turns it off.
+    pub(crate) cut_node_reductions: bool,
     /// Whether the main search skips late quiet moves at shallow depth (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) late_move_pruning: bool,
@@ -191,6 +194,7 @@ impl ThreadData {
             null_move_pruning: true,
             reverse_futility_pruning: true,
             late_move_reductions: true,
+            cut_node_reductions: true,
             late_move_pruning: true,
             futility_pruning: true,
             internal_iterative_reductions: true,

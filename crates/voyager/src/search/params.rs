@@ -124,6 +124,8 @@ params! {
     lmr_min_depth: "LmrMinDepth" = 3, 1..=8;
     /// How many legal moves a node searches in full before it reduces any (D-22).
     lmr_min_moves: "LmrMinMoves" = 3, 1..=16;
+    /// How many plies more a late quiet move is reduced at a node expected to fail high (D-22).
+    lmr_cut_node: "LmrCutNode" = 2, 0..=4;
     /// The deepest depth late move pruning is tried at (D-22).
     lmp_max_depth: "LmpMaxDepth" = 6, 1..=16;
     /// Late move pruning's constant term (D-22): a node searches `base + scale × depth² / 100`

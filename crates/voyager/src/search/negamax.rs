@@ -601,8 +601,9 @@ impl<'a> Searcher<'a> {
     /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
     /// `depth` deep, out of check or not, after `searched` legal moves (INVARIANT 17's count:
     /// moves that passed `is_legal`). Only quiet moves are reduced, and only from `LmrMinDepth`
-    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node, and
-    /// never so large that the scout reaches quiescence. Whether `m` gives check is
+    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node,
+    /// `LmrCutNode` plies larger at an expected cut node, and never so large that the scout
+    /// reaches quiescence. Whether `m` gives check is
     /// [`Self::search_move`]'s to ask, once the move is made.
     fn late_move_reduction(
         &self,
@@ -610,6 +611,7 @@ impl<'a> Searcher<'a> {
         depth: i32,
         searched: usize,
         pv_node: bool,
+        cut_node: bool,
         in_check: bool,
     ) -> i32 {
         let params = self.td.params;
@@ -621,7 +623,10 @@ impl<'a> Searcher<'a> {
         {
             return 0;
         }
-        let reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
+        let mut reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
+        if cut_node && self.td.cut_node_reductions {
+            reduction += params.lmr_cut_node();
+        }
         reduction.min(depth - 2).max(0)
     }
 
@@ -1015,7 +1020,8 @@ impl<'a> Searcher<'a> {
             } else {
                 let in_check = check_info.in_check();
                 Window::Scout {
-                    reduction: self.late_move_reduction(m, depth, legal, pv_node, in_check),
+                    reduction: self
+                        .late_move_reduction(m, depth, legal, pv_node, cut_node, in_check),
                     cut_node,
                 }
             };
