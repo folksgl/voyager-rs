@@ -90,10 +90,18 @@ const TABLEBASE_DEPTH_BONUS: i32 = 6;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Window {
     /// The node's first move: the full window, at full depth.
-    Full,
-    /// A later move: a null-window scout, this many plies shallower than full depth. A scout
-    /// that beats alpha is searched again in full (PVS, D-17; LMR, D-22).
-    Scout(i32),
+    Full {
+        /// Whether the child is expected to fail high (D-22).
+        child_cut: bool,
+    },
+    /// A later move: a null-window scout, whose child is expected to fail high. A scout that
+    /// beats alpha is searched again in full (PVS, D-17; LMR, D-22).
+    Scout {
+        /// How many plies shallower than full depth the scout is.
+        reduction: i32,
+        /// Whether this node is itself expected to fail high.
+        cut_node: bool,
+    },
 }
 
 /// What a singular search says about a node and its table move (D-22).
@@ -345,9 +353,12 @@ impl<'a> Searcher<'a> {
             let move_start = self.td.nodes;
             // The root's moves are never reduced: its order is its own (D-18).
             let window = if i == 0 {
-                Window::Full
+                Window::Full { child_cut: false }
             } else {
-                Window::Scout(0)
+                Window::Scout {
+                    reduction: 0,
+                    cut_node: false,
+                }
             };
             let late = (i > 0)
                 .then(|| (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes));
@@ -376,8 +387,8 @@ impl<'a> Searcher<'a> {
     }
 
     /// Plays the legal move `m` at `ply`, searches it to `depth - 1`, and unplays it. The
-    /// first move gets the full window. The rest get a null-window scout, reduced by the
-    /// [`Window::Scout`] plies unless the move gives check. A reduced scout that beats alpha is
+    /// first move gets the full window. The rest get a null-window scout, reduced by
+    /// [`Window::Scout`]'s plies unless the move gives check. A reduced scout that beats alpha is
     /// searched again at full depth (D-22), and a scout that lands inside the window gets the
     /// full window (PVS, D-17). The score is garbage once [`Self::aborted`] is set.
     fn search_move(
@@ -392,8 +403,13 @@ impl<'a> Searcher<'a> {
         let undo = self.play(m, ply);
         self.td.stats.node(false);
         let score = match window {
-            Window::Full => -self.negamax(ply + 1, depth - 1, -beta, -alpha),
-            Window::Scout(reduction) => {
+            Window::Full { child_cut } => {
+                -self.negamax(ply + 1, depth - 1, -beta, -alpha, child_cut)
+            }
+            Window::Scout {
+                reduction,
+                cut_node,
+            } => {
                 // A check is never reduced. Asked only of moves that would be.
                 let reduction = if reduction > 0 && movegen::in_check(&self.pos) {
                     0
@@ -403,17 +419,18 @@ impl<'a> Searcher<'a> {
                 if reduction > 0 {
                     self.td.stats.count(Event::LmrReduced);
                 }
-                let mut score = -self.negamax(ply + 1, depth - 1 - reduction, -alpha - 1, -alpha);
+                let mut score =
+                    -self.negamax(ply + 1, depth - 1 - reduction, -alpha - 1, -alpha, true);
                 if !self.aborted && reduction > 0 && score > alpha {
                     let pv = beta - alpha > 1;
                     let lmr = (self.td.stats).enter(Context::LmrResearch, depth, pv, self.td.nodes);
-                    score = -self.negamax(ply + 1, depth - 1, -alpha - 1, -alpha);
+                    score = -self.negamax(ply + 1, depth - 1, -alpha - 1, -alpha, !cut_node);
                     self.td.stats.leave(lmr, self.td.nodes, score > alpha);
                 }
                 if !self.aborted && score > alpha && score < beta {
                     let pvs =
                         (self.td.stats).enter(Context::PvsResearch, depth, true, self.td.nodes);
-                    let score = -self.negamax(ply + 1, depth - 1, -beta, -alpha);
+                    let score = -self.negamax(ply + 1, depth - 1, -beta, -alpha, false);
                     let exact = score > alpha && score < beta;
                     self.td.stats.leave(pvs, self.td.nodes, exact);
                     score
@@ -527,7 +544,7 @@ impl<'a> Searcher<'a> {
         self.td.stats.count(Event::NmpTried);
         let undo = self.play_null(ply);
         let null = (self.td.stats).enter(Context::NullMove, depth, false, self.td.nodes);
-        let score = -self.negamax(ply + 1, depth - 1 - reduction, -beta, -beta + 1);
+        let score = -self.negamax(ply + 1, depth - 1 - reduction, -beta, -beta + 1, false);
         self.td.stats.leave(null, self.td.nodes, score >= beta);
         self.unplay_null(undo);
         if self.aborted {
@@ -552,7 +569,7 @@ impl<'a> Searcher<'a> {
         self.verifying = true;
         let verification =
             (self.td.stats).enter(Context::Verification, depth, false, self.td.nodes);
-        let verified = self.negamax(ply, depth - reduction, beta - 1, beta);
+        let verified = self.negamax(ply, depth - reduction, beta - 1, beta, false);
         self.td
             .stats
             .leave(verification, self.td.nodes, verified >= beta);
@@ -645,9 +662,9 @@ impl<'a> Searcher<'a> {
         internal_iterative_reduction(depth, tt_move.is_some(), self.td.params)
     }
 
-    /// Singular extensions (D-22): what a singular search says about the table move `tt_move`
-    /// at `ply`, from the table entry `entry`, in a node `depth` deep under `beta`
-    /// ([`singular_verdict`]). [`Singular::Extend`] with 0 when it isn't tested.
+    /// Singular extensions (D-22): what a singular search says about the table move at `ply`, in
+    /// a node `depth` deep under `beta` ([`singular_verdict`]). `candidate` is the table's entry
+    /// and that move. [`Singular::Extend`] with 0 when it isn't tested.
     ///
     /// It is tested only:
     /// - from `SeMinDepth`, and below twice the iteration's depth
@@ -664,11 +681,11 @@ impl<'a> Searcher<'a> {
         depth: i32,
         beta: i32,
         pv_node: bool,
-        entry: Option<TtHit>,
-        tt_move: Option<Move>,
+        cut_node: bool,
+        candidate: Option<(TtHit, Move)>,
     ) -> Singular {
         let params = self.td.params;
-        let (Some(entry), Some(tt_move)) = (entry, tt_move) else {
+        let Some((entry, tt_move)) = candidate else {
             return Singular::Extend(0);
         };
         if !self.td.singular_extensions
@@ -684,7 +701,13 @@ impl<'a> Searcher<'a> {
         self.td.stats.count(Event::SeTested);
         self.excluded[ply] = tt_move;
         let search = (self.td.stats).enter(Context::Singular, depth, pv_node, self.td.nodes);
-        let score = self.negamax(ply, (depth - 1) / 2, singular_beta - 1, singular_beta);
+        let score = self.negamax(
+            ply,
+            (depth - 1) / 2,
+            singular_beta - 1,
+            singular_beta,
+            cut_node,
+        );
         let searched = self.td.nodes;
         self.excluded[ply] = Move::NONE;
         self.td.pv.clear_ply(ply);
@@ -723,6 +746,9 @@ impl<'a> Searcher<'a> {
     /// ([`Self::internal_iterative_reduction`]), and a singular table move is searched a ply
     /// deeper ([`Self::singular_extension`]).
     ///
+    /// `cut_node` says whether the node is expected to fail high (D-22), and is never set at a PV
+    /// node.
+    ///
     /// Inside a singular search, the node is searched without its excluded move: no table
     /// cutoff, no static cuts, no reduction or extension of its own, and no store. With no
     /// other legal move it fails low, at `alpha`.
@@ -730,7 +756,14 @@ impl<'a> Searcher<'a> {
         clippy::too_many_lines,
         reason = "one node's steps in the order they run; each of D-22's techniques adds one"
     )]
-    fn negamax(&mut self, ply: usize, depth: i32, mut alpha: i32, mut beta: i32) -> i32 {
+    fn negamax(
+        &mut self,
+        ply: usize,
+        depth: i32,
+        mut alpha: i32,
+        mut beta: i32,
+        cut_node: bool,
+    ) -> i32 {
         if depth <= 0 || ply >= MAX_PLY - 1 {
             return self.qsearch(ply, alpha, beta);
         }
@@ -750,6 +783,7 @@ impl<'a> Searcher<'a> {
 
         // Before mate-distance pruning: a narrowed window doesn't make a PV node a scout.
         let pv_node = beta - alpha > 1;
+        debug_assert!(!(pv_node && cut_node), "a PV node isn't a cut node");
         if let Some(score) = self.mate_distance_pruned(ply, &mut alpha, &mut beta) {
             return score;
         }
@@ -832,7 +866,8 @@ impl<'a> Searcher<'a> {
             if reduced < depth {
                 self.td.stats.count(Event::IirReduced);
             }
-            let verdict = self.singular(ply, reduced, beta, pv_node, tt_entry, tt_move);
+            let candidate = tt_entry.zip(tt_move);
+            let verdict = self.singular(ply, reduced, beta, pv_node, cut_node, candidate);
             if self.aborted {
                 return 0;
             }
@@ -974,10 +1009,15 @@ impl<'a> Searcher<'a> {
             // Statistics only (INVARIANT 40): a move the picker took from the losing band.
             let losing = generated && ordering::is_losing_tactical(self.td.plies[ply].keys[i]);
             let window = if legal == 0 {
-                Window::Full
+                Window::Full {
+                    child_cut: !pv_node && !cut_node,
+                }
             } else {
                 let in_check = check_info.in_check();
-                Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
+                Window::Scout {
+                    reduction: self.late_move_reduction(m, depth, legal, pv_node, in_check),
+                    cut_node,
+                }
             };
             // Only the table move is ever extended. It comes first, so its window is full.
             let extension = if Some(m) == tt_move { extension } else { 0 };
@@ -1044,8 +1084,10 @@ impl<'a> Searcher<'a> {
                     (true, true, _) => Event::PvFailHigh,
                     (true, false, true) => Event::PvExact,
                     (true, false, false) => Event::PvFailLow,
-                    (false, true, _) => Event::NonPvFailHigh,
-                    (false, false, _) => Event::NonPvFailLow,
+                    (false, true, _) if cut_node => Event::CutNodeFailHigh,
+                    (false, false, _) if cut_node => Event::CutNodeFailLow,
+                    (false, true, _) => Event::AllNodeFailHigh,
+                    (false, false, _) => Event::AllNodeFailLow,
                 },
             );
             self.train_correction(
@@ -1547,7 +1589,7 @@ mod tests {
         let mut td = ThreadData::new();
         td.accumulators[1].refresh(&NET, &position);
         let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
-        searcher.negamax(1, depth, -INFINITE, INFINITE)
+        searcher.negamax(1, depth, -INFINITE, INFINITE, false)
     }
 
     /// Quiescence at ply 1 over `fen` under `(alpha, beta)`, given the static evaluation:
@@ -1728,7 +1770,7 @@ mod tests {
                 Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
             let depth = Params::default().iir_min_depth();
             [(); 2].map(|()| {
-                searcher.negamax(1, depth, -INFINITE, INFINITE);
+                searcher.negamax(1, depth, -INFINITE, INFINITE, false);
                 tt.probe(position.key(), 1).unwrap().depth
             })
         };
@@ -1766,11 +1808,11 @@ mod tests {
         let mut searcher = Searcher::new(&position, &[], &limits, shared, &mut td, Role::Single);
         let depth = Params::default().se_min_depth();
         searcher.root_depth = depth;
-        searcher.negamax(1, depth, -INFINITE, INFINITE);
+        searcher.negamax(1, depth, -INFINITE, INFINITE, false);
         let before = tt.probe(position.key(), 1).unwrap();
         let tt_move = before.best_move(&position);
         // Under the full window, which no singular search can cut.
-        let verdict = searcher.singular(1, depth, INFINITE, true, Some(before), tt_move);
+        let verdict = searcher.singular(1, depth, INFINITE, true, false, Some(before).zip(tt_move));
         let Singular::Extend(extension) = verdict else {
             panic!("{fen}: {verdict:?} under the full window");
         };

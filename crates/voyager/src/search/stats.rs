@@ -118,10 +118,14 @@ named! {
         PvFailLow,
         /// A PV node ended inside its window.
         PvExact,
-        /// A non-PV node failed high.
-        NonPvFailHigh,
-        /// A non-PV node failed low.
-        NonPvFailLow,
+        /// An expected cut node failed high, as expected.
+        CutNodeFailHigh,
+        /// An expected cut node failed low.
+        CutNodeFailLow,
+        /// An expected all node failed high.
+        AllNodeFailHigh,
+        /// An expected all node failed low, as expected.
+        AllNodeFailLow,
         /// A quiescence node got past the abort check.
         QEntered,
         /// Its table probe found an entry.
