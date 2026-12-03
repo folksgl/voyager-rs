@@ -138,8 +138,8 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     Zen 5 types in three zones. `AZRebalance` is suspended: it terminates healthy workers in
     mid-game to even out the zones.
     - The sizes are 32 and 64 vCPUs, to add up to 288 without overshooting the 300-vCPU quota. The group
-      reports a quota refusal as `UnfulfillableCapacity`; `ob fleet` shows it as
-      `MaxSpotInstanceCountExceeded`.
+      reports every refused launch as `UnfulfillableCapacity`. `ob fleet` shows the real cause:
+      `MaxSpotInstanceCountExceeded` is the quota, `InsufficientInstanceCapacity` is AWS running short.
   - **Engine failures.** Games that end in a crash, illegal move or time loss, and the client's log, go to
     the bucket's `worker-logs/INSTANCE/` within a minute, kept for 14 days.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that
