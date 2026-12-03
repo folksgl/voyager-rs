@@ -112,6 +112,19 @@ D-44's protocol against the parent commit:
 
 The leaf crate is D-2's first allowlist member (INVARIANT 1).
 
+**Amended 2026-12-03: the depth-guarded overwrite was tried and dropped** (search block patch 2). A
+store for a key already in its bucket kept the old result when that result was from the same search
+and more than a margin of plies deeper. It never reached an SPRT, because a local sweep gave it no
+reason to:
+- **The sweep.** 1,000 real-game positions at depth 11 and 16 MiB, the table cleared before each,
+  margins 0–8 and 12 against the rule switched off.
+- **The result.** Margins 1 to 4 searched 1.4–4.1% more nodes. The best, 5, searched 0.1% fewer,
+  ± 0.9%. Applied to the main search's results alone, or to quiescence's alone, it was neutral or
+  worse at every margin tried.
+- **What it can't show.** The table never filled, and node counts aren't Elo.
+
+A same-key store still always overwrites. The code is on the branch `p2-tt-depth-guard`.
+
 ## Why
 
 - Verification is not optional: D-11 fixes the key at 64 bits and the table is indexed by its low
