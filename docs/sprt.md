@@ -155,6 +155,8 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-03 | R0 `ed64f13`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `18e16f3` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
 | 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `18e16f3` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
 | 2026-12-03 | Search block patch 14 `80056ec`: late move reductions also reduce losing captures (test 97) | `438f4e8` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 4 `de32c2b`: late moves reduced 2 plies more at expected cut nodes (test 98) | `668fb28` (pinned) | gain `[0, 10]` | 6,218 | +5.4 ± 4.3 | +3.01 | **H1** (pass) | Spot workers |
+| 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `668fb28` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the

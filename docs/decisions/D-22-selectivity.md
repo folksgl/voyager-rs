@@ -191,7 +191,8 @@ solves 253/300 at 200k nodes, and the null-move suite still solves.
   shallower than the table says, within the same clamp. At 1, nodes on 1,000 real-game positions
   didn't fall (−0.3% ± 1.8%); at 2 they fell 2.2% ± 1.8%.
 
-WAC solves 258/300 at 200k nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M.
+It passed STC (+5.4 ± 4.3, test 98) and LTC (+4.6 ± 3.7, test 99). WAC solves 258/300 at 200k
+nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M, so its budget became 93M (D-42).
 
 ## Rejected
 

@@ -159,6 +159,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 | N2.4 (v2m-60) | 1.0.0 | 12 | 6,640,761 | 3.489 s (5 runs, spread 2.3%, load 0.42) | Net v2m-60 replaces v1a-30: superbatch 60 of v2m's 80 on the sf-lc0 mix of 483.3M positions (D-25, D-41). |
 | N5a (k1m-80) | 1.0.0 | 12 | 6,722,040 | 2.989 s (5 runs, spread 4.9%, load 0.38) | Net k1m-80 replaces v2m-60: arch 2 (eight king buckets, crate 0.2.0), all 80 superbatches on the sf40n-lc0 mix of 520.3M positions. A king move's refresh goes through a per-thread refresh cache (D-25, D-41). |
 | R0 | 1.0.0 | 12 | 6,522,585 | 2.184 s (5 runs, spread 0.9%, load 0.37) | The six centipawn margins take their SPSA values (D-29, test 91). |
+| Patch 4 | 1.0.0 | 12 | 6,485,777 | 1.973 s (5 runs, spread 1.9%, load 0.41) | Search block patch 4: late moves are reduced more at expected cut nodes (D-22, tests 98 and 99). |
 
 ## Selectivity against Stockfish 19
 
@@ -199,6 +200,7 @@ twice Stockfish's count.
 | --- | --- | --- | --- | --- | --- |
 | `81015d8` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
 | `ed64f13` | 6,522,585 | 6.59 | 1.735 | 22.5 | R0: the six centipawn margins at their SPSA values. |
+| `de32c2b` | 6,485,777 | 6.56 | 1.733 | 22.2 | Patch 4: late moves reduced more at expected cut nodes. |
 
 ### Tree shape at `81015d8` (2026-12-02)
 

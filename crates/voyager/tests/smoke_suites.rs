@@ -86,8 +86,10 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 /// their gain SPRT anyway (`OpenBench` test 16), so the budget became 25M (D-22, amended
 /// 2026-11-29). S3's continuation history and S4's pawn correction history, each within 25M
 /// alone, together push it to 28.6M nodes, depth 32, and it holds Qxh4 through 146M. Both passed
-/// their gain SPRTs (tests 40 and 48, 41 and 47), so the budget is 35M (D-22, amended
-/// 2026-11-30).
+/// their gain SPRTs (tests 40 and 48, 41 and 47), so the budget became 35M (D-22, amended
+/// 2026-11-30). Larger reductions at expected cut nodes push it to 73.8M nodes, depth 35, and it
+/// holds Qxh4 through 300M. They passed their gain SPRTs (tests 98 and 99), so the budget is 93M
+/// (D-22, amended 2026-12-03).
 ///
 /// zugzwang.005 outgrew [`NULL_MOVE_NODES`] with futility pruning (S6.6). The pruned searches
 /// need depth for its Nxd5, not a guard: before futility it switches from Rd8 at depth 19
@@ -95,7 +97,7 @@ const NULL_MOVE_NODES: u64 = 2_000_000;
 /// verification (depth 20, 2.97M), exempting quiet checks (depth 20, 2.15M), or both (depth 22,
 /// 5.33M) moved it no further than the tree's shape does. 10M leaves a margin over 4.76M.
 const NULL_MOVE_DEEP: &[(&str, u64)] =
-    &[("zugzwang.004", 35_000_000), ("zugzwang.005", 10_000_000)];
+    &[("zugzwang.004", 93_000_000), ("zugzwang.005", 10_000_000)];
 
 /// Null-move positions that aren't searched: their result no longer says anything about the
 /// null-move guard.
