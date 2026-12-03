@@ -102,6 +102,13 @@ the uploaded PGNs' search scores and results into training records. Those labels
 own, so they import no other engine's biases. The Stockfish and Leela sources keep D-43's rule,
 and each source is recorded in the net's `PROVENANCE.json`.
 
+## Amendment 2026-12-03: a run can tune a subset
+
+**Amended 2026-12-03: `ob tune --params A,B,…` tunes only the named parameters.** Test 14 showed
+that the depth thresholds should be frozen, and until now a run took the whole registry. The
+registry is still the only list: a name it doesn't hold is refused. The roadmap's R0, the six
+centipawn margins, is the first run to use it.
+
 ## Why
 
 - Search parameters have no offline objective and must be measured over games, which is what SPSA is

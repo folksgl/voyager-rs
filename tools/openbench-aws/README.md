@@ -45,6 +45,8 @@ parameter in D-36's registry, on the same workers, with `tune_presets.default`'s
   only list. `ob spsa-inputs BRANCH` prints the lines without touching AWS. Each line is the
   parameter's default and range, `c_end` a tenth of the default (at least 0.5), and `r_end`
   0.002.
+- **A subset.** `--params A,B,…` tunes only those and leaves the rest at their defaults. Depth
+  thresholds stay frozen this way (D-29).
 - **The run.** 2,500 iterations of 8 pairs: 40,000 games, about 3–4 hours on 240 cores.
 - **The result.** Copy the final values, rounded, into the registry's defaults. That's a
   functional commit with a new `Bench:`, and it gets a `default` SPRT against `main`.

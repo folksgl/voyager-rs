@@ -3,6 +3,8 @@
 set -euo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# Terraform's state lives in the main checkout only, so find it from any worktree.
+TFDIR=$(cd "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)/.." && pwd)/tools/openbench-aws
 
 USAGE="usage: ob COMMAND
 
@@ -15,10 +17,11 @@ USAGE="usage: ob COMMAND
   test --dev BRANCH [--base BRANCH] [--preset default|nonreg|smp] [--info TEXT]
                   create and approve an SPRT from a Voyager.json preset (base defaults to main);
                   both branches must be pushed, and each bench comes from its Bench: line
-  tune --dev BRANCH [--preset default] [--info TEXT]
+  tune --dev BRANCH [--params A,B,...] [--preset default] [--info TEXT]
                   create and approve an SPSA tune of every search parameter BRANCH's tune build
-                  lists; BRANCH must be pushed, with FEATURES ?= tune in its Makefile
-  spsa-inputs BRANCH
+                  lists, or only the named ones (the rest stay at their defaults); BRANCH must be
+                  pushed, with FEATURES ?= tune in its Makefile
+  spsa-inputs BRANCH [A,B,...]
                   print the parameter lines ob tune would send (builds the tune engine; no AWS)
   datagen --dev BRANCH --games N [--preset default] [--priority P] [--info TEXT]
                   create and approve a DATAGEN workload: BRANCH plays itself from its own genfens
@@ -45,7 +48,7 @@ load() {
   command -v aws >/dev/null || die "needs the aws CLI"
   command -v jq >/dev/null || die "needs jq"
   local out
-  out=$(terraform -chdir="$HERE" output -json) || die "no Terraform outputs: run terraform apply in $HERE"
+  out=$(terraform -chdir="$TFDIR" output -json) || die "no Terraform outputs: run terraform apply in $TFDIR"
   AWS_DEFAULT_REGION=$(jq -r .region.value <<<"$out")
   export AWS_DEFAULT_REGION
   SERVER=$(jq -r .server_id.value <<<"$out")
@@ -262,10 +265,12 @@ SPSA_R_END=0.002
 
 # Prints OpenBench's spsa_inputs for a pushed branch: `name, int, default, min, max, c_end, r_end`
 # for every search parameter the branch's build lists in its `uci` output, so D-36's registry is
-# the only list of what gets tuned. Builds the engine here exactly as the workers will, in a
-# throwaway worktree, with a target directory of its own that later runs reuse.
+# the only list of what gets tuned. A second argument, `A,B,...`, keeps only those parameters.
+# Builds the engine here exactly as the workers will, in a throwaway worktree, with a target
+# directory of its own that later runs reuse.
 spsa_inputs() {
-  local branch=${1:?spsa-inputs: BRANCH is required} repo=$HERE/../.. dir inputs
+  local branch=${1:?spsa-inputs: BRANCH is required} only=${2:-} repo=$HERE/../.. dir inputs
+  local name line chosen=
   git -C "$repo" fetch -q origin "$branch" || die "can't fetch $branch from origin: is it pushed?"
   dir=$(mktemp -d)
   # shellcheck disable=SC2064 # expand now: $dir is local
@@ -285,14 +290,22 @@ spsa_inputs() {
       printf "%s, int, %d, %d, %d, %g, %s\n", name, value["default"], value["min"], value["max"], c, r
     }')
   [ -n "$inputs" ] || die "$branch's tune build lists no search parameter: does its Makefile set FEATURES ?= tune?"
+  if [ -n "$only" ]; then
+    for name in ${only//,/ }; do
+      line=$(grep "^$name, " <<<"$inputs") || die "$branch has no search parameter $name"
+      chosen+=$line$'\n'
+    done
+    inputs=${chosen%$'\n'}
+  fi
   echo "$inputs"
 }
 
 tune_create() {
-  local dev= preset=default info=
+  local dev= params= preset=default info=
   while [ $# -gt 0 ]; do
     case $1 in
       --dev) dev=$2 ;;
+      --params) params=$2 ;;
       --preset) preset=$2 ;;
       --info) info=$2 ;;
       *) die "tune: unknown option $1" ;;
@@ -307,7 +320,7 @@ tune_create() {
   bench=$(branch_bench "$dev")
   [ -n "$bench" ] || die "the branch head needs a Bench: line"
   echo "ob: building $dev's tune engine for its parameter list"
-  inputs=$(spsa_inputs "$dev")
+  inputs=$(spsa_inputs "$dev" "$params")
   echo "ob: SPSA over $(wc -l <<<"$inputs") parameters of $dev (bench $bench), preset $preset"
   # Every setting but the parameter list comes from the preset, as for an SPRT.
   form=$(jq -c --arg p "$preset" --arg dev "$dev" --arg bench "$bench" --arg info "$info" \
@@ -424,7 +437,7 @@ pgns() {
   load
   [ "$(server_state)" = running ] || die "the server is stopped: ob up"
   local bucket script
-  bucket=$(terraform -chdir="$HERE" output -raw bucket)
+  bucket=$(terraform -chdir="$TFDIR" output -raw bucket)
   script=$(cat <<'PY'
 import os, subprocess, sys
 sys.path.insert(0, os.getcwd())
@@ -554,7 +567,7 @@ logs() {
 
 # The stack's configured value of a Terraform expression, as JSON, without applying anything.
 tf_value() {
-  echo "jsonencode($1)" | terraform -chdir="$HERE" console | jq -r 'fromjson'
+  echo "jsonencode($1)" | terraform -chdir="$TFDIR" console | jq -r 'fromjson'
 }
 
 prices() {
