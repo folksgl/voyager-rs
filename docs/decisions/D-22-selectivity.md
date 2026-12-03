@@ -180,6 +180,12 @@ thresholds out of the next tune, since probabilistic rounding turns each perturb
 whole ply. It stacks on S6b: S6c, the negative extension, failed its STC and was dropped. WAC
 solves 253/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-12-03: reductions are kept in 1/1,024 ply (search block patch 3).** The table's
+entries and the PV term are summed in 1/1,024 ply and truncated to whole plies once. With only
+those two terms the result is the old one, so `bench` is unchanged and there was no SPRT. Later
+terms can then be worth less than a ply each. The arithmetic is S7a2's, without its history term,
+which failed its SPRT (test 55).
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

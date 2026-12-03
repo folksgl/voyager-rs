@@ -61,6 +61,7 @@ use std::time::Instant;
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
 use super::kpk;
 use super::ordering::{self, Quiets, pick};
+use super::reductions::PLY;
 use super::smp::{self, Role};
 use super::stats::{Context, Event};
 use super::syzygy;
@@ -584,9 +585,8 @@ impl<'a> Searcher<'a> {
     /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
     /// `depth` deep, out of check or not, after `searched` legal moves (INVARIANT 17's count:
     /// moves that passed `is_legal`). Only quiet moves are reduced, and only from `LmrMinDepth`
-    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node, and
-    /// never so large that the scout reaches quiescence. Whether `m` gives check is
-    /// [`Self::search_move`]'s to ask, once the move is made.
+    /// and after `LmrMinMoves` moves. [`lmr_adjusted`] turns the table's entry into plies. Whether
+    /// `m` gives check is [`Self::search_move`]'s to ask, once the move is made.
     fn late_move_reduction(
         &self,
         m: Move,
@@ -604,8 +604,7 @@ impl<'a> Searcher<'a> {
         {
             return 0;
         }
-        let reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
-        reduction.min(depth - 2).max(0)
+        lmr_adjusted(self.td.reductions.get(depth, searched + 1), depth, pv_node)
     }
 
     /// Late move pruning (D-22): how many legal moves a node `depth` deep searches before it
@@ -1463,6 +1462,15 @@ fn singular_verdict(
     }
 }
 
+/// Late move reductions (D-22): the plies to take off a scout at a node `depth` deep, from the
+/// table's entry `table` in [`PLY`]ths of a ply. A PV node takes one ply less. The adjustments
+/// are made in [`PLY`]ths and truncated to whole plies once, at the end. Never negative, and
+/// never so large that the scout reaches quiescence.
+fn lmr_adjusted(table: i32, depth: i32, pv_node: bool) -> i32 {
+    let fine = table - PLY * i32::from(pv_node);
+    (fine / PLY).min(depth - 2).max(0)
+}
+
 /// Internal iterative reductions (D-22): one ply off a node at least `IirMinDepth` deep that has
 /// no table move, and none otherwise. The node stays at depth 1 or more, since `IirMinDepth` is
 /// at least 2.
@@ -1735,6 +1743,27 @@ mod tests {
         let depth = Params::default().iir_min_depth();
         assert_eq!(stored_depths(true), [depth - 1, depth]);
         assert_eq!(stored_depths(false), [depth, depth]);
+    }
+
+    #[test]
+    fn a_reduction_is_truncated_once_and_clamped() {
+        // (table entry in 1/1024 ply, depth, PV node, expected reduction)
+        let cases = [
+            (3 * PLY, 10, false, 3),
+            (3 * PLY + PLY - 1, 10, false, 3),
+            // One ply less at a PV node, and never below zero.
+            (3 * PLY, 10, true, 2),
+            (PLY / 2, 10, true, 0),
+            (0, 10, true, 0),
+            // Never so far that the scout, at depth − 1 − r, reaches quiescence.
+            (9 * PLY, 5, false, 3),
+            (9 * PLY, 3, false, 1),
+            (9 * PLY, 2, false, 0),
+        ];
+        for (table, depth, pv_node, expected) in cases {
+            let reduction = lmr_adjusted(table, depth, pv_node);
+            assert_eq!(reduction, expected, "{table} {depth} {pv_node}");
+        }
     }
 
     #[test]

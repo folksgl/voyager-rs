@@ -1,22 +1,26 @@
 //! Late move reductions' table (D-22): how many plies a late quiet move loses, by the node's
 //! depth and the move's place among the legal moves searched there.
 //!
-//! An entry is `trunc(LmrBase / 100 + ln(depth) × ln(moves) / (LmrDivisor / 100))`, built once
-//! per search from the live [`Params`], so a `tune` build's `setoption` reaches it. The search
-//! adjusts and clamps the entry itself. `f64::ln` is the only float in the search. Its results
-//! are pinned by a test, so a platform whose `ln` moved an entry fails CI before it moves
-//! `bench`.
+//! An entry is `LmrBase / 100 + ln(depth) × ln(moves) / (LmrDivisor / 100)` plies, kept in
+//! [`PLY`]ths of a ply and built once per search from the live [`Params`], so a `tune` build's
+//! `setoption` reaches it. The search adjusts the entry, truncates it to whole plies and clamps
+//! it. `f64::ln` is the only float in the search. Its results are pinned by a test, so a platform
+//! whose `ln` moved an entry fails CI before it moves `bench`.
 
 use super::Params;
 
 /// Rows and columns: depths and move numbers from 63 up share the last one.
 const SIZE: usize = 64;
 
+/// One ply, in the table's units, so that adjustments smaller than a ply add up before the
+/// reduction is truncated.
+pub(super) const PLY: i32 = 1_024;
+
 /// The reduction for every depth and move number below [`SIZE`]. Row 0 and column 0 are
 /// unused and hold zero.
 pub(crate) struct Reductions {
-    /// `table[depth][moves]`.
-    table: [[u8; SIZE]; SIZE],
+    /// `table[depth][moves]`, in [`PLY`]ths of a ply.
+    table: [[u16; SIZE]; SIZE],
 }
 
 impl Reductions {
@@ -28,27 +32,28 @@ impl Reductions {
         for (depth, row) in (0_u32..).zip(table.iter_mut()).skip(1) {
             for (moves, entry) in (0_u32..).zip(row.iter_mut()).skip(1) {
                 let reduction = base + f64::from(depth).ln() * f64::from(moves).ln() / divisor;
-                *entry = truncate(reduction);
+                *entry = truncate(reduction * f64::from(PLY));
             }
         }
         Self { table }
     }
 
-    /// The reduction for the `moves`-th legal move (counting from 1) at a node `depth` deep.
+    /// The reduction for the `moves`-th legal move (counting from 1) at a node `depth` deep, in
+    /// [`PLY`]ths of a ply.
     pub(crate) fn get(&self, depth: i32, moves: usize) -> i32 {
         let depth = usize::try_from(depth).unwrap_or(0).min(SIZE - 1);
         i32::from(self.table[depth][moves.min(SIZE - 1)])
     }
 }
 
-/// `reduction` truncated toward zero, within `u8`'s range.
+/// `reduction` truncated toward zero, within `u16`'s range.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
-    reason = "clamped to u8's range first, and truncation toward zero is the rounding wanted"
+    reason = "clamped to u16's range first, and truncation toward zero is the rounding wanted"
 )]
-fn truncate(reduction: f64) -> u8 {
-    reduction.clamp(0.0, f64::from(u8::MAX)) as u8
+fn truncate(reduction: f64) -> u16 {
+    reduction.clamp(0.0, f64::from(u16::MAX)) as u16
 }
 
 #[cfg(test)]
@@ -64,8 +69,8 @@ mod tests {
         let table = table();
         for n in 1..SIZE {
             let depth = i32::try_from(n).unwrap();
-            assert_eq!(table.get(depth, 1), 0, "depth {depth}");
-            assert_eq!(table.get(1, n), 0, "move {n}");
+            assert_eq!(table.get(depth, 1) / PLY, 0, "depth {depth}");
+            assert_eq!(table.get(1, n) / PLY, 0, "move {n}");
         }
     }
 
@@ -94,16 +99,24 @@ mod tests {
             (63, 63, 11),
         ];
         for (depth, moves, expected) in cases {
-            assert_eq!(table.get(depth, moves), expected, "({depth}, {moves})");
+            assert_eq!(
+                table.get(depth, moves) / PLY,
+                expected,
+                "({depth}, {moves})"
+            );
         }
         // Past the last row and column, the last entry.
-        assert_eq!(table.get(200, 200), 11);
-        let sum: i32 = table.table.iter().flatten().map(|&r| i32::from(r)).sum();
-        assert_eq!(sum, PINNED_SUM);
+        assert_eq!(table.get(200, 200), table.get(63, 63));
+        let entries = || table.table.iter().flatten().map(|&r| i32::from(r));
+        assert_eq!(entries().map(|r| r / PLY).sum::<i32>(), PINNED_SUM);
+        assert_eq!(entries().sum::<i32>(), PINNED_FINE_SUM);
     }
 
-    /// The default table's sum, computed with the same formula and `ln`.
+    /// The default table's sum in whole plies, computed with the same formula and `ln`.
     const PINNED_SUM: i32 = 24_998;
+
+    /// The default table's sum in [`PLY`]ths of a ply.
+    const PINNED_FINE_SUM: i32 = 27_645_483;
 
     #[cfg(feature = "tune")]
     #[test]
@@ -118,7 +131,7 @@ mod tests {
         params.set(index("LmrDivisor"), 100);
         params.set(index("LmrBase"), 150);
         let tuned = Reductions::new(params);
-        assert_eq!(tuned.get(1, 1), 1);
+        assert_eq!(tuned.get(1, 1) / PLY, 1);
         assert!(tuned.get(10, 20) > table().get(10, 20));
     }
 }
