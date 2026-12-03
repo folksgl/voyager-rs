@@ -172,7 +172,8 @@ recorded in `perf-profile/elo/`, not here.
     the items.
   - From here on, the direct numbers are the ones cited (roadmap § 1).
 - **The roadmap's stage A milestone.** Its Elo half asks for +200 at STC and +150 at LTC over
-  v1.0.0, confirmed directly, and both are met. Its list-proxy half waits on gauntlet tests 85–88.
+  v1.0.0, confirmed directly, and both are met. Its list-proxy half is met too: 3560 ± 11 CCRL Blitz
+  against a 3430 target (tests 85–88, `docs/gauntlet.md`).
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
 with `bench` unchanged (INVARIANT 37), and runs one `nonreg` per batch as the end-to-end check.

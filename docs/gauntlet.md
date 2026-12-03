@@ -104,6 +104,29 @@ Voyager's own level.
   differences (Stash 25 at 86% in the v1.0.0 run), so its implied rating is reported separately
   as well as combined.
 
+## Results
+
+Main `002d06a` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
+
+| List | Voyager | From akimbo 1.0.0 | From Stockfish 19 | v1.0.0 was |
+| --- | --- | --- | --- | --- |
+| CCRL Blitz | **3560 ± 11** | 3550 ± 12 | 3576 ± 14 | 3304 |
+| CCRL 40/15 | **3483 ± 11** | 3483 ± 11 | 3482 ± 14 | 3266 |
+| CEGT 40/20 (approximation) | **about 3410** | 3413 ± 13 | 3504 ± 12 | 3149 |
+
+- **The intervals** are 95% and include the opponents' own list errors. Game noise alone is ± 6
+  (Blitz) and ± 5 (40/15).
+- **Position.** 3560 would be about 58th of the 635 engines on CCRL Blitz's best-versions list,
+  and 3483 about 63rd of 550 on 40/15's. Those lists include multi-CPU entries.
+- **Blitz: the opponents disagree by 26 Elo**, more than the noise explains (χ² = 16.7 on 1 dof).
+  Stockfish 19's figure is the higher one, as a lopsided pairing's compression predicts. The
+  near-equal opponent's 3550 is the more cautious reading.
+- **40/15: they agree to within 1 Elo.**
+- **CEGT: they disagree by 91 Elo, so no average is given** (`fit.py`'s combined 3447 is
+  meaningless here). CEGT puts Stockfish 19 and akimbo 247 Elo apart. CCRL 40/15 puts them 155
+  apart, and these games measured 156. The akimbo figure is used because it needs the least
+  extrapolation. The roadmap's Blitz-to-CEGT fit gives 3411 for 3560.
+
 ## Runs
 
 ### 2026-12-02: main `002d06a` (bench 6,722,040), branch `gauntlet-002d06a`
@@ -115,10 +138,10 @@ Voyager's own level.
 | 82 | smoke | Stash 37 | 8+0.08 | 128 | 216 | +119 −19 =78 |
 | 83 | calibration (above) | Stockfish 10 | 8+0.08 | 128 | 3,000 | |
 | 84 | smoke | akimbo 1.0.0 | 8+0.08 | 128 | 286 | +44 −96 =146 |
-| 85 | B1 | Stockfish 19 | 120+1 | 128 | 2,000 | running |
-| 86 | L1 | Stockfish 19 | 40/900 | 256 | 2,000 | running |
-| 87 | B2 | akimbo 1.0.0 | 120+1 | 128 | 2,000 | running |
-| 88 | L2 | akimbo 1.0.0 | 40/900 | 256 | 2,000 | running |
+| 85 | B1 | Stockfish 19 | 120+1 | 128 | 2,000 | +4 −1106 =890 (22.4%) |
+| 86 | L1 | Stockfish 19 | 40/900 | 256 | 2,000 | +2 −795 =1203 (30.2%) |
+| 87 | B2 | akimbo 1.0.0 | 120+1 | 128 | 2,004 | +236 −333 =1435 (47.6%) |
+| 88 | L2 | akimbo 1.0.0 | 40/900 | 256 | 2,000 | +216 −158 =1626 (51.4%) |
 
 - Every smoke and calibration test ran with no build failure, crash or time loss, and with
   `syzygy_max = 5` on every worker.
@@ -135,3 +158,23 @@ Voyager's own level.
   three or four workers in us-east-2a's dearer pool.
   - Since then the worker group allocates `lowest-price` with an m8a.8xlarge fallback.
   - The lesson: queue the next test before the last one ends.
+- **Tests 85–88 had no time losses.** Median game length was 53 to 60 moves.
+- **Three games in test 88 ended in an engine failure,** too few to move the rating:
+  - akimbo played an illegal move in one game and disconnected in the next (worker 757). Both
+    count as Voyager wins.
+  - Worker 605 recorded one crash and uploaded no PGN, so the engine isn't known. EC2 reclaimed
+    two workers within two minutes of it, the likely cause.
+- **Cost: about $X billed (estimated),** against an estimate of $X and a $X stop.
+  - EC2 doesn't charge for Spot workers it reclaims in their first hour. That made 38 of the 99
+    worker-hours free. Cost Explorer lags by a day, so the figure isn't final.
+  - The fleet used about 3,760 vCPU-hours (A.1's tests 89 and 90 included) against about 2,300
+    planned. The spend guard, which counts the free hours, prices that at $X.
+- **The $X stop wasn't enforced overnight.** The monitor ran on the local machine, which slept
+  from 23:42 to 09:30, and the vCPU-hour line it watched was crossed in that time. A hard stop
+  belongs on the server, in the scaler's caps.
+- **Worker churn wasted roughly half the compute (estimated).** 185 workers were launched. EC2
+  reclaimed 128, and the worker group's own zone rebalancing terminated about 49 more. A worker
+  lost in the middle of a 20-minute 40/15 game loses that game on every core.
+  - `lowest-price` allocation assumes that an interruption is cheap. At 40/15 it isn't.
+  - For long games, suspend the group's `AZRebalance` process and allocate
+    `price-capacity-optimized`.
