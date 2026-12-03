@@ -50,16 +50,14 @@ variable "worker_types" {
   description = <<-EOT
     Spot worker types: Zen 5 (EPYC 9R45) only, one vCPU per core. OpenBench scales the time control
     by each machine's bench speed, so a slower core plays longer games: c7a (Zen 4) cost about 1.9x as
-    much per game (2026-11-28). Capacity comes from the number of types and zones. For 288 vCPUs, AWS's
-    Spot placement score was 1 of 10 with c8a.12xlarge, c8a.8xlarge and m8a.8xlarge, and 7 with these
-    (2026-12-03); r8a adds one point at the highest prices. Sizes must be Nxlarge: main.tf weighs each
-    type by its vCPUs.
+    much per game (2026-11-28). Capacity comes from the number of types and zones. The sizes are 32 and
+    64 vCPUs, so they add up to 288 and an 8xlarge fits any gap. With 12xlarge and 24xlarge too, the
+    group stuck at 272 and overshot the 300-vCPU quota: 14 launches refused in 25 minutes, and 5
+    minutes to replace one evicted worker (2026-12-03). Sizes must be Nxlarge: main.tf weighs each type
+    by its vCPUs.
   EOT
   type        = list(string)
-  default = [
-    "c8a.8xlarge", "c8a.12xlarge", "c8a.16xlarge", "c8a.24xlarge",
-    "m8a.8xlarge", "m8a.12xlarge", "m8a.16xlarge", "m8a.24xlarge",
-  ]
+  default     = ["c8a.8xlarge", "c8a.16xlarge", "m8a.8xlarge", "m8a.16xlarge"]
   validation {
     condition     = alltrue([for t in var.worker_types : can(regex("^[a-z0-9-]+\\.[0-9]+xlarge$", t))])
     error_message = "Every worker type must be an Nxlarge size."

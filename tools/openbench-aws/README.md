@@ -134,11 +134,12 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
   - **Interruptions.** A Spot notice gives two minutes. The worker plays on for one, then its client
     stops and uploads its PGNs. The games in progress are lost, and the test carries on with the
     other workers. At 8+0.08 that costs seconds, at 40/15 up to 20 minutes a core.
-  - **Capacity.** The group takes the deepest of the cheap pools (`price-capacity-optimized`) among eight
+  - **Capacity.** The group takes the deepest of the cheap pools (`price-capacity-optimized`) among four
     Zen 5 types in three zones. `AZRebalance` is suspended: it terminates healthy workers in
     mid-game to even out the zones.
-    - The sizes don't always add up to 288, so the fleet can stop at 272. Launches refused with
-      `UnfulfillableCapacity` cost nothing, and the group retries them.
+    - The sizes are 32 and 64 vCPUs, to add up to 288 without overshooting the 300-vCPU quota. The group
+      reports a quota refusal as `UnfulfillableCapacity`; `ob fleet` shows it as
+      `MaxSpotInstanceCountExceeded`.
   - **Engine failures.** Games that end in a crash, illegal move or time loss, and the client's log, go to
     the bucket's `worker-logs/INSTANCE/` within a minute, kept for 14 days.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that
