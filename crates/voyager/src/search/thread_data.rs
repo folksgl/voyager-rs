@@ -152,6 +152,9 @@ pub struct ThreadData {
     /// Whether the main search extends a singular table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) singular_extensions: bool,
+    /// Whether pruning reads whether the position is improving (D-22). Always on in play. It can
+    /// change a search's value, so the minimax test turns it off.
+    pub(crate) improving: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Pawn correction history (D-22, S4), learned across searches until `ucinewgame`.
@@ -161,6 +164,10 @@ pub struct ThreadData {
     /// The [`piece_to`](super::ordering::piece_to) of the move played at each ply of the
     /// current path, or `None` for a null move: continuation history's contexts (S3).
     pub(crate) played: Box<[Option<usize>]>,
+    /// The corrected static evaluation of each ply's node on the current path, or [`NO_EVAL`] in
+    /// check (D-22). A node writes its own before it searches a child, so it reads only its
+    /// ancestors'.
+    pub(crate) static_evals: Box<[i32]>,
     /// Two killer moves per ply (D-21), forgotten at every new search.
     pub(crate) killers: Killers,
     /// The game's keys before the root and the search path's below it (D-23). Each search
@@ -176,6 +183,9 @@ pub struct ThreadData {
     /// them (INVARIANT 40).
     pub(crate) stats: Stats,
 }
+
+/// [`ThreadData::static_evals`]' mark for a node in check, which has no static evaluation.
+pub(crate) const NO_EVAL: i32 = i32::MIN;
 
 impl ThreadData {
     /// Fresh per-thread state, on the heap (INVARIANT 14).
@@ -199,10 +209,12 @@ impl ThreadData {
             futility_pruning: true,
             internal_iterative_reductions: true,
             singular_extensions: true,
+            improving: true,
             history: ButterflyHistory::new(),
             pawn_correction: PawnCorrection::new(),
             continuation: ContinuationHistory::new(),
             played: vec![None; MAX_PLY + 1].into_boxed_slice(),
+            static_evals: vec![NO_EVAL; MAX_PLY + 1].into_boxed_slice(),
             killers: Killers::new(),
             keys: KeyStack::new(),
             params: Params::DEFAULT,

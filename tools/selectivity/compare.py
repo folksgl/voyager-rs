@@ -328,6 +328,8 @@ def stats_report(total, events, exclusive, subtrees):
         ('Cutoffs by the table move', pct(e['CutByTtMove'], cuts), ''),
         ('Node outcomes, PV (high / low / exact)',
          f"{e['PvFailHigh']:,} / {e['PvFailLow']:,} / {e['PvExact']:,}", 'at the store site'),
+        ('Improving nodes', f"{e['Improving']:,}",
+         f"{pct(e['Improving'], e['Improving'] + e['NotImproving'])} of nodes out of check"),
         ('Expected cut nodes (high / low)', f"{e['CutNodeFailHigh']:,} / {e['CutNodeFailLow']:,}",
          f"{pct(e['CutNodeFailHigh'], e['CutNodeFailHigh'] + e['CutNodeFailLow'])} as expected"),
         ('Expected all nodes (high / low)', f"{e['AllNodeFailHigh']:,} / {e['AllNodeFailLow']:,}",

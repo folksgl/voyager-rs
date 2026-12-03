@@ -59,6 +59,10 @@ named! {
         EvalFromTt,
         /// The static evaluation was computed.
         EvalComputed,
+        /// The node's static evaluation beat the same side's last one (D-22).
+        Improving,
+        /// It didn't, or there was none to compare with.
+        NotImproving,
         /// Reverse futility cut the node.
         RfpCut,
         /// A null move was searched.

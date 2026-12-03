@@ -194,6 +194,20 @@ solves 253/300 at 200k nodes, and the null-move suite still solves.
 It passed STC (+5.4 ± 4.3, test 98) and LTC (+4.6 ± 3.7, test 99). WAC solves 258/300 at 200k
 nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M, so its budget became 93M (D-42).
 
+**Amended 2026-12-03: pruning reads whether the position is improving (search block patch 8).**
+Each thread keeps its path's corrected static evaluations, with a mark for nodes in check.
+- **The flag.** A node is *improving* when its static evaluation beats the same side's last one out
+  of check: two plies up, or four if that node was in check. Unknown counts as not improving.
+- **Reverse futility.** An improving node drops `RfpImproving` (1) ply of its margin, and always
+  keeps one. A margin of zero hid a rook-ladder mate in 3 from the search's mate test.
+- **Late move pruning.** A node that isn't improving keeps `LmpNotImproving` (67) percent of its
+  move count.
+- **Both or neither.** Alone, each failed its SPRT on 2026-11-30 (tests 37 and 46). Together they
+  passed on the reverse futility half (tests 39 and 44), but never against `main`.
+
+Nodes on 1,000 real-game positions at depth 11 fall 17.5% ± 2.2%. WAC solves 255/300 at 200k nodes,
+and the null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

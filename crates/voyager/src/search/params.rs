@@ -115,6 +115,9 @@ params! {
     /// Reverse futility's margin per ply of depth, in centipawns: a node is cut when its
     /// static evaluation minus `margin × depth` still reaches beta (D-22).
     rfp_margin: "RfpMargin" = 66, 10..=400;
+    /// How many plies of reverse futility's margin an improving node drops, always keeping one
+    /// (D-22).
+    rfp_improving: "RfpImproving" = 1, 0..=4;
     /// Late move reductions' constant term, in hundredths of a ply (D-22): the table entry is
     /// `base / 100 + ln(depth) × ln(moves) / (divisor / 100)`, truncated.
     lmr_base: "LmrBase" = 67, 0..=300;
@@ -133,6 +136,8 @@ params! {
     lmp_base: "LmpBase" = 5, 1..=20;
     /// Late move pruning's growth with depth, in hundredths of a move per depth squared (D-22).
     lmp_scale: "LmpScale" = 120, 25..=400;
+    /// The percentage of late move pruning's move count a node that isn't improving keeps (D-22).
+    lmp_not_improving: "LmpNotImproving" = 67, 25..=100;
     /// The deepest depth futility pruning is tried at (D-22).
     fut_max_depth: "FutMaxDepth" = 6, 1..=16;
     /// Futility pruning's constant margin, in centipawns (D-22): a node's quiet moves are
