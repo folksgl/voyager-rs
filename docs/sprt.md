@@ -150,6 +150,29 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | Speed batch 3 `3c13cd3`: P2.5 quiets generated when the picker reaches them, P7.1 a reduced move's check test reads the checkers only; both bench-identical, about 1.044× nps (test 78) | `42754f6` (pinned) | nonreg `[−10, 0]` | 2320 | +5.1 ± 6.7 | +3.02 | **H1** (pass) | 6× c8a Spot |
 | 2026-12-02 | Speed batch 4 `7e15e2b`: P4.2 voyager-nnue `78d1deb`'s update kernel compiled for a move's row counts, P6.1 profile-guided OpenBench and release builds; both bench-identical, about 1.22× nps (test 79) | `b4fbf45` (pinned) | nonreg `[−10, 0]` | 1,336 | +12.0 ± 8.9 | +3.31 | **H1** (pass) | 6× c8a Spot |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
+| 2026-12-02 | A.1: `main`'s engine `81015d8` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `8bbdf9f` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
+| 2026-12-02 | A.1 at LTC, 40+0.4, Hash 64 (test 90) | as test 89 | none: 4,000 fixed games | 4,010 | +244.8 ± 8.4 | — | W 2,474, L 39, D 1,497 | as test 89 |
+
+**A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
+- **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the
+  roadmap was revised (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
+  7,271,965). Each was built by its own Makefile, so `main`'s side is profile-guided, as releases
+  are, and v1.0.0's is plain.
+- **How.** `ob test` makes only SPRTs, which stop within a few hundred games at a gap this size.
+  So both are fixed-games tests made with `tools/gauntlet/gauntlet create`, with Voyager as the
+  base engine. They use the SPRT presets' book, adjudication, Threads=1, Hash and 2.1M nps
+  reference, with no tablebases.
+- **The results.**
+  - STC: **+297.8 ± 6.3** (score 84.7%, 27.7% draws).
+  - LTC: **+244.8 ± 8.4** (score 80.4%, 37.3% draws).
+- **The chained SPRT sums.**
+  - At STC, search, nets and speed summed to about +329, 31 above the direct number.
+  - The speed batches were never tested at LTC. There, search and nets summed to about +216, 29
+    below the direct number. The speed work's LTC share is in that gap, net of overlap between
+    the items.
+  - From here on, the direct numbers are the ones cited (roadmap § 1).
+- **The roadmap's stage A milestone.** Its Elo half asks for +200 at STC and +150 at LTC over
+  v1.0.0, confirmed directly, and both are met. Its list-proxy half waits on gauntlet tests 85–88.
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
 with `bench` unchanged (INVARIANT 37), and runs one `nonreg` per batch as the end-to-end check.
