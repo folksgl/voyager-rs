@@ -558,6 +558,7 @@ mod tests {
             td.null_move_pruning = false;
             td.reverse_futility_pruning = false;
             td.late_move_reductions = false;
+            td.losing_capture_reductions = false;
             td.late_move_pruning = false;
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
@@ -813,6 +814,16 @@ mod tests {
     }
 
     #[test]
+    fn losing_capture_reductions_shrink_the_tree() {
+        let switch = |td: &mut ThreadData, on| td.losing_capture_reductions = on;
+        let (with, without) = (
+            shrink_nodes(7, true, switch),
+            shrink_nodes(7, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
+    }
+
+    #[test]
     fn late_move_pruning_shrinks_the_tree() {
         let switch = |td: &mut ThreadData, on| td.late_move_pruning = on;
         let (with, without) = (
@@ -931,6 +942,7 @@ mod tests {
             td.null_move_pruning = false;
             td.reverse_futility_pruning = false;
             td.late_move_reductions = false;
+            td.losing_capture_reductions = false;
             td.late_move_pruning = false;
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;

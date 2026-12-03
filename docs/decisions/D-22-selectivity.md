@@ -180,6 +180,18 @@ thresholds out of the next tune, since probabilistic rounding turns each perturb
 whole ply. It stacks on S6b: S6c, the negative extension, failed its STC and was dropped. WAC
 solves 253/300 at 200k nodes, and the null-move suite still solves.
 
+**Amended 2026-12-03: losing captures are reduced too (search block patch 14).** Late move
+reductions covered quiets only. Captures and promotions with SEE < 0, which the picker takes after
+the quiets, now get the same table reduction less `LmrLosingOffset` plies:
+- **Why.** Their subtrees held 26.5% of `bench`, and 94% of that was under moves that didn't raise
+  alpha. Of 416,178 at depth 3 or more, 0.74% did.
+- **Reduced, not skipped.** One that beats alpha when searched shallower is searched again in full.
+  Patch 9, which skipped them outright, found no margin that was safe enough.
+- **The offset is 0,** the same reduction as a quiet. WAC decided it, not the node count, which
+  nearly always falls with more reduction: 252/300 at 200k nodes, against a floor of 232.
+
+The null-move suite still solves.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

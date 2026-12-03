@@ -34,8 +34,8 @@
 //! moves, static or real, before it cuts. No pruned result ever reaches the table's store site
 //! (INVARIANT 13).
 //!
-//! Late quiet moves are searched shallower: past the first few legal moves at a node, a quiet
-//! move that doesn't give check gets a null-window scout reduced by D-22's table
+//! Late quiet moves and losing captures are searched shallower: past the first few legal moves
+//! at a node, one that doesn't give check gets a null-window scout reduced by D-22's table
 //! ([`super::reductions`]), and a full-depth search only if the scout beats alpha. At a shallow
 //! non-PV node out of check, once enough legal moves have been searched, the remaining quiet
 //! moves are skipped (late move pruning). And when the node's static evaluation plus a margin
@@ -583,28 +583,34 @@ impl<'a> Searcher<'a> {
 
     /// Late move reductions (D-22): how many plies shallower to scout the move `m` at a node
     /// `depth` deep, out of check or not, after `searched` legal moves (INVARIANT 17's count:
-    /// moves that passed `is_legal`). Only quiet moves are reduced, and only from `LmrMinDepth`
-    /// and after `LmrMinMoves` moves. The table's entry is one ply smaller at a PV node, and
-    /// never so large that the scout reaches quiescence. Whether `m` gives check is
-    /// [`Self::search_move`]'s to ask, once the move is made.
+    /// moves that passed `is_legal`). Only quiet moves and `losing` ones (captures and promotions
+    /// with SEE < 0) are reduced, and only from `LmrMinDepth` and after `LmrMinMoves` moves. The
+    /// table's entry is one ply smaller at a PV node, `LmrLosingOffset` plies smaller for a
+    /// losing move, and never so large that the scout reaches quiescence. Whether `m` gives
+    /// check is [`Self::search_move`]'s to ask, once the move is made.
     fn late_move_reduction(
         &self,
         m: Move,
+        losing: bool,
         depth: i32,
         searched: usize,
         pv_node: bool,
         in_check: bool,
     ) -> i32 {
         let params = self.td.params;
+        let losing = losing && self.td.losing_capture_reductions;
         if !self.td.late_move_reductions
             || in_check
             || depth < params.lmr_min_depth()
-            || !ordering::is_quiet(m)
+            || !(losing || ordering::is_quiet(m))
             || i32::try_from(searched).unwrap_or(i32::MAX) < params.lmr_min_moves()
         {
             return 0;
         }
-        let reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
+        let mut reduction = self.td.reductions.get(depth, searched + 1) - i32::from(pv_node);
+        if losing {
+            reduction -= params.lmr_losing_offset();
+        }
         reduction.min(depth - 2).max(0)
     }
 
@@ -716,9 +722,9 @@ impl<'a> Searcher<'a> {
     /// Below the root, the window is first narrowed by [`Self::mate_distance_pruned`]. After
     /// the table probe, a non-PV node out of check may be cut by reverse futility
     /// ([`Self::reverse_futility_pruned`]) or by a null move ([`Self::null_move_pruned`]).
-    /// Late quiet moves are scouted shallower ([`Self::late_move_reduction`]), and at a shallow
-    /// non-PV node out of check, skipped once enough moves have been searched
-    /// ([`Self::late_move_pruning_limit`]), or skipped outright when the node is futile
+    /// Late quiet moves and losing captures are scouted shallower ([`Self::late_move_reduction`]).
+    /// At a shallow non-PV node out of check, quiets are skipped once enough moves have been
+    /// searched ([`Self::late_move_pruning_limit`]), or skipped outright when the node is futile
     /// ([`Self::futile`]). A node with no table move searches its moves a ply shallower
     /// ([`Self::internal_iterative_reduction`]), and a singular table move is searched a ply
     /// deeper ([`Self::singular_extension`]).
@@ -971,13 +977,15 @@ impl<'a> Searcher<'a> {
                 }
                 m
             };
-            // Statistics only (INVARIANT 40): a move the picker took from the losing band.
+            // A move the picker took from the losing band.
             let losing = generated && ordering::is_losing_tactical(self.td.plies[ply].keys[i]);
             let window = if legal == 0 {
                 Window::Full
             } else {
                 let in_check = check_info.in_check();
-                Window::Scout(self.late_move_reduction(m, depth, legal, pv_node, in_check))
+                let reduction =
+                    self.late_move_reduction(m, losing, depth, legal, pv_node, in_check);
+                Window::Scout(reduction)
             };
             // Only the table move is ever extended. It comes first, so its window is full.
             let extension = if Some(m) == tt_move { extension } else { 0 };
