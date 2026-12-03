@@ -101,6 +101,9 @@ params! {
     /// is skipped when the stand-pat plus the victim's SEE value plus this still can't reach
     /// alpha.
     delta_margin: "DeltaMargin" = 263, 0..=1000;
+    /// How many plies deeper than a new result the table's own must be to be kept (D-19): a
+    /// position's result from this search is overwritten unless it is deeper by more than this.
+    tt_keep_margin: "TtKeepMargin" = 3, 0..=255;
     /// The shallowest depth null-move pruning is tried at (D-22).
     nmp_min_depth: "NmpMinDepth" = 3, 1..=8;
     /// The null move's depth reduction at depth 0: `R = base + depth / divisor` (D-22).

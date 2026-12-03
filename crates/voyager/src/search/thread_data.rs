@@ -149,6 +149,9 @@ pub struct ThreadData {
     /// Whether the main search extends a singular table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) singular_extensions: bool,
+    /// Whether the table keeps a position's much deeper result over a new one (D-19). Always on
+    /// in play. It changes which results later searches find, so the minimax test turns it off.
+    pub(crate) tt_depth_guard: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
     /// Pawn correction history (D-22, S4), learned across searches until `ucinewgame`.
@@ -195,6 +198,7 @@ impl ThreadData {
             futility_pruning: true,
             internal_iterative_reductions: true,
             singular_extensions: true,
+            tt_depth_guard: true,
             history: ButterflyHistory::new(),
             pawn_correction: PawnCorrection::new(),
             continuation: ContinuationHistory::new(),

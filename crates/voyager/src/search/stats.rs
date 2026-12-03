@@ -122,6 +122,10 @@ named! {
         NonPvFailHigh,
         /// A non-PV node failed low.
         NonPvFailLow,
+        /// The table kept a deeper result over an interior node's.
+        TtKept,
+        /// The table kept a deeper result over a quiescence node's.
+        QTtKept,
         /// A quiescence node got past the abort check.
         QEntered,
         /// Its table probe found an entry.

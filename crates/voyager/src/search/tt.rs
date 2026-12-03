@@ -70,6 +70,9 @@ const DEPTH_MIN: i32 = -DEPTH_OFFSET;
 /// iterative deepening stops at 255 plies.
 const DEPTH_MAX: i32 = u8::MAX as i32 - DEPTH_OFFSET;
 
+/// A keep margin no entry can beat: with it, [`TranspositionTable::store`] always overwrites.
+pub(crate) const KEEP_NOTHING: i32 = DEPTH_MAX - DEPTH_MIN;
+
 /// The bits of the generation counter an entry keeps. The table's `age` wraps at 256; entries
 /// compare its low six bits.
 const GENERATION_MASK: u8 = 0x3F;
@@ -369,10 +372,15 @@ impl TranspositionTable {
     ///   must be clamped below the band first.
     ///
     /// Which slot it takes:
-    /// 1. the slot already holding `key`;
+    /// 1. the slot already holding `key`, unless the result there is kept;
     /// 2. otherwise the first empty slot;
     /// 3. otherwise the slot with the lowest `depth + 2 × (stored this search)` (D-19). Ties go
     ///    to the first, so replacement is deterministic.
+    ///
+    /// **A kept result.** A result for `key` from this search stays when it is more than
+    /// `keep_margin` plies deeper than the new one (D-19), and `store` returns `true`. It stays
+    /// whole, so its move and score still belong together, except that an entry with no move
+    /// takes the new result's.
     // The arguments are the entry's fields plus the window its bound is derived from. Bundling
     // them into a struct would only move the same list to every call site.
     #[allow(clippy::too_many_arguments)]
@@ -386,7 +394,8 @@ impl TranspositionTable {
         depth: i32,
         alpha: i32,
         beta: i32,
-    ) {
+        keep_margin: i32,
+    ) -> bool {
         let generation = self.generation();
         let bucket = self.bucket(key);
 
@@ -418,9 +427,16 @@ impl TranspositionTable {
             bound,
             generation,
         );
+        let mut kept = false;
         let slot = match (same, empty) {
             (Some((i, old)), _) => {
-                if mv == Move::NONE {
+                kept = old.generation() == generation && old.depth() > depth + keep_margin;
+                if kept {
+                    if mv == Move::NONE || old.mv() != Move::NONE {
+                        return true;
+                    }
+                    data = old.with_move(mv);
+                } else if mv == Move::NONE {
                     data = data.with_move(old.mv());
                 }
                 i
@@ -431,6 +447,7 @@ impl TranspositionTable {
         let entry = &entries(bucket)[slot];
         entry[0].store(data.0, Ordering::Relaxed);
         entry[1].store(key.bits() ^ data.0, Ordering::Relaxed);
+        kept
     }
 
     /// How full the table is, in permille, as `info hashfull` reports it: the share of the
@@ -478,7 +495,18 @@ mod tests {
 
     /// Stores an exact score (the window brackets it) at ply 0.
     fn put(tt: &TranspositionTable, key: Key, mv: Move, score: i32, depth: i32) {
-        tt.store(key, 0, mv, score, Some(score), depth, score - 1, score + 1);
+        let (alpha, beta) = (score - 1, score + 1);
+        tt.store(
+            key,
+            0,
+            mv,
+            score,
+            Some(score),
+            depth,
+            alpha,
+            beta,
+            KEEP_NOTHING,
+        );
     }
 
     fn quiet(from: Square, to: Square) -> Move {
@@ -549,7 +577,7 @@ mod tests {
         let (key, neighbour) = (key_in(7, 1), key_in(7, 2));
         assert_eq!(bucket_index(&tt, key), bucket_index(&tt, neighbour));
         let mv = quiet(Square::G1, Square::F3);
-        tt.store(key, 3, mv, 42, Some(-17), 9, 0, 100);
+        tt.store(key, 3, mv, 42, Some(-17), 9, 0, 100, KEEP_NOTHING);
 
         let hit = tt.probe(key, 3).expect("the entry was just stored");
         assert_eq!(
@@ -610,7 +638,17 @@ mod tests {
         for (i, (score, alpha, beta, bound)) in cases.into_iter().enumerate() {
             assert_eq!(Bound::from_window(score, alpha, beta), bound, "case {i}");
             let key = key_in(i as u64, 1);
-            tt.store(key, 0, Move::NONE, score, None, 1, alpha, beta);
+            tt.store(
+                key,
+                0,
+                Move::NONE,
+                score,
+                None,
+                1,
+                alpha,
+                beta,
+                KEEP_NOTHING,
+            );
             assert_eq!(tt.probe(key, 0).unwrap().bound, bound, "stored case {i}");
         }
     }
@@ -677,7 +715,7 @@ mod tests {
         put(&tt, a, mv, 30, 8);
         put(&tt, b, Move::NONE, 0, 1);
         // A shallower fail-low for A, with no best move: same slot, new score, old move.
-        tt.store(a, 0, Move::NONE, -40, None, 2, -20, 20);
+        tt.store(a, 0, Move::NONE, -40, None, 2, -20, 20, KEEP_NOTHING);
         let hit = tt.probe(a, 0).unwrap();
         assert_eq!(
             (hit.mv, hit.score, hit.depth, hit.bound),
@@ -694,6 +732,51 @@ mod tests {
         put(&tt, a, other, 30, 8);
         assert_eq!(tt.probe(a, 0).unwrap().mv, other);
         assert!(tt.probe(b, 0).is_some(), "the neighbour is untouched");
+    }
+
+    #[test]
+    fn a_same_key_store_keeps_a_much_deeper_result_from_this_search() {
+        const MARGIN: i32 = 3;
+        let (old_move, new_move) = (quiet(Square::B1, Square::C3), quiet(Square::G1, Square::F3));
+        // (old depth, new depth, a search in between, old move, new move, kept, move after)
+        let cases = [
+            // The margin's edge, against a new result at depth 5.
+            (8, 5, false, old_move, new_move, false, new_move),
+            (9, 5, false, old_move, new_move, true, old_move),
+            // Quiescence over the main search.
+            (4, 0, false, old_move, new_move, true, old_move),
+            (3, 0, false, old_move, new_move, false, new_move),
+            // A deeper new result always overwrites.
+            (5, 9, false, old_move, new_move, false, new_move),
+            // So does any result over one from an earlier search.
+            (20, 1, true, old_move, new_move, false, new_move),
+            // Whichever result has a move supplies it, kept or not.
+            (9, 5, false, Move::NONE, new_move, true, new_move),
+            (9, 5, false, old_move, Move::NONE, true, old_move),
+            (8, 5, false, old_move, Move::NONE, false, old_move),
+        ];
+        for (i, (old, new, aged, before, mv, kept, after)) in cases.into_iter().enumerate() {
+            let tt = TranspositionTable::new(1);
+            let key = key_in(7, 1);
+            put(&tt, key, before, 30, old);
+            if aged {
+                tt.new_search();
+            }
+            let returned = tt.store(key, 0, mv, -40, Some(-40), new, -20, 20, MARGIN);
+            let hit = tt.probe(key, 0).unwrap();
+            assert_eq!(returned, kept, "case {i}");
+            assert_eq!(hit.mv, after, "case {i}");
+            let expected = if kept {
+                (30, Some(30), old, Bound::Exact)
+            } else {
+                (-40, Some(-40), new, Bound::Upper)
+            };
+            assert_eq!(
+                (hit.score, hit.static_eval, hit.depth, hit.bound),
+                expected,
+                "case {i}"
+            );
+        }
     }
 
     #[test]
@@ -745,7 +828,7 @@ mod tests {
         // Through the table itself.
         let tt = TranspositionTable::new(1);
         let key = key_in(9, 1);
-        tt.store(key, 3, Move::NONE, mate, None, 5, -MATE, MATE);
+        tt.store(key, 3, Move::NONE, mate, None, 5, -MATE, MATE, KEEP_NOTHING);
         assert_eq!(tt.probe(key, 3).unwrap().score, mate);
         assert_eq!(tt.probe(key, 10).unwrap().score, MATE - 14);
     }
@@ -864,6 +947,7 @@ mod tests {
                                     depth,
                                     score - 1,
                                     score + 1,
+                                    KEEP_NOTHING,
                                 );
                             } else if let Some(hit) = tt.probe(Key::from_bits(key), 0) {
                                 hits += 1;

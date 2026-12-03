@@ -72,7 +72,7 @@ use crate::eval::{
     score::{INFINITE, MATE, MATE_IN_MAX_PLY, TB_WIN_IN_MAX_PLY},
 };
 use crate::movegen::{self, CheckInfo, Move, MoveList, NullUndo, SEE_VALUES, Undo};
-use crate::search::tt::{Bound, TtHit};
+use crate::search::tt::{Bound, KEEP_NOTHING, TtHit};
 
 /// The initial aspiration half-width at the root, in centipawns (CONSTANTS, D-17). It doubles
 /// on each failure.
@@ -792,6 +792,7 @@ impl<'a> Searcher<'a> {
                 depth.saturating_add(TABLEBASE_DEPTH_BONUS),
                 -INFINITE,
                 INFINITE,
+                KEEP_NOTHING,
             );
             return score;
         }
@@ -1057,11 +1058,24 @@ impl<'a> Searcher<'a> {
                 alpha_orig,
                 beta,
             );
-            self.shared.tt.store(
-                key, ply, best_move, best_score, raw_eval, depth, alpha_orig, beta,
-            );
+            let margin = self.tt_keep_margin();
+            if self.shared.tt.store(
+                key, ply, best_move, best_score, raw_eval, depth, alpha_orig, beta, margin,
+            ) {
+                self.td.stats.count(Event::TtKept);
+            }
         }
         best_score
+    }
+
+    /// How much deeper than a new result the table's own must be to be kept (D-19): the
+    /// `TtKeepMargin` parameter, or more than any entry can be with the switch off.
+    fn tt_keep_margin(&self) -> i32 {
+        if self.td.tt_depth_guard {
+            self.td.params.tt_keep_margin()
+        } else {
+            KEEP_NOTHING
+        }
     }
 
     /// Trains pawn correction history (S4) on a finished node out of check, whose `raw` and
@@ -1235,7 +1249,7 @@ impl<'a> Searcher<'a> {
             return 0;
         }
         // INVARIANT 13: the table derives the bound from the original window.
-        self.shared.tt.store(
+        if self.shared.tt.store(
             self.pos.key(),
             ply,
             best_move,
@@ -1244,7 +1258,10 @@ impl<'a> Searcher<'a> {
             QSEARCH_DEPTH,
             alpha_orig,
             beta,
-        );
+            self.tt_keep_margin(),
+        ) {
+            self.td.stats.count(Event::QTtKept);
+        }
         best_score
     }
 

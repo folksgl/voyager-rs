@@ -65,7 +65,7 @@ fn tt(c: &mut Criterion) {
     group.bench_function("store", |b| {
         b.iter(|| {
             for (score, &key) in (-100..100).cycle().zip(&keys) {
-                table.store(key, 4, Move::NONE, score, Some(score), 6, -50, 50);
+                table.store(key, 4, Move::NONE, score, Some(score), 6, -50, 50, 3);
             }
         });
     });
