@@ -21,7 +21,7 @@
 EXE ?= voyager
 CARGO ?= cargo
 PYTHON ?= python3
-FEATURES ?=
+FEATURES ?= tune
 
 unexport RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
 
