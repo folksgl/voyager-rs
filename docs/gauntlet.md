@@ -156,14 +156,15 @@ Main `002d06a` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 - **Spot capacity.** Test 83 ended before 84–86 were queued, and in that gap the scaler released
   all six workers. On relaunch, us-east-2b had no c8a Spot capacity left, and the run started on
   three or four workers in us-east-2a's dearer pool.
-  - Since then the worker group allocates `lowest-price` with an m8a.8xlarge fallback.
+  - The `lowest-price` allocation that followed made evictions worse (below).
   - The lesson: queue the next test before the last one ends.
 - **Tests 85–88 had no time losses.** Median game length was 53 to 60 moves.
 - **Three games in test 88 ended in an engine failure,** too few to move the rating:
   - akimbo played an illegal move in one game and disconnected in the next (worker 757). Both
     count as Voyager wins.
-  - Worker 605 recorded one crash and uploaded no PGN, so the engine isn't known. EC2 reclaimed
-    two workers within two minutes of it, the likely cause.
+  - Worker 605 recorded one crash and uploaded no PGN, so the engine isn't known. It was a real
+    engine crash: the worker was terminated a minute later, not at the time. Workers now save such
+    games to S3 as they happen.
 - **Cost: about $X billed (estimated),** against an estimate of $X and a $X stop.
   - EC2 doesn't charge for Spot workers it reclaims in their first hour. That made 38 of the 99
     worker-hours free. Cost Explorer lags by a day, so the figure isn't final.
@@ -172,9 +173,14 @@ Main `002d06a` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 - **The $X stop wasn't enforced overnight.** The monitor ran on the local machine, which slept
   from 23:42 to 09:30, and the vCPU-hour line it watched was crossed in that time. A hard stop
   belongs on the server, in the scaler's caps.
-- **Worker churn wasted roughly half the compute (estimated).** 185 workers were launched. EC2
-  reclaimed 128, and the worker group's own zone rebalancing terminated about 49 more. A worker
-  lost in the middle of a 20-minute 40/15 game loses that game on every core.
-  - `lowest-price` allocation assumes that an interruption is cheap. At 40/15 it isn't.
-  - For long games, suspend the group's `AZRebalance` process and allocate
-    `price-capacity-optimized`.
+- **Worker churn wasted about 30% of the 40/15 compute,** and idle cores at the ends of work
+  assignments about 15% more (simulated). 185 workers were launched. EC2 reclaimed 128, and the worker
+  group's own zone rebalancing terminated about 49 more.
+  - A 40/15 game cost 43 core-minutes overnight. The best long-running workers needed 27–30. The 70
+    workers that lasted under 20 minutes finished 16 games between them.
+  - **Use `--workload 4` (the default) for long time controls.** These tests used 1, which leaves cores
+    idle while the last games of each assignment finish.
+  - **The fix (2026-12-03):** more instance types and zones, `price-capacity-optimized` allocation, no
+    zone rebalancing, and a spending stop on the server (`ob budget`; `tools/openbench-aws/README.md`).
+- **Repeated openings.** OpenBench's successive assignments overlap by half their openings. Pairs that
+  repeat an opening correlate at 0.26–0.56, which widens this run's intervals by at most 5%.

@@ -11,13 +11,12 @@ variable "region" {
 variable "worker_azs" {
   description = <<-EOT
     The zones Spot workers may launch in: a subset of the region's first three, which are the
-    only ones with subnets. Zone names map to physical zones per account, and `ob prices` reports
-    this account's names. On 2026-11-28 us-east-2b's c8a.12xlarge cost about $0.0106 per
-    vCPU-hour over 7 days, against $0.0151 in us-east-2a and $0.0167 in us-east-2c. Adding a zone
-    trades price for capacity: if 2b runs short, a test gets fewer than max_workers workers.
+    only ones with subnets. All three by default: more pools mean more capacity and fewer
+    interruptions, and the allocation strategy weighs each pool's price. Zone names map to
+    physical zones per account, and `ob prices` reports this account's names.
   EOT
   type        = list(string)
-  default     = ["us-east-2b"]
+  default     = ["us-east-2a", "us-east-2b", "us-east-2c"]
   validation {
     condition     = length(var.worker_azs) > 0
     error_message = "worker_azs needs at least one zone."
@@ -49,21 +48,28 @@ variable "server_type" {
 
 variable "worker_types" {
   description = <<-EOT
-    Spot worker types: Zen 5 (EPYC 9R45) only. OpenBench scales the time control by each machine's
-    bench speed, so a slower core plays longer games: c7a (Zen 4, 2.07M nps under load against
-    c8a's 2.77M, measured 2026-11-28) cost about 1.9x as much per game. m8a has c8a's cores; its
-    8xlarge is the cheapest pool after c8a.12xlarge in us-east-2b (2026-12-02). The 8xlarges are
-    fallbacks for when 12xlarge Spot capacity is short; no mix of these can exceed
-    max_workers x 48 vCPUs. Add each type to openbench/scaler.json's vcpus too.
+    Spot worker types: Zen 5 (EPYC 9R45) only, one vCPU per core. OpenBench scales the time control
+    by each machine's bench speed, so a slower core plays longer games: c7a (Zen 4) cost about 1.9x as
+    much per game (2026-11-28). Capacity comes from the number of types and zones. For 288 vCPUs, AWS's
+    Spot placement score was 1 of 10 with c8a.12xlarge, c8a.8xlarge and m8a.8xlarge, and 7 with these
+    (2026-12-03); r8a adds one point at the highest prices. Sizes must be Nxlarge: main.tf weighs each
+    type by its vCPUs.
   EOT
   type        = list(string)
-  default     = ["c8a.12xlarge", "m8a.8xlarge", "c8a.8xlarge"]
+  default = [
+    "c8a.8xlarge", "c8a.12xlarge", "c8a.16xlarge", "c8a.24xlarge",
+    "m8a.8xlarge", "m8a.12xlarge", "m8a.16xlarge", "m8a.24xlarge",
+  ]
+  validation {
+    condition     = alltrue([for t in var.worker_types : can(regex("^[a-z0-9-]+\\.[0-9]+xlarge$", t))])
+    error_message = "Every worker type must be an Nxlarge size."
+  }
 }
 
-variable "max_workers" {
-  description = "The worker group's maximum size. 6 x 48 vCPUs = 288, inside the 300-vCPU Spot quota approved on 2026-11-29. The scaler's working count is openbench/scaler.json's workers."
+variable "max_vcpus" {
+  description = "The worker group's maximum size in vCPUs, inside the 300-vCPU Spot quota approved on 2026-11-29. The scaler's working size is openbench/scaler.json's target_vcpus."
   type        = number
-  default     = 6
+  default     = 288
 }
 
 variable "idle_minutes" {

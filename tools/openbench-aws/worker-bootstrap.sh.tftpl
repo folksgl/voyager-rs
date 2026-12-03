@@ -87,23 +87,45 @@ WorkingDirectory=$CLIENT
 EnvironmentFile=/etc/ob-client.env
 Environment=PATH=$HOME_DIR/.cargo/bin:/usr/local/bin:/usr/bin:/bin RUSTUP_AUTO_INSTALL=1
 ExecStart=/usr/bin/python3 client.py --threads $(nproc) --nsockets 1 --identity $IID $SYZYGY_FLAG
-Restart=always
+# The client exits cleanly only when ob-spot-watch asks it to: restarted, it would take new work on
+# a machine about to go. A crash or an unhandled error still restarts it.
+Restart=on-failure
 RestartSec=10
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
-# A Spot interruption notice gives two minutes. openbench.exit asks the client to stop between
-# workloads; anything it hasn't reported in its last 30 seconds is lost either way.
+# A Spot interruption notice gives two minutes. openbench.exit makes the client kill its games and
+# upload their PGNs, so it waits a minute first: short games finish and are reported (every 30 s)
+# meanwhile. Once a minute, any game that ended in an engine failure goes to the bucket with the
+# client's log: the server gets a worker's PGNs only at the end of an assignment, so a lost worker
+# took the evidence with it (2026-12-03, machine 605).
 cat >/usr/local/bin/ob-spot-watch <<EOF
 #!/bin/bash
+logs=s3://${bucket}/worker-logs/$IID
+seen=0
+ticks=0
+save_failures() {
+  local files n
+  files=\$(grep -lE '^\[Termination "[^"]*(abandoned|stall|illegal|time forfeit)' $CLIENT/PGNs/*.pgn 2>/dev/null) || return 0
+  n=\$(cat \$files | grep -cE '^\[Termination "[^"]*(abandoned|stall|illegal|time forfeit)')
+  [ "\$n" -gt "\$seen" ] || return 0
+  for f in \$files; do aws s3 cp --only-show-errors "\$f" "\$logs/" || return 0; done
+  journalctl -u ob-client --no-pager -n 5000 | gzip | aws s3 cp --only-show-errors - "\$logs/client.log.gz" || return 0
+  seen=\$n
+}
+export AWS_DEFAULT_REGION=${region}
 while sleep 5; do
   t=\$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
   if curl -sf -H "X-aws-ec2-metadata-token: \$t" http://169.254.169.254/latest/meta-data/spot/instance-action >/dev/null; then
+    save_failures
+    sleep 60
     touch $CLIENT/openbench.exit
     exit 0
   fi
+  ticks=\$((ticks + 1))
+  [ \$((ticks % 12)) -eq 0 ] && save_failures
 done
 EOF
 chmod 755 /usr/local/bin/ob-spot-watch

@@ -62,6 +62,16 @@ resource "aws_s3_bucket_lifecycle_configuration" "ob" {
     }
   }
   rule {
+    id     = "expire-old-worker-logs"
+    status = "Enabled"
+    filter {
+      prefix = "worker-logs/"
+    }
+    expiration {
+      days = 14
+    }
+  }
+  rule {
     id     = "expire-old-pgns"
     status = "Enabled"
     filter {
@@ -251,6 +261,7 @@ resource "aws_iam_role_policy" "server" {
         Resource  = "*"
         Condition = { StringEquals = { "autoscaling:ResourceTag/project" = local.project } }
       },
+      { Effect = "Allow", Action = ["sns:Publish"], Resource = aws_sns_topic.alerts.arn },
     ]
   })
 }
@@ -293,6 +304,8 @@ resource "aws_iam_role_policy" "worker" {
         Resource  = aws_s3_bucket.ob.arn
         Condition = { StringLike = { "s3:prefix" = ["syzygy/*"] } }
       },
+      # Games that ended in an engine failure, and the client's log: write-only, that prefix only.
+      { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.ob.arn}/worker-logs/*" },
     ]
   })
 }
@@ -316,7 +329,6 @@ resource "aws_instance" "server" {
     bucket        = aws_s3_bucket.ob.id
     params        = local.params
     asg           = local.asg
-    workers       = var.max_workers
     idle_minutes  = var.idle_minutes
     openbench_ref = var.openbench_ref
   })
@@ -343,6 +355,11 @@ resource "aws_instance" "server" {
 }
 
 # ---------------------------------------------------------------- the workers
+
+locals {
+  # Every Nxlarge has 4N vCPUs; scaler.py's vcpus_of is the same rule.
+  worker_vcpus = { for t in var.worker_types : t => 4 * tonumber(trimsuffix(split(".", t)[1], "xlarge")) }
+}
 
 resource "aws_launch_template" "worker" {
   name                                 = "${local.project}-worker"
@@ -394,22 +411,24 @@ resource "aws_autoscaling_group" "workers" {
   name = local.asg
   # Only var.worker_azs: Spot prices differ by zone far more than by region (`ob prices`).
   vpc_zone_identifier = [for s in aws_subnet.public : s.id if contains(var.worker_azs, s.availability_zone)]
-  min_size            = 0
-  max_size            = var.max_workers
-  desired_capacity    = 0
+  # Capacity is in vCPUs, the instance types' weights.
+  min_size         = 0
+  max_size         = var.max_vcpus
+  desired_capacity = 0
   # Replacing a worker early, on a rebalance recommendation, would throw away its games for
-  # nothing: let Spot interrupt it instead.
-  capacity_rebalance = false
+  # nothing: let Spot interrupt it instead. Nor move workers between zones: AZRebalance terminated
+  # about 49 healthy ones, mid-game, on the night of 2026-12-02.
+  capacity_rebalance  = false
+  suspended_processes = ["AZRebalance"]
 
   mixed_instances_policy {
     instances_distribution {
       on_demand_base_capacity                  = 0
       on_demand_percentage_above_base_capacity = 0
-      # The cheapest pool with capacity, then the next: an interruption costs only the games in
-      # progress, so price matters more than the interruption rate price-capacity-optimized
-      # trades it for (it put 2026-12-02's workers in a pool 29% dearer).
-      spot_allocation_strategy = "lowest-price"
-      spot_instance_pools      = 2
+      # The deepest pools among the cheap ones. lowest-price bought the shallowest pools, where
+      # workers lasted minutes: an interrupted 40/15 game is 20 minutes lost (docs/gauntlet.md).
+      spot_allocation_strategy = "price-capacity-optimized"
+      spot_instance_pools      = 0 # lowest-price's setting: it must be reset, or AWS rejects the group
     }
     launch_template {
       launch_template_specification {
@@ -419,7 +438,8 @@ resource "aws_autoscaling_group" "workers" {
       dynamic "override" {
         for_each = var.worker_types
         content {
-          instance_type = override.value
+          instance_type     = override.value
+          weighted_capacity = local.worker_vcpus[override.value]
         }
       }
     }
@@ -439,6 +459,26 @@ resource "aws_autoscaling_group" "workers" {
       error_message = "Every worker_azs zone must be one of the region's first three, which have subnets: ${join(", ", local.azs)}."
     }
   }
+}
+
+# ---------------------------------------------------------------- alerts
+
+# The scaler emails through this topic (openbench/scaler.py, send_alerts). The subscription waits for
+# its confirmation link to be clicked once.
+resource "aws_sns_topic" "alerts" {
+  name = "${local.project}-alerts"
+}
+
+resource "aws_sns_topic_subscription" "alerts" {
+  topic_arn = aws_sns_topic.alerts.arn
+  protocol  = "email"
+  endpoint  = var.budget_email
+}
+
+resource "aws_ssm_parameter" "alerts_topic" {
+  name  = "${local.params}/alerts-topic"
+  type  = "String"
+  value = aws_sns_topic.alerts.arn
 }
 
 # ---------------------------------------------------------------- spending guard

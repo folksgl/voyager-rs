@@ -14,6 +14,10 @@ USAGE="usage: ob COMMAND
   ui              open the web UI at http://localhost:8000 (an SSM port-forward; Ctrl-C ends it)
   password        print the admin account's password
   status          the server, the workers and this month's cost
+  budget [USD|off] a spending stop for the tests queued now, enforced by the server: the workers go to 0
+                  once the fleet has spent USD from this moment, and it clears when the queue empties
+  fleet [HOURS]   what the Spot fleet did over the last HOURS (default 24): launches, evictions,
+                  average vCPUs and start-up time (fleet.py); read-only
   test --dev BRANCH [--base BRANCH] [--preset default|nonreg|smp] [--info TEXT]
                   create and approve an SPRT from a Voyager.json preset (base defaults to main);
                   both branches must be pushed, and each bench comes from its Bench: line
@@ -157,8 +161,8 @@ status() {
   load
   echo "server: $(server_state)"
   aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
-    --query 'AutoScalingGroups[0].[DesiredCapacity, length(Instances)]' --output text |
-    awk '{printf "workers: %s wanted, %s running\n", $1, $2}'
+    --output json | jq -r '.AutoScalingGroups[0] | "workers: \(.DesiredCapacity) vCPUs wanted, " +
+      "\([.Instances[].WeightedCapacity // "0" | tonumber] | add // 0) running on \(.Instances | length) instances"'
   aws ec2 describe-instances --filters "Name=tag:aws:autoscaling:groupName,Values=$ASG" \
     "Name=instance-state-name,Values=pending,running" \
     --query 'Reservations[].Instances[].[InstanceId, InstanceType, Placement.AvailabilityZone, LaunchTime]' \
@@ -195,7 +199,76 @@ cap = lambda key: ("$%.0f" % cfg[key]) if cfg.get(key) else "none"
 print("fleet spend (the scaler'"'"'s guard, at $%.4f/vCPU-h): this month $%.2f, cap %s; since %s $%.2f, cap %s"
       % (price, months.get(month, 0.0) * price, cap("monthly_cap_usd"), start, window * price,
          cap("window_cap_usd")))
+try:
+    b = json.load(open("/var/lib/openbench/run-budget.json"))
+    spent = (sum(months.values()) - b["start"]) * price
+    print("run budget: $%.2f spent of $%.2f%s" % (spent, b["usd"], " (reached: the workers are held at 0)" if spent >= b["usd"] else ""))
+except OSError:
+    pass
 '
+
+budget() {
+  local usd=${1:-}
+  load
+  [ "$(server_state)" = running ] || die "the server is stopped: ob up"
+  case $usd in
+    '') on_server "python3 - <<'PY'
+$SPEND_REPORT
+PY" | grep '^run budget' || echo "no run budget is set" ;;
+    off) on_server "rm -f /var/lib/openbench/run-budget.json; echo 'run budget off'" ;;
+    *[!0-9.]* | *.*.*) die "budget: USD must be a number, or off" ;;
+    *) on_server "runuser -u openbench -- python3 - <<'PY'
+import json
+try:
+    months = json.load(open('/var/lib/openbench/spend.json')).get('months', {})
+except (OSError, ValueError):
+    months = {}
+json.dump({'usd': float('$usd'), 'start': sum(months.values()), 'armed': False},
+          open('/var/lib/openbench/run-budget.json', 'w'))
+print('run budget: \$$usd from now on')
+PY" ;;
+  esac
+}
+
+fleet() {
+  local hours=${1:-24} games
+  [[ $hours =~ ^[0-9]+$ && $hours -gt 0 ]] || die "fleet: HOURS must be a whole number"
+  load
+  games=$(mktemp)
+  if [ "$(server_state)" = running ]; then
+    # One line per worker start: IP, time of its first request, time of its first game (heartbeat).
+    local script
+    script=$(cat <<'PY'
+import re, sys, time
+from datetime import datetime
+since = time.time() - float(sys.argv[1]) * 3600
+current = {}
+def show(row):
+    print(row['ip'], int(row['start']), int(row['game']))
+for line in open('/var/log/openbench/access.log', errors='replace'):
+    m = re.match(r'(\S+) \S+ \S+ \[([^\]]+)\] "\w+ /client(\w+)', line)
+    if not m:
+        continue
+    ip, t = m[1], datetime.strptime(m[2], '%d/%b/%Y:%H:%M:%S %z').timestamp()
+    if t < since:
+        continue
+    row = current.get(ip)
+    if row is None or m[3] == 'VersionRef' or t - row['last'] > 1200:
+        if row:
+            show(row)
+        row = current[ip] = {'ip': ip, 'start': t, 'game': 0}
+    row['last'] = t
+    if m[3] in ('Heartbeat', 'SubmitResults') and not row['game']:
+        row['game'] = t
+for row in current.values():
+    show(row)
+PY
+)
+    on_server "echo $(base64 -w0 <<<"$script") | base64 -d | python3 - $hours" >"$games"
+  fi
+  python3 "$HERE/fleet.py" "$hours" "$ASG" "$games"
+  rm -f "$games"
+}
 
 # The bench a pushed branch's head commit records in its message (D-39).
 branch_bench() {
@@ -691,6 +764,8 @@ case $command in
   results) results "$@" ;;
   logs) logs "$@" ;;
   prices) prices "$@" ;;
+  budget) budget "$@" ;;
+  fleet) fleet "$@" ;;
   down) down ;;
   help | -h | --help) echo "$USAGE" ;;
   *) die "unknown command $command (ob help)" ;;

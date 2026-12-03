@@ -122,7 +122,7 @@ After=openbench.service
 
 [Service]
 Type=oneshot
-Environment=AWS_DEFAULT_REGION=${region} OB_ASG=${asg} OB_WORKERS=${workers} OB_MAX_GAMES=40000
+Environment=AWS_DEFAULT_REGION=${region} OB_ASG=${asg} OB_MAX_GAMES=40000
 Environment=OB_IDLE_MINUTES=${idle_minutes} OB_STATE=/var/lib/openbench/last-active
 Environment=OB_ACCESS_LOG=/var/log/openbench/access.log
 ExecStart=/usr/local/bin/ob-scale

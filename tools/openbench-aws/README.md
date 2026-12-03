@@ -2,15 +2,15 @@
 
 D-41's harness: an unmodified, pinned [OpenBench](https://github.com/AndyGrant/OpenBench) server,
 plus Spot workers that exist only while a test is active. One test spreads over up to 288 cores
-(6 × 48, inside the 300-vCPU Spot quota), so a typical SPRT takes about 40 minutes instead of
+(inside the 300-vCPU Spot quota), so a typical SPRT takes about 40 minutes instead of
 hours. The cost per game is unchanged
 (about $0.012 per core-hour), and the idle cost is about $2 a month.
 
 ```
 you ──ssm port-forward──> server (t4g.small, private, gunicorn + SQLite)
-                              │ ob-scaler every 2 min: active test, under the spend caps? → workers 6, else 0
+                              │ ob-scaler every 2 min: active test, under the spend caps? → 288 vCPUs, else 0
                               │                        idle 2 h?    → the server stops itself
-        Spot workers (c8a.12xlarge, 0..6) ──HTTP inside the VPC──> server
+        Spot workers (c8a, m8a, 0..288 vCPUs) ──HTTP inside the VPC──> server
 ```
 
 ## Daily use
@@ -66,6 +66,14 @@ archive only once the workload is finished, so split a large run into several wo
 fetch each as it ends. `ob pgns ID --remove` then frees the server's 16 GB disk.
 `nnue-tools pgn` turns the archive into training records (`~/chess/nnue/docs/TRAINING.md`).
 
+**A spending stop for one run.** `ob budget 55` holds the workers at 0 once the fleet has spent $X
+from that moment. Set it before a long run. The server enforces it, so it works while your PC
+sleeps (a local monitor didn't, on 2026-12-03). It clears itself when the queue empties, and `ob budget
+off` removes it. `ob status` shows it.
+
+**`ob fleet [HOURS]`** reports what the Spot fleet did: launches, evictions, average vCPUs and start-up
+time. Run it after a long test, and before and after any change to the fleet's settings.
+
 `ob results [N]` prints the last N tests (default 5) from the server's database: verdict, LLR,
 games, pentanomial and Elo, or for a tune its progress and each parameter's current value. `ob
 status` shows the server, the workers and this month's cost. `ob down` stops everything at once.
@@ -85,15 +93,16 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     - `config.json`: the pinned client and fastchess refs, login required;
     - `scaler.py` and `scaler.json`: the scaler and its settings.
 - **Scaler** (`openbench/scaler.py`, a systemd timer, settings in `openbench/scaler.json`):
-  - Sets the worker group to `workers` (6) while any test is approved and unfinished, and to 0
-    otherwise. `max_workers` in `variables.tf` bounds the group itself.
+  - Sets the worker group to `target_vcpus` (288) while any test is approved and unfinished, and to
+    0 otherwise. `max_vcpus` in `variables.tf` bounds the group itself. Its capacity is in vCPUs,
+    each instance type weighing its own.
   - Finishes an SPRT at `max_games` (200,000 games, D-41's cap of 100,000 pairs), which
     OpenBench doesn't enforce.
   - **Spend guard.**
     - It keeps a ledger of the workers' vCPU-hours (`/var/lib/openbench/spend.json`), priced at
-      `price_vcpu_h`: $0.016 since 2026-12-02, when c8a Spot cost $0.0125 (7-day average, us-east-2b)
-      to $0.0178 (us-east-2a) a vCPU-hour. It was $0.012 before. Raise it if Cost Explorer shows
-      prices above it.
+      `price_vcpu_h`: $0.020 since 2026-12-03, for the wider mix of pools. Spot hours that AWS
+      reclaims in their first hour are free, so this overstates the bill when evictions are common.
+      Raise it if Cost Explorer shows prices above it.
     - It holds the workers at 0 once the month reaches `monthly_cap_usd` ($X), or the total
       since `window_start` reaches `window_cap_usd` ($X: the $X budget less about $X of
       fixed costs, which the ledger can't see; `docs/roadmap.md` section 6).
@@ -101,6 +110,9 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     - `ob status` prints the ledger next to Cost Explorer's figure.
     - To spend past a cap, raise it in `scaler.json` deliberately, then `terraform apply` and
       `ob reconfigure`.
+  - **Email alerts** (the `voyager-ob-alerts` SNS topic, to `budget_email`): engine errors that the
+    workers report, a spending stop holding the fleet, and the last queued test finishing. AWS emails
+    a confirmation link once, and nothing is sent until it's clicked.
   - Forgets dead machines.
   - Stops the server after 2 h with no test and no UI request.
 - **Workers** (`worker-bootstrap.sh.tftpl`):
@@ -119,8 +131,16 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
     `folksgl/Stockfish` fork, akimbo from `folksgl/akimbo`, Stash). `ob-reconfigure` copies them to
     the server, and each is registered once with
     `manage.py import_engines voyager/engines/NAME.json`.
-  - A Spot notice makes the client stop. A lost worker costs only its last 30 s of unreported
-    games, and the test carries on with the others.
+  - **Interruptions.** A Spot notice gives two minutes. The worker plays on for one, then its client
+    stops and uploads its PGNs. The games in progress are lost, and the test carries on with the
+    other workers. At 8+0.08 that costs seconds, at 40/15 up to 20 minutes a core.
+  - **Capacity.** The group takes the deepest of the cheap pools (`price-capacity-optimized`) among eight
+    Zen 5 types in three zones. `AZRebalance` is suspended: it terminates healthy workers in
+    mid-game to even out the zones.
+    - The sizes don't always add up to 288, so the fleet can stop at 272. Launches refused with
+      `UnfulfillableCapacity` cost nothing, and the group retries them.
+  - **Engine failures.** Games that end in a crash, illegal move or time loss, and the client's log, go to
+    the bucket's `worker-logs/INSTANCE/` within a minute, kept for 14 days.
 - **Time control.** OpenBench scales it on each machine by `Voyager.json`'s `nps` divided by that
   machine's measured bench nps, so a test plays the same search effort on c7a and c8a. `nps`
   is calibrated to a c8a.
@@ -156,8 +176,10 @@ voyager-nnue became a pinned git dependency and the Makefile appeared.
 
 - **Engine presets, the book, the scaler and its settings:** edit `openbench/`, then
   `terraform apply`, then `ob reconfigure`.
-  - `scaler.json` overrides the `OB_WORKERS` and `OB_MAX_GAMES` values that the server's systemd
-    unit was bootstrapped with. Changing either needs no hand edit.
+  - `scaler.json` overrides the `OB_MAX_GAMES` value that the server's systemd unit was bootstrapped
+    with. Changing it needs no hand edit.
+  - A change to the fleet's size units, like 2026-12-03's move from workers to vCPUs, needs `terraform
+    apply` and `ob reconfigure` together, with no test running.
 - **Bootstraps:**
   - Workers pick up a new launch template version at their next launch.
   - The server never gets replaced: `ignore_changes` covers its AMI and user data, because its
