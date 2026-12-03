@@ -154,6 +154,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | A.1 at LTC, 40+0.4, Hash 64 (test 90) | as test 89 | none: 4,000 fixed games | 4,010 | +244.8 ± 8.4 | — | W 2,474, L 39, D 1,497 | as test 89 |
 | 2026-12-03 | R0 `ed64f13`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `18e16f3` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
 | 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `18e16f3` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
+| 2026-12-03 | Search block patch 14 `80056ec`: late move reductions also reduce losing captures (test 97) | `438f4e8` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the
@@ -259,6 +260,11 @@ history, needed S5 merged and lapses with it.
 quiet) changed nothing measurable, in whole plies (test 51) or in 1/1,024 ply (test 55). The
 term returns with stage B's LMR overhaul (S7), where the other terms and S15's SPSA can retune
 the divisor together. The branches `s7a-lmr-history` and `s7a2-lmr-fractional` keep both.
+
+**Search block patch 14 is parked.** Reducing losing captures like quiets in the same place cut
+`bench` by 10.5% and nodes on 1,000 real-game positions by 5.8%, and lost Elo at STC (test 97), so
+LTC was not run. Fewer nodes did not mean more strength here. The offset was 0 plies, the first of
+the three planned; 1 and 2 were never tested. The branch is `p14-lmr-captures`.
 
 **S6 runs as a stack on one pinned base**, each step tested against the one below it: S6a on
 `base-f97fe40`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`.
