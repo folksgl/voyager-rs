@@ -363,7 +363,7 @@ locals {
 
 resource "aws_launch_template" "worker" {
   name                                 = "${local.project}-worker"
-  image_id                             = data.aws_ssm_parameter.al2023_x86_64.insecure_value
+  image_id                             = coalesce(var.worker_image, data.aws_ssm_parameter.al2023_x86_64.insecure_value)
   instance_initiated_shutdown_behavior = "terminate"
   vpc_security_group_ids               = [aws_security_group.worker.id]
   update_default_version               = true
@@ -373,6 +373,7 @@ resource "aws_launch_template" "worker" {
     params        = local.params
     bucket        = aws_s3_bucket.ob.id
     openbench_ref = var.openbench_ref
+    setup         = file("${path.module}/worker-setup.sh")
   }))
 
   iam_instance_profile {

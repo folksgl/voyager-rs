@@ -116,12 +116,13 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
   - Forgets dead machines.
   - Stops the server after 2 h with no test and no UI request.
 - **Workers** (`worker-bootstrap.sh.tftpl`):
-  - AL2023 with make, g++ (OpenBench's client requires them) and rustup stable.
-  - The OpenBench client at the pinned commit, running with `--threads $(nproc)`.
+  - They start from their own machine image: AL2023 with everything `worker-setup.sh` installs. That is
+    make and g++ (OpenBench's client requires them), Rust stable, the OpenBench client at the pinned
+    commit, fastchess and the Syzygy tables. See The workers' image, below.
+  - The client runs with `--threads $(nproc)`.
   - The GitHub token from Parameter Store, used for voyager-rs zipballs and Cargo's fetch of nnue.
   - Each worker builds every commit it tests with `make EXE=...` (voyager-rs's Makefile). Since
-    2026-12-02 that build is profile-guided (`tools/release/pgo.py`), so rustup also installs
-    `llvm-tools`. A worker launched from an older template gets it on its first build.
+    2026-12-02 that build is profile-guided (`tools/release/pgo.py`), which needs `llvm-tools`.
   - The 3-4-5-man Syzygy tables from the bucket's `syzygy/` prefix, in `/opt/syzygy`, passed to
     the client with `--syzygy` only when all 290 files arrived. Only tests that set `syzygy_wdl`
     or `syzygy_adj` (the gauntlet, `docs/gauntlet.md`) use them; the SPRT presets keep both
@@ -189,7 +190,27 @@ voyager-nnue became a pinned git dependency and the Makefile appeared.
 - **Worker zones or region:** see Choosing the region and zones.
 - **OpenBench version:** change `openbench_ref` and `openbench/config.json`'s
   `client_repo_ref` together. Upgrading the server needs a manual `git` checkout plus `migrate`
-  over SSM.
+  over SSM. Then rebuild the workers' image.
+
+## The workers' image
+
+`worker_image` in `terraform.tfvars` names it, and `ob status` shows its age. On 2026-12-03 it cut the
+time from launch to first game from 124 s to 95 s. AWS reads an image's disk slowly the first time a
+zone uses it, and such a worker starts no faster than a stock one. How long a zone stays fast isn't
+known.
+
+Rebuild it every month or two for security updates, when Voyager needs a newer Rust, and after a change
+to `worker-setup.sh` or the OpenBench version. An old image still works: the client updates itself and
+fastchess when the server asks, only more slowly.
+
+1. `ob image` builds it on a temporary machine (about 10 minutes and $0.10), and checks that Voyager
+   builds there with `main`'s bench. It keeps the new image and the one in use, at about $0.25 a month
+   each.
+2. With no test running, set `worker_image` to the new ID and run `terraform apply`. New workers use it.
+
+**If an image is bad,** set `worker_image = ""` and apply. Workers then start from stock Amazon Linux and
+install everything at boot, as the image's builder does. No image holds a secret: workers read theirs
+from Parameter Store at boot, and `ob image` refuses to save one that contains the GitHub token.
 
 ## Choosing the region and zones
 

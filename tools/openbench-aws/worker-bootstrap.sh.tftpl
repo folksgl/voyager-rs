@@ -14,11 +14,27 @@ md() { curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/la
 IID=$(md instance-id)
 param() { aws ssm get-parameter --name "${params}/$1" --with-decryption --query Parameter.Value --output text; }
 
-# OpenBench's client needs make and a C++ compiler even for a Rust engine: it builds fastchess
-# itself and checks for one at start-up.
-dnf -y -q install gcc-c++ make git python3-pip tar gzip
-pip3 install -q requests psutil py-cpuinfo zstandard
-id ob >/dev/null 2>&1 || useradd -m ob
+# The workers' image (`ob image`) has everything worker-setup.sh installs, and /etc/ob-image says so. A
+# stock machine runs it now. On the image, AWS fetches each disk block when it's first read, so read the
+# toolchain and then the Syzygy tables in the background, before the builds and the games need them.
+if [ -e /etc/ob-image ]; then
+  cat /etc/ob-image
+  (find $HOME_DIR/.rustup $HOME_DIR/.cargo /usr/libexec/gcc -type f -print0 | xargs -0 -n 16 -P 32 cat
+    find /opt/syzygy -type f -print0 | xargs -0 -n 4 -P 32 cat) >/dev/null 2>&1 &
+else
+  cat >/root/worker-setup.sh <<'SETUP'
+${setup}
+SETUP
+  for attempt in 1 2 3; do
+    BUCKET=${bucket} OPENBENCH_REF=${openbench_ref} bash /root/worker-setup.sh && break
+    if [ $attempt -eq 3 ]; then
+      echo "ob-worker: the setup failed"
+      shutdown -h now
+      exit 0
+    fi
+    sleep 10
+  done
+fi
 
 GITHUB_TOKEN=$(param github-token)
 WORKER_PW=$(param worker-password)
@@ -28,40 +44,22 @@ if [ "$GITHUB_TOKEN" = unset ]; then
   exit 0
 fi
 
-# rustup with the stable toolchain voyager-rs's rust-toolchain.toml names, and llvm-tools for the
-# Makefile's profile-guided build (tools/release/pgo.py adds it on first use if it's missing).
 # Cargo fetches nnue with the system git (voyager-rs's .cargo/config.toml), which reads the stored
-# credential.
-runuser -u ob -- bash -c '
-  set -e
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable --component llvm-tools >/dev/null
-  git config --global credential.helper store
-'
+# credential. credentials.voyager lets the client download voyager-rs zipballs.
+runuser -u ob -- env HOME=$HOME_DIR git config --global credential.helper store
 printf 'https://x-access-token:%s@github.com\n' "$GITHUB_TOKEN" >"$HOME_DIR/.git-credentials"
 chown ob:ob "$HOME_DIR/.git-credentials"
 chmod 600 "$HOME_DIR/.git-credentials"
 
-# client.py at the pinned commit downloads the rest of the client from the same commit (the
-# server's client_repo_ref). credentials.voyager lets it download voyager-rs zipballs.
-mkdir -p "$CLIENT"
-curl -fsSL "https://raw.githubusercontent.com/AndyGrant/OpenBench/${openbench_ref}/Client/client.py" -o "$CLIENT/client.py"
 printf '%s\n' "$GITHUB_TOKEN" >"$CLIENT/credentials.voyager"
 chmod 600 "$CLIENT/credentials.voyager"
 chown -R ob:ob "$CLIENT"
 
-# The 3-4-5-man Syzygy tables (290 files, 940 MB) from the bucket's syzygy/ prefix, for tests
-# that set syzygy_wdl or syzygy_adj (the list-proxy gauntlet, docs/gauntlet.md). SPRT presets keep
-# both DISABLED, so they never see the tables. The client finds them with --syzygy and reports
-# syzygy_max = 5; a worker whose copy is incomplete runs without them rather than with a partial set.
+# The client finds the tables with --syzygy and reports syzygy_max = 5. A worker whose copy is
+# incomplete runs without them rather than with a partial set.
 SYZYGY=/opt/syzygy
 SYZYGY_FLAG=
-mkdir -p $SYZYGY
-for attempt in 1 2 3; do
-  aws s3 sync "s3://${bucket}/syzygy/" $SYZYGY/ --only-show-errors && break
-  sleep 10
-done
 if [ "$(ls $SYZYGY/*.rtbw $SYZYGY/*.rtbz 2>/dev/null | wc -l)" -eq 290 ]; then
-  chmod -R a+rX $SYZYGY
   SYZYGY_FLAG="--syzygy $SYZYGY"
 else
   echo "ob-worker: incomplete Syzygy copy in $SYZYGY; running without tables"

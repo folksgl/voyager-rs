@@ -64,6 +64,12 @@ variable "worker_types" {
   }
 }
 
+variable "worker_image" {
+  description = "The workers' machine image, built by `ob image`. Empty means stock Amazon Linux, where each worker installs everything at boot: about 30 s slower, and the way back if an image is bad."
+  type        = string
+  default     = ""
+}
+
 variable "max_vcpus" {
   description = "The worker group's maximum size in vCPUs, inside the 300-vCPU Spot quota approved on 2026-11-29. The scaler's working size is openbench/scaler.json's target_vcpus."
   type        = number

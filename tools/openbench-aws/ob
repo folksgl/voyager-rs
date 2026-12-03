@@ -35,6 +35,8 @@ USAGE="usage: ob COMMAND
                   ~/chess/nnue/data/pgns) and check it; pgns ID --remove deletes the server's copy
   results [N]     the last N tests (default 5): verdict, LLR, games, pentanomial and Elo, or a
                   tune's progress and current parameter values
+  image           build a new machine image for the workers (about 10 minutes and $0.10) and print
+                  its ID; README.md, The workers' image, says when and how to switch to it
   reconfigure     re-import Voyager's engine and book configuration from S3 (after terraform apply)
   logs [UNIT]     the server's recent log: openbench (default), ob-scaler, ob-backup, bootstrap
   prices [--days N] [--types T1,T2]
@@ -66,26 +68,43 @@ server_state() {
 
 # Runs a shell command on the server through SSM and prints its output.
 on_server() {
-  local id status
-  id=$(aws ssm send-command --instance-ids "$SERVER" --document-name AWS-RunShellScript \
-    --parameters "$(jq -nc --arg c "$1" '{commands: [$c]}')" --query Command.CommandId --output text)
-  for _ in $(seq 1 120); do
-    status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+  on_instance "$SERVER" 240 "$1"
+}
+
+# The same on any instance, waiting up to SECONDS for it.
+on_instance() {
+  local instance=$1 seconds=$2 id status
+  id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript \
+    --parameters "$(jq -nc --arg c "$3" '{commands: [$c]}')" --query Command.CommandId --output text)
+  for _ in $(seq 1 $((seconds / 2))); do
+    status=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" \
       --query Status --output text 2>/dev/null || echo Pending)
     case $status in Pending | InProgress | Delayed) sleep 2 ;; *) break ;; esac
   done
-  aws ssm get-command-invocation --command-id "$id" --instance-id "$SERVER" \
+  aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" \
     --query '[StandardOutputContent, StandardErrorContent]' --output text
   [ "$status" = Success ] || die "the command ended $status"
 }
 
 wait_for_ssm() {
+  local instance=${1:-$SERVER}
   for _ in $(seq 1 60); do
-    [ "$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$SERVER" \
+    [ "$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$instance" \
       --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null)" = Online ] && return
     sleep 5
   done
-  die "the server's SSM agent never came online"
+  die "the SSM agent on $instance never came online"
+}
+
+# The launch template the workers start from, and the image in its latest version.
+worker_template() {
+  aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" --output text \
+    --query 'AutoScalingGroups[0].MixedInstancesPolicy.LaunchTemplate.LaunchTemplateSpecification.LaunchTemplateId'
+}
+
+worker_image() {
+  aws ec2 describe-launch-template-versions --launch-template-id "$(worker_template)" --versions '$Latest' \
+    --query 'LaunchTemplateVersions[0].LaunchTemplateData.ImageId' --output text
 }
 
 setup() {
@@ -167,6 +186,10 @@ status() {
     "Name=instance-state-name,Values=pending,running" \
     --query 'Reservations[].Instances[].[InstanceId, InstanceType, Placement.AvailabilityZone, LaunchTime]' \
     --output text | sed 's/^/  /'
+  aws ec2 describe-images --image-ids "$(worker_image)" --query 'Images[0].[Name, CreationDate]' --output text |
+    while read -r name created; do
+      echo "worker image: $name, $((($(date +%s) - $(date -d "$created" +%s)) / 86400)) days old"
+    done
   local start
   start=$(date -u +%Y-%m-01)
   aws ce get-cost-and-usage --region us-east-1 --time-period "Start=$start,End=$(date -u -d tomorrow +%F)" \
@@ -253,7 +276,7 @@ for line in open('/var/log/openbench/access.log', errors='replace'):
     if t < since:
         continue
     row = current.get(ip)
-    if row is None or m[3] == 'VersionRef' or t - row['last'] > 1200:
+    if row is None or m[3] == 'MatchRunnerVersionRef' or t - row['last'] > 1200:
         if row:
             show(row)
         row = current[ip] = {'ip': ip, 'start': t, 'game': 0}
@@ -621,6 +644,49 @@ PY
 runuser -u openbench -- venv/bin/python /tmp/ob-results.py $count"
 }
 
+# Builds the workers' image: worker-setup.sh on a temporary stock machine, then a snapshot of it. The
+# builder has the workers' CPU, network and role, and costs under a dollar an hour.
+image() {
+  load
+  local template subnet config command new old
+  template=$(worker_template)
+  for subnet in $(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG" \
+    --query 'AutoScalingGroups[0].VPCZoneIdentifier' --output text | tr , ' '); do
+    BUILDER=$(aws ec2 run-instances --launch-template "LaunchTemplateId=$template,Version=\$Latest" \
+      --image-id resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+      --instance-type c8a.2xlarge --subnet-id "$subnet" --instance-initiated-shutdown-behavior stop \
+      --user-data '#!/bin/true' --query 'Instances[0].InstanceId' --output text) && break
+  done
+  [ -n "${BUILDER:-}" ] || die "no zone could start a builder"
+  trap 'aws ec2 terminate-instances --instance-ids "$BUILDER" >/dev/null; echo "ob: terminated the builder $BUILDER"' EXIT
+  echo "ob: the builder is $BUILDER"
+  wait_for_ssm "$BUILDER"
+
+  config=$HERE/openbench/config.json
+  command="cloud-init status --wait >/dev/null
+export AWS_DEFAULT_REGION=$AWS_DEFAULT_REGION BAKE=1 PARAMS=$PARAMS BUCKET=$(terraform -chdir="$TFDIR" output -raw bucket)
+export OPENBENCH_REF=$(jq -r .client_repo_ref "$config")
+export FASTCHESS_URL=$(jq -r .fastchess_repo_url "$config") FASTCHESS_REF=$(jq -r .fastchess_repo_ref "$config")
+echo $(base64 -w0 <"$HERE/worker-setup.sh") | base64 -d | bash"
+  on_instance "$BUILDER" 1800 "$command"
+
+  aws ec2 stop-instances --instance-ids "$BUILDER" >/dev/null
+  aws ec2 wait instance-stopped --instance-ids "$BUILDER"
+  new=$(aws ec2 create-image --instance-id "$BUILDER" --name "voyager-ob-worker-$(date -u +%Y%m%d-%H%M)" \
+    --tag-specifications 'ResourceType=image,Tags=[{Key=project,Value=voyager-ob}]' \
+    'ResourceType=snapshot,Tags=[{Key=project,Value=voyager-ob}]' --query ImageId --output text)
+  echo "ob: saving $new"
+  aws ec2 wait image-available --image-ids "$new"
+  # Keep this one and the one in use.
+  for old in $(aws ec2 describe-images --owners self --filters 'Name=name,Values=voyager-ob-worker-*' \
+    --query 'Images[].ImageId' --output text); do
+    case $old in "$new" | "$(worker_image)") continue ;; esac
+    aws ec2 deregister-image --image-id "$old" --delete-associated-snapshots >/dev/null
+    echo "ob: deleted the old image $old"
+  done
+  echo "ob: $new is ready. To use it, set worker_image = \"$new\" in terraform.tfvars, then terraform apply."
+}
+
 reconfigure() {
   load
   [ "$(server_state)" = running ] || die "the server is stopped: ob up"
@@ -755,6 +821,7 @@ case $command in
   ui) ui ;;
   password) password ;;
   status) status ;;
+  image) image ;;
   reconfigure) reconfigure ;;
   test) test_create "$@" ;;
   tune) tune_create "$@" ;;
