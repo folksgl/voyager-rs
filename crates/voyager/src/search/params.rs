@@ -100,7 +100,7 @@ params! {
     /// Quiescence's per-move delta-pruning margin, in centipawns (CONSTANTS, D-20). A capture
     /// is skipped when the stand-pat plus the victim's SEE value plus this still can't reach
     /// alpha.
-    delta_margin: "DeltaMargin" = 259, 0..=1000;
+    delta_margin: "DeltaMargin" = 263, 0..=1000;
     /// The shallowest depth null-move pruning is tried at (D-22).
     nmp_min_depth: "NmpMinDepth" = 3, 1..=8;
     /// The null move's depth reduction at depth 0: `R = base + depth / divisor` (D-22).
@@ -114,7 +114,7 @@ params! {
     rfp_max_depth: "RfpMaxDepth" = 8, 1..=16;
     /// Reverse futility's margin per ply of depth, in centipawns: a node is cut when its
     /// static evaluation minus `margin × depth` still reaches beta (D-22).
-    rfp_margin: "RfpMargin" = 72, 10..=400;
+    rfp_margin: "RfpMargin" = 66, 10..=400;
     /// Late move reductions' constant term, in hundredths of a ply (D-22): the table entry is
     /// `base / 100 + ln(depth) × ln(moves) / (divisor / 100)`, truncated.
     lmr_base: "LmrBase" = 67, 0..=300;
@@ -135,9 +135,9 @@ params! {
     fut_max_depth: "FutMaxDepth" = 6, 1..=16;
     /// Futility pruning's constant margin, in centipawns (D-22): a node's quiet moves are
     /// skipped when its static evaluation plus `base + margin × depth` still can't reach alpha.
-    fut_base: "FutBase" = 106, 0..=500;
+    fut_base: "FutBase" = 99, 0..=500;
     /// Futility pruning's margin per ply of depth, in centipawns (D-22).
-    fut_margin: "FutMargin" = 80, 10..=400;
+    fut_margin: "FutMargin" = 76, 10..=400;
     /// The shallowest depth at which a node with no table move is searched a ply shallower
     /// (D-22, internal iterative reductions).
     iir_min_depth: "IirMinDepth" = 4, 2..=16;
@@ -148,10 +148,10 @@ params! {
     se_depth_margin: "SeDepthMargin" = 3, 1..=8;
     /// The singular search's margin below the table score, in centipawns per ply of depth
     /// (D-22): the move is singular when no other reaches `score - margin × depth`.
-    se_margin: "SeMargin" = 3, 0..=10;
+    se_margin: "SeMargin" = 2, 0..=10;
     /// How far below the singular beta, in centipawns, the singular search must fail for the
     /// table move to be extended two plies instead of one (D-22, S6b). Non-PV nodes only.
-    se_double_margin: "SeDoubleMargin" = 20, 0..=200;
+    se_double_margin: "SeDoubleMargin" = 19, 0..=200;
     /// How many double extensions one path may take (D-22, S6b). A count, frozen in SPSA like
     /// the depth thresholds.
     se_double_limit: "SeDoubleLimit" = 6, 0..=16;
