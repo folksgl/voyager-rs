@@ -303,6 +303,7 @@ impl<'a> Searcher<'a> {
         self.abort_allowed = depth > 1;
         self.aborted = false;
         self.root_best = None;
+        self.td.root_move_nodes.fill(0);
         let depth = i32::try_from(depth).unwrap_or(i32::MAX);
         self.root_depth = depth;
 
@@ -369,10 +370,13 @@ impl<'a> Searcher<'a> {
             if self.aborted {
                 return 0;
             }
+            let move_nodes = self.td.nodes - move_start;
+            // Summed over the iteration's aspiration passes.
+            self.td.root_move_nodes[i] += move_nodes;
             if score > best_score {
                 best_score = score;
                 if score > alpha {
-                    self.best_move_nodes = self.td.nodes - move_start;
+                    self.best_move_nodes = move_nodes;
                     self.td.pv.update(0, m);
                     self.root_best = Some((m, self.td.pv.line(0).get(1).copied()));
                     if score >= beta {

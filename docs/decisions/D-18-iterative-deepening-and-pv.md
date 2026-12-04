@@ -33,6 +33,12 @@ MultiPV is an additive change rather than a search rewrite.
 The table lives in D-24's heap-allocated `ThreadData`, **not** on the search stack (see INVARIANTS;
 size in CONSTANTS).
 
+**Amended 2026-12-03: the root's other moves are ordered by node count (search block patch 21).** The
+root searched the last iteration's best move first and left the others in generation order. They now
+follow by the nodes the last iteration searched under each, most first, summed over its aspiration
+passes: a move that was expensive to refute came closest to being best. The counts live in
+`ThreadData`. On 3,000 real-game positions at depth 11 the node count doesn't move (−0.4% ± 1.1%).
+
 ## Why
 
 - Walking D-19's table from the root to recover the PV needs no bookkeeping at all, which is its

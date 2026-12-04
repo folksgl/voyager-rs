@@ -115,6 +115,9 @@ pub struct ThreadData {
     /// Nodes searched in the current search. Counts only moves that passed `is_legal`
     /// (INVARIANT 10).
     pub(crate) nodes: u64,
+    /// The nodes the current iteration searched under each root move, by the move's place in the
+    /// root's list (D-18). They order the next iteration's root moves.
+    pub(crate) root_move_nodes: [u64; MoveList::CAPACITY],
     /// Successful tablebase probes in the current search (S7.4).
     pub(crate) tbhits: u64,
     /// The deepest ply reached in the current search.
@@ -187,6 +190,7 @@ impl ThreadData {
             refresh_cache: RefreshCache::new(),
             plies: (0..=MAX_PLY).map(|_| PlyMoves::new()).collect(),
             nodes: 0,
+            root_move_nodes: [0; MoveList::CAPACITY],
             tbhits: 0,
             seldepth: 0,
             delta_pruning: true,

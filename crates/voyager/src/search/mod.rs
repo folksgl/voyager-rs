@@ -45,6 +45,7 @@ mod thread_data;
 mod time;
 mod tt;
 
+use std::cmp::Reverse;
 use std::time::Duration;
 
 pub use draw::draw_score;
@@ -224,7 +225,7 @@ fn iterative_deepening(
                 best,
                 ponder: pv.get(1).copied(),
             };
-            promote(&mut root_moves, best);
+            order_root(&mut root_moves, &td.root_move_nodes, best);
         }
         report(&Report {
             depth,
@@ -293,18 +294,18 @@ fn tablebase_root(
     shared.syzygy?.probe_root(root)
 }
 
-/// Moves `best` to the front of `moves`, keeping the others in order: the next iteration
-/// searches the last one's best move first (D-18).
-fn promote(moves: &mut MoveList, best: Move) {
-    if moves.as_slice().first() == Some(&best) {
-        return;
-    }
+/// Orders `moves` for the next iteration (D-18): `best`, the last one's best move, then the others
+/// by the nodes it searched under each, most first. `nodes` is indexed as `moves` is. Moves with
+/// equal counts keep their order.
+fn order_root(moves: &mut MoveList, nodes: &[u64; MoveList::CAPACITY], best: Move) {
+    let searched = moves.as_slice();
+    let mut order: [usize; MoveList::CAPACITY] = std::array::from_fn(|i| i);
+    let order = &mut order[..searched.len()];
+    // The index makes every key distinct, so the unstable sort, which allocates nothing, is stable.
+    order.sort_unstable_by_key(|&i| (searched[i] != best, Reverse(nodes[i]), i));
     let mut reordered = MoveList::new();
-    reordered.push(best);
-    for &m in moves.as_slice() {
-        if m != best {
-            reordered.push(m);
-        }
+    for &i in order.iter() {
+        reordered.push(searched[i]);
     }
     *moves = reordered;
 }
@@ -1043,13 +1044,29 @@ mod tests {
     }
 
     #[test]
-    fn promote_moves_the_best_move_first_and_keeps_the_rest_in_order() {
-        let mut moves = root_moves(&Position::startpos(), &[]);
-        let before = moves.as_slice().to_vec();
-        promote(&mut moves, before[5]);
-        let mut expected = vec![before[5]];
-        expected.extend(before.iter().copied().filter(|&m| m != before[5]));
-        assert_eq!(moves.as_slice(), expected.as_slice());
+    fn the_root_is_ordered_best_move_first_then_by_nodes() {
+        // The moves with nodes under them, the best move, and the places the first moves came from.
+        type Case<'a> = (&'a [(usize, u64)], usize, &'a [usize]);
+        let before = root_moves(&Position::startpos(), &[]).as_slice().to_vec();
+        let cases: [Case<'_>; 4] = [
+            // Equal counts keep their order.
+            (&[], 5, &[5, 0, 1, 2, 3, 4, 6, 7]),
+            (&[], 0, &[0, 1, 2, 3]),
+            // The most nodes first, and the best move before them whatever its count.
+            (&[(5, 10), (3, 70), (9, 900)], 5, &[5, 9, 3, 0, 1, 2, 4, 6]),
+            (&[(7, 40), (2, 40), (0, 1)], 4, &[4, 2, 7, 0, 1, 3]),
+        ];
+        for (counts, best, expected) in cases {
+            let mut nodes = [0; MoveList::CAPACITY];
+            for &(i, count) in counts {
+                nodes[i] = count;
+            }
+            let mut moves = root_moves(&Position::startpos(), &[]);
+            order_root(&mut moves, &nodes, before[best]);
+            let expected: Vec<Move> = expected.iter().map(|&i| before[i]).collect();
+            assert_eq!(moves.len(), before.len());
+            assert_eq!(&moves.as_slice()[..expected.len()], expected.as_slice());
+        }
     }
 
     #[test]
