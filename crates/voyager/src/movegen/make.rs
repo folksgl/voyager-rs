@@ -30,7 +30,7 @@
 //! ```
 //!
 //! Unmake toggles nothing. It puts the pieces back with the `_unhashed` primitives, which keep
-//! the bitboards, mailbox and counts but leave the keys alone, then restores all three keys
+//! the bitboards, mailbox and counts but leave the keys alone, then restores every key
 //! from [`Undo`] (D-9, amended 2026-12-02). The keys are right only if the pieces went back
 //! exactly, and debug builds check that at every ply: `assert_consistent` recomputes each key
 //! from the board, which turns "the inverse bugs make/unmake invites are silent" (D-9) into a
@@ -38,8 +38,8 @@
 
 use crate::board::castling::UPDATE_MASK;
 use crate::board::{
-    CastlingRights, Color, File, Key, MaterialKey, PawnKey, Piece, PieceKind, Position, Rank,
-    Restored, Square,
+    CastlingRights, Color, File, Key, MaterialKey, NonPawnKey, PawnKey, Piece, PieceKind, Position,
+    Rank, Restored, Square,
 };
 
 use super::{Move, MoveFlag};
@@ -89,12 +89,14 @@ pub struct Undo {
     pawn_key: PawnKey,
     /// The material key before the move.
     material_key: MaterialKey,
+    /// Each colour's non-pawn key before the move.
+    non_pawn_keys: [NonPawnKey; 2],
     /// The piece the move took off the board, if any.
     captured: Option<Piece>,
 }
 
 // rec 3.4: the per-ply cost of the recursion is a number worth pinning rather than estimating.
-const _: () = assert!(size_of::<Undo>() <= 32);
+const _: () = assert!(size_of::<Undo>() <= 48);
 
 /// The square a rook stands on and moves to for `flag`, on `rank`.
 pub(crate) fn castling_rook_squares(flag: MoveFlag, rank: Rank) -> (Square, Square) {
@@ -134,6 +136,7 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
     let key = position.key();
     let pawn_key = position.pawn_key();
     let material_key = position.material_key();
+    let non_pawn_keys = position.non_pawn_keys();
 
     let piece = position.piece_at(from);
     debug_assert!(
@@ -148,6 +151,7 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
             key,
             pawn_key,
             material_key,
+            non_pawn_keys,
             captured: None,
         };
     };
@@ -230,6 +234,7 @@ pub fn make_move(position: &mut Position, m: Move) -> Undo {
         key,
         pawn_key,
         material_key,
+        non_pawn_keys,
         captured,
     }
 }
@@ -293,10 +298,11 @@ pub fn unmake_move(position: &mut Position, m: Move, undo: Undo) {
         key: undo.key,
         pawn_key: undo.pawn_key,
         material_key: undo.material_key,
+        non_pawn_keys: undo.non_pawn_keys,
     });
 
     // The restored keys are right only if the pieces went back exactly: debug builds recompute
-    // all three from the board and compare, at every ply of every perft and search.
+    // all of them from the board and compare, at every ply of every perft and search.
     #[cfg(debug_assertions)]
     position.assert_consistent();
 }

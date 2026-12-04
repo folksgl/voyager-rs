@@ -1,7 +1,10 @@
 //! A full chess position: piece placement plus the state FEN's other five fields carry.
 
 use super::shift::{east, north, north_east, north_west, south, south_east, south_west, west};
-use super::{Bitboard, CastlingRights, Color, Key, MaterialKey, PawnKey, Piece, PieceKind, Square};
+use super::{
+    Bitboard, CastlingRights, Color, Key, MaterialKey, NonPawnKey, PawnKey, Piece, PieceKind,
+    Square,
+};
 
 /// Offset of the colorless piece-kind bitboards within [`Position::piece_bb`].
 const KIND_BASE: usize = 2;
@@ -126,6 +129,8 @@ pub struct Position {
     pawn_key: PawnKey,
     /// The material key, maintained incrementally.
     material_key: MaterialKey,
+    /// Each colour's non-pawn key, maintained incrementally.
+    non_pawn_keys: [NonPawnKey; 2],
     /// How many of each kind each side has, indexed by colour then kind.
     material_counts: [[u8; 6]; 2],
 }
@@ -141,6 +146,7 @@ pub(crate) struct Restored {
     pub(crate) key: Key,
     pub(crate) pawn_key: PawnKey,
     pub(crate) material_key: MaterialKey,
+    pub(crate) non_pawn_keys: [NonPawnKey; 2],
 }
 
 impl Position {
@@ -159,6 +165,7 @@ impl Position {
             key: EMPTY_KEY,
             pawn_key: PawnKey::EMPTY,
             material_key: MaterialKey::EMPTY_BOARD,
+            non_pawn_keys: [NonPawnKey::EMPTY; 2],
             material_counts: [[0; 6]; 2],
         }
     }
@@ -213,13 +220,13 @@ impl Position {
     /// The Zobrist and material updates live here rather than in make/unmake, and that is the
     /// design decision the rest of S1.7 rests on: every construction path in the crate —
     /// [`Position::startpos`], the FEN parser, the EPD parser — reaches a position through
-    /// `put`, so all three keys and the material counts come out right with no second code
+    /// `put`, so every key and the material counts come out right with no second code
     /// path and no "remember to refresh" step for a future caller to forget.
     pub(crate) fn put(&mut self, square: Square, piece: Piece) {
         self.put_with::<true>(square, piece);
     }
 
-    /// [`Position::put`], leaving the three keys alone: for unmake, which restores them whole
+    /// [`Position::put`], leaving the keys alone: for unmake, which restores them whole
     /// with [`Position::restore`].
     pub(crate) fn put_unhashed(&mut self, square: Square, piece: Piece) {
         self.put_with::<false>(square, piece);
@@ -237,9 +244,7 @@ impl Position {
         let count = self.material_counts[piece.color.index()][piece.kind.index()];
         if HASH {
             self.key = self.key.toggle_piece(piece, square);
-            if piece.kind == PieceKind::Pawn {
-                self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
-            }
+            self.toggle_structure(piece, square);
             self.material_key = self
                 .material_key
                 .toggle_count(piece, count)
@@ -275,11 +280,17 @@ impl Position {
             return;
         }
         self.key = self.key.toggle_piece(piece, from).toggle_piece(piece, to);
+        self.toggle_structure(piece, from);
+        self.toggle_structure(piece, to);
+    }
+
+    /// Adds or removes `piece` on `square` in the pawn key or its colour's non-pawn key.
+    fn toggle_structure(&mut self, piece: Piece, square: Square) {
         if piece.kind == PieceKind::Pawn {
-            self.pawn_key = self
-                .pawn_key
-                .toggle_pawn(piece.color, from)
-                .toggle_pawn(piece.color, to);
+            self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
+        } else {
+            let key = &mut self.non_pawn_keys[piece.color.index()];
+            *key = key.toggle_piece(piece, square);
         }
     }
 
@@ -314,9 +325,7 @@ impl Position {
         let next = count.saturating_sub(1);
         if HASH {
             self.key = self.key.toggle_piece(piece, square);
-            if piece.kind == PieceKind::Pawn {
-                self.pawn_key = self.pawn_key.toggle_pawn(piece.color, square);
-            }
+            self.toggle_structure(piece, square);
             self.material_key = self
                 .material_key
                 .toggle_count(piece, count)
@@ -416,6 +425,11 @@ impl Position {
     #[must_use]
     pub const fn material_key(&self) -> MaterialKey {
         self.material_key
+    }
+
+    /// Each colour's non-pawn key, indexed by colour.
+    pub(crate) const fn non_pawn_keys(&self) -> [NonPawnKey; 2] {
+        self.non_pawn_keys
     }
 
     /// How many pieces of `kind` `color` has.
@@ -575,6 +589,7 @@ impl Position {
         self.key = state.key;
         self.pawn_key = state.pawn_key;
         self.material_key = state.material_key;
+        self.non_pawn_keys = state.non_pawn_keys;
     }
 }
 
@@ -768,15 +783,16 @@ impl Position {
 
 /// D-10's obligation: every incrementally maintained field can be recomputed from scratch.
 impl Position {
-    /// All four derived fields, recomputed from the mailbox alone.
+    /// Every derived field, recomputed from the mailbox alone.
     ///
     /// The mailbox is the source of truth here rather than the bitboards, so this is genuinely
     /// independent of the path make/unmake takes: that path is a sequence of XOR toggles, this
     /// is a walk. `assert_consistent` compares the two.
     #[cfg(debug_assertions)]
-    fn derived_state(&self) -> (Key, PawnKey, MaterialKey, [[u8; 6]; 2]) {
+    fn derived_state(&self) -> (Key, PawnKey, [NonPawnKey; 2], MaterialKey, [[u8; 6]; 2]) {
         let mut key = Key::EMPTY;
         let mut pawn_key = PawnKey::EMPTY;
+        let mut non_pawn_keys = [NonPawnKey::EMPTY; 2];
         let mut counts = [[0u8; 6]; 2];
 
         for square in Square::ALL {
@@ -786,6 +802,9 @@ impl Position {
             key = key.toggle_piece(piece, square);
             if piece.kind == PieceKind::Pawn {
                 pawn_key = pawn_key.toggle_pawn(piece.color, square);
+            } else {
+                let key = &mut non_pawn_keys[piece.color.index()];
+                *key = key.toggle_piece(piece, square);
             }
             counts[piece.color.index()][piece.kind.index()] += 1;
         }
@@ -798,7 +817,8 @@ impl Position {
             key = key.toggle_en_passant_file(file);
         }
 
-        (key, pawn_key, MaterialKey::from_counts(counts), counts)
+        let material_key = MaterialKey::from_counts(counts);
+        (key, pawn_key, non_pawn_keys, material_key, counts)
     }
 
     /// Checks every redundant and incremental field against a from-scratch recompute.
@@ -837,9 +857,10 @@ impl Position {
             "a square is occupied by both colours"
         );
 
-        let (key, pawn_key, material_key, counts) = self.derived_state();
+        let (key, pawn_key, non_pawn_keys, material_key, counts) = self.derived_state();
         assert_eq!(self.key, key, "the main key is stale");
         assert_eq!(self.pawn_key, pawn_key, "the pawn key is stale");
+        assert_eq!(self.non_pawn_keys, non_pawn_keys, "a non-pawn key is stale");
         assert_eq!(self.material_key, material_key, "the material key is stale");
         assert_eq!(
             self.material_counts, counts,

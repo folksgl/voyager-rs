@@ -19,4 +19,5 @@ pub use piece::{Color, Piece, PieceKind};
 pub(crate) use position::Restored;
 pub use position::{LegalityRule, Position};
 pub use square::{File, Rank, Square};
+pub(crate) use zobrist::NonPawnKey;
 pub use zobrist::{Key, MaterialKey, PawnKey};
