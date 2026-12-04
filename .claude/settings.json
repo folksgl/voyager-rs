@@ -47,9 +47,7 @@
     ],
     "deny": [
       "Edit(./Cargo.lock)",
-      "Edit(./target/**)",
-      "Read(./.env)",
-      "Read(./target/**)"
+      "Read(./.env)"
     ],
     "additionalDirectories": [
       "../reference"
