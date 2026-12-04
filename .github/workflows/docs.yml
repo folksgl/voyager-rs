@@ -1,0 +1,20 @@
+name: Docs
+
+# ci.yml leaves out changes to documents, so the decision records get their own quick check.
+on:
+  push:
+    branches: [main]
+    paths: ['docs/decisions/**']
+  pull_request:
+    paths: ['docs/decisions/**']
+
+permissions:
+  contents: read
+
+jobs:
+  decisions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: decision records are consistent
+        run: python3 docs/decisions/build_index.py --check
