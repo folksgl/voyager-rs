@@ -36,7 +36,7 @@ wiki refs without writing; CI runs it). Records name the build items (`S6.4`, �
 implemented them; those are history, and git log has the details.
 
 The parent `chess/` is not a git repo — nothing there is recoverable, so move rather than delete.
-Its other git repos are `nnue/` (the net and the `voyager-nnue` crate) and `papers/nnue-pytorch/`.
+`../CLAUDE.md` describes its other projects.
 The **position corpus** (D-43): real-game and random-playout positions with python-chess's legal
 moves, built by `../training/position_corpus`. Its 10,000-row sample is
 `crates/voyager/tests/data/position-corpus.tsv`, checked by `tests/position_corpus.rs`. Rebuild
@@ -49,6 +49,8 @@ gone, and the corpus replaced them.)
 - Cargo features (`pext`, `tune`, `stats`) are declared once, in `crates/voyager/Cargo.toml`, and used as `#[cfg(feature = ...)]`. There is no feature chain to forward.
 - `unsafe_code = "forbid"`, `missing_docs = "warn"`, `clippy::pedantic = "warn"` are workspace-wide — every public item needs a doc comment. `crates/voyager-sys` restates them with `unsafe_code = "deny"` and item-scoped allows, each block under a `// SAFETY:` comment.
 - Errors: `thiserror` enums in the library, `anyhow` only in `src/main.rs`. No `unwrap` outside `#[cfg(test)]`.
+- Several Claude sessions can share this repo. Work in a worktree under `.worktrees/`. Don't force-push, or
+  move a branch that another worktree has checked out.
 - Specs are vendored in `docs/fen.md` and `docs/uci.md` — consult them rather than recalling the protocol.
 - Chess Programming Wiki pages (a curated subset) are in `../reference/`. The `chess-wiki` skill indexes them; consult it rather than recalling engine techniques. The decision records' `refs:` cite the full wiki, and most of those pages aren't in the subset (D-42's `Win_at_Chess.md`, for one). Fetch those from chessprogramming.org.
 - Doc examples compile as an **external** consumer: write `voyager::notation::fen::parse`, never `crate::`. Ordinary code in the same file uses `crate::`/`super::`.
