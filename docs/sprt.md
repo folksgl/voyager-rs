@@ -150,21 +150,21 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-02 | Speed batch 3 `3c13cd3`: P2.5 quiets generated when the picker reaches them, P7.1 a reduced move's check test reads the checkers only; both bench-identical, about 1.044× nps (test 78) | `42754f6` (pinned) | nonreg `[−10, 0]` | 2320 | +5.1 ± 6.7 | +3.02 | **H1** (pass) | 6× c8a Spot |
 | 2026-12-02 | Speed batch 4 `7e15e2b`: P4.2 voyager-nnue `78d1deb`'s update kernel compiled for a move's row counts, P6.1 profile-guided OpenBench and release builds; both bench-identical, about 1.22× nps (test 79) | `b4fbf45` (pinned) | nonreg `[−10, 0]` | 1,336 | +12.0 ± 8.9 | +3.31 | **H1** (pass) | 6× c8a Spot |
 | 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
-| 2026-12-02 | A.1: `main`'s engine `81015d8` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `8bbdf9f` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
+| 2026-12-02 | A.1: `main`'s engine `670282d` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `8bbdf9f` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
 | 2026-12-02 | A.1 at LTC, 40+0.4, Hash 64 (test 90) | as test 89 | none: 4,000 fixed games | 4,010 | +244.8 ± 8.4 | — | W 2,474, L 39, D 1,497 | as test 89 |
-| 2026-12-03 | R0 `ed64f13`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `18e16f3` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
-| 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `18e16f3` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
-| 2026-12-03 | Search block patch 14 `80056ec`: late move reductions also reduce losing captures (test 97) | `438f4e8` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 4 `de32c2b`: late moves reduced 2 plies more at expected cut nodes (test 98) | `668fb28` (pinned) | gain `[0, 10]` | 6,218 | +5.4 ± 4.3 | +3.01 | **H1** (pass) | Spot workers |
-| 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `668fb28` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
-| 2026-12-03 | Search block patch 8 `cd71e41`: the improving flag in reverse futility and late move pruning (test 101) | `e6e4778` (pinned) | gain `[0, 10]` | 6,920 | −0.3 ± 4.0 | −3.21 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 10 `a284ea4`: futility pruning of quiets at their own depth (test 102) | `070ec4e` (pinned) | gain `[0, 10]` | 7,576 | −0.3 ± 4.0 | −3.48 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 21 `c0d117c`: root moves ordered by node counts (test 103) | `c2b0464` (pinned) | gain `[0, 10]` | 7,218 | −0.5 ± 4.0 | −3.63 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | S4 `b60b7cc`: non-pawn correction history (test 104) | `0019c0b` (pinned) | gain `[0, 10]` | 2,266 | +11.0 ± 7.3 | +3.12 | **H1** (pass) | Spot workers |
-| 2026-12-03 | S4 `b60b7cc`: non-pawn correction history, at LTC (test 105) | `0019c0b` (pinned) | gain `[0, 10]` | 6,164 | −0.4 ± 3.6 | −3.05 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | R0 `a600378`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `96d1b05` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
+| 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `96d1b05` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
+| 2026-12-03 | Search block patch 14 `15f57c5`: late move reductions also reduce losing captures (test 97) | `4994ba5` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 4 `078bc24`: late moves reduced 2 plies more at expected cut nodes (test 98) | `23e68aa` (pinned) | gain `[0, 10]` | 6,218 | +5.4 ± 4.3 | +3.01 | **H1** (pass) | Spot workers |
+| 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `23e68aa` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
+| 2026-12-03 | Search block patch 8 `52809c6`: the improving flag in reverse futility and late move pruning (test 101) | `191ebaa` (pinned) | gain `[0, 10]` | 6,920 | −0.3 ± 4.0 | −3.21 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 10 `b6847c7`: futility pruning of quiets at their own depth (test 102) | `c3e94b3` (pinned) | gain `[0, 10]` | 7,576 | −0.3 ± 4.0 | −3.48 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 21 `0614aba`: root moves ordered by node counts (test 103) | `5a1e92f` (pinned) | gain `[0, 10]` | 7,218 | −0.5 ± 4.0 | −3.63 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | S4 `180c642`: non-pawn correction history (test 104) | `ebeb3f1` (pinned) | gain `[0, 10]` | 2,266 | +11.0 ± 7.3 | +3.12 | **H1** (pass) | Spot workers |
+| 2026-12-03 | S4 `180c642`: non-pawn correction history, at LTC (test 105) | `ebeb3f1` (pinned) | gain `[0, 10]` | 6,164 | −0.4 ± 3.6 | −3.05 | **H0** (fail; parked) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
-- **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the
+- **What played.** Both sides are pinned branches: `base-670282d`, `main`'s engine when the
   roadmap was revised (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
   7,271,965). Each was built by its own Makefile, so `main`'s side is profile-guided, as releases
   are, and v1.0.0's is plain.

@@ -106,7 +106,7 @@ Voyager's own level.
 
 ## Results
 
-Main `002d06a` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
+Main `ba7b62f` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 
 | List | Voyager | From akimbo 1.0.0 | From Stockfish 19 | v1.0.0 was |
 | --- | --- | --- | --- | --- |
@@ -129,7 +129,7 @@ Main `002d06a` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 
 ## Runs
 
-### 2026-12-02: main `002d06a` (bench 6,722,040), branch `gauntlet-002d06a`
+### 2026-12-02: main `ba7b62f` (bench 6,722,040), branch `gauntlet-ba7b62f`
 
 | Test | Purpose | Opponent | TC | Hash | Games | Result |
 | --- | --- | --- | --- | --- | --- | --- |

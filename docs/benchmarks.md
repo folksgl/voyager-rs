@@ -198,13 +198,13 @@ twice Stockfish's count.
 
 | Commit | `bench` | × Stockfish | EBF, depths 4–12 | Seldepth | Change |
 | --- | --- | --- | --- | --- | --- |
-| `81015d8` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
-| `ed64f13` | 6,522,585 | 6.59 | 1.735 | 22.5 | R0: the six centipawn margins at their SPSA values. |
-| `de32c2b` | 6,485,777 | 6.56 | 1.733 | 22.2 | Patch 4: late moves reduced more at expected cut nodes. |
+| `670282d` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
+| `a600378` | 6,522,585 | 6.59 | 1.735 | 22.5 | R0: the six centipawn margins at their SPSA values. |
+| `078bc24` | 6,485,777 | 6.56 | 1.733 | 22.2 | Patch 4: late moves reduced more at expected cut nodes. |
 
-### Tree shape at `81015d8` (2026-12-02)
+### Tree shape at `670282d` (2026-12-02)
 
-`compare.py --stats` on `e9dab69`, whose search is `81015d8`'s. These replace `perf-profile`'s
+`compare.py --stats` on `86e3b80`, whose search is `670282d`'s. These replace `perf-profile`'s
 v1.0.0 figures, which predate S3, S4, S6 and three nets.
 
 | Metric | Value | Note |
