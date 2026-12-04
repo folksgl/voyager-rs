@@ -136,3 +136,6 @@ pinned at 32 bytes or less, an NNUE accumulator is about a kilobyte, and updatin
 weights, which `movegen` cannot reach without inverting the module layering. The accumulator stack
 lives in D-24's `ThreadData`. Search advances it next to `make_move` and pops it next to
 `unmake_move`, and neither signature changes.
+
+**Amended 2026-12-03: `Undo` is pinned at 48 bytes, up from 32.** It saves D-11's two non-pawn keys
+with the other three, because unmake restores every key rather than toggling it back.

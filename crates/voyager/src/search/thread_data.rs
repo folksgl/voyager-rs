@@ -10,7 +10,7 @@
 
 use super::MAX_PLY;
 use super::Params;
-use super::correction::PawnCorrection;
+use super::correction::CorrectionHistory;
 use super::ordering::{ButterflyHistory, ContinuationHistory, Killers, Packed};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
@@ -152,10 +152,13 @@ pub struct ThreadData {
     /// Whether the main search extends a singular table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) singular_extensions: bool,
+    /// Whether the non-pawn tables correct the static evaluation (D-22, S4). Always on in play. They
+    /// change a search's value, so the minimax test turns them off.
+    pub(crate) non_pawn_correction: bool,
     /// Butterfly history (D-21), learned across searches until `ucinewgame`.
     pub(crate) history: ButterflyHistory,
-    /// Pawn correction history (D-22, S4), learned across searches until `ucinewgame`.
-    pub(crate) pawn_correction: PawnCorrection,
+    /// Correction history (D-22, S4), learned across searches until `ucinewgame`.
+    pub(crate) correction: CorrectionHistory,
     /// Continuation history (D-21, S3), learned across searches until `ucinewgame`.
     pub(crate) continuation: ContinuationHistory,
     /// The [`piece_to`](super::ordering::piece_to) of the move played at each ply of the
@@ -199,8 +202,9 @@ impl ThreadData {
             futility_pruning: true,
             internal_iterative_reductions: true,
             singular_extensions: true,
+            non_pawn_correction: true,
             history: ButterflyHistory::new(),
-            pawn_correction: PawnCorrection::new(),
+            correction: CorrectionHistory::new(),
             continuation: ContinuationHistory::new(),
             played: vec![None; MAX_PLY + 1].into_boxed_slice(),
             killers: Killers::new(),
@@ -229,7 +233,7 @@ impl ThreadData {
     pub fn clear(&mut self) {
         self.new_search();
         self.history.clear();
-        self.pawn_correction.clear();
+        self.correction.clear();
         self.continuation.clear();
     }
 

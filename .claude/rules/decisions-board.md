@@ -35,7 +35,7 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   `is_pseudo_legal` they are free functions `movegen::make_move(&mut Position, Move) -> Undo` and
   `movegen::unmake_move(&mut Position, Move, Undo)`, in `movegen/make.rs` (D-9 amended, D-5).
   What lives here is what they reach for: `put`/`remove`/`move_piece` and the state setters,
-  which maintain the three keys and the material counts themselves, and
+  which maintain the Zobrist keys and the material counts themselves, and
   `Position::assert_consistent`. Unmake puts the pieces back through their `_unhashed` variants
   and `Position::restore` sets the saved keys and state from `Undo`; the debug recompute is what
   checks the keys now (D-9's 2026-12-02 amendment).

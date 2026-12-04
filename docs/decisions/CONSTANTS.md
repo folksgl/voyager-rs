@@ -40,7 +40,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 2,568 B / ply | A `MoveList` (`[Move; 256]` and its length) + `[i64; 256]` of packed keys, `MAX_PLY + 1` of them in heap `ThreadData` (~645 KiB a thread) | D-15 |
 | 8 MiB | Explicit `stack_size` for spawned search threads (Rust's default is 2 MiB) | D-24 |
 | ~32 KB / thread | Butterfly history | D-21 |
-| 128 KB / thread | Pawn correction history: 2 × 16,384 `i32` entries in 1/256 cp, indexed by side to move and the pawn key's low 14 bits; a correction is at most ±64 cp, and an update weighs `depth + 1` (at most 16) parts in 256 (S4) | D-22 |
+| 192 KB / thread | Correction history: three tables of 2 × 16,384 `i16` entries in 1/256 cp, indexed by side to move and the low 14 bits of the pawn key or of one colour's non-pawn key; an entry is at most ±64 cp, and an update weighs `depth + 1` (at most 16) parts in 256 (S4) | D-22 |
 | ~2.4 MB / thread | Continuation history, `[previous piece][previous to][piece][to]` as `i32`, read at one and two plies (S3) | D-21 |
 | 2 bytes | Mailbox element, `Option<Piece>` via a `PieceKind` niche — 128 B, two cache lines | D-6 |
 | 256 | Move-list bound (pseudo-legal; the quoted 218 is the *legal* maximum and not the relevant bound) | D-15 |
@@ -70,6 +70,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 3 | `SeDepthMargin`: how much shallower than the node a lower-bound or exact table entry may be and still be tested for a singular extension (S6.8); `tune`, 1–8 | D-22 |
 | 19 cp | `SeDoubleMargin`: a non-PV node's table move is extended two plies, not one, when the singular search fails more than this below the singular beta (S6b, 20 until R0); `tune`, 0–200 | D-22 |
 | 6 | `SeDoubleLimit`: the most double extensions one path from the root may take (S6b); `tune`, 0–16, frozen in SPSA like the depth thresholds | D-22 |
+| 80 / 128 | `CorrPawn`: the part of the pawn correction table's entry added to the static evaluation (S4; in full until the non-pawn tables); `tune`, 0–256 | D-22 |
+| 71 / 128 | `CorrNonPawn`: the same for each of the two non-pawn tables (S4); `tune`, 0–256 | D-22 |
 | 2 × depth | Singular margin, in centipawns: the table move is extended by a ply when a search of the node without it, at `(depth − 1) / 2`, can't reach the table score minus this. `SeMargin` (2 per ply, `tune` 0–10; 3 from S7.2 until R0) (S6.8) | D-22 |
 | 0 | The depth quiescence stores in the transposition table | D-19, D-20 |
 | 16,384 | `HISTORY_MAX`: gravity keeps every butterfly-history entry within ±16,384 (S4.7); a `tune` parameter from stage 6 | D-21 |

@@ -837,7 +837,7 @@ impl<'a> Searcher<'a> {
 
         let check_info = CheckInfo::new(&self.pos);
         // The node's raw static evaluation, out of check: the table's, if it has one (D-19). The
-        // table keeps it raw. Search prunes on it corrected for the pawn structure (S4).
+        // table keeps it raw. Search prunes on it corrected by correction history (S4).
         let raw_eval = if check_info.in_check() {
             None
         } else if tt_eval.is_some() {
@@ -847,7 +847,7 @@ impl<'a> Searcher<'a> {
             self.td.stats.count(Event::EvalComputed);
             Some(self.evaluate(ply))
         };
-        let static_eval = raw_eval.map(|raw| self.td.pawn_correction.correct(&self.pos, raw));
+        let static_eval = raw_eval.map(|raw| self.corrected(raw));
         if !pv_node
             && !singular_search
             && let Some(static_eval) = static_eval
@@ -1112,7 +1112,18 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
-    /// Trains pawn correction history (S4) on a finished node out of check, whose `raw` and
+    /// `raw`, the position's raw static evaluation, corrected by correction history (S4).
+    fn corrected(&self, raw: i32) -> i32 {
+        let ThreadData {
+            correction,
+            params,
+            non_pawn_correction,
+            ..
+        } = &*self.td;
+        correction.correct(&self.pos, raw, *params, *non_pawn_correction)
+    }
+
+    /// Trains correction history (S4) on a finished node out of check, whose `raw` and
     /// `corrected` evaluations were the node's, when its best move was quiet (or there was
     /// none) and the score is outside the mate and tablebase bands. A fail-high trains only if
     /// it is above the corrected evaluation, a fail-low only if below: each proves the
@@ -1143,9 +1154,7 @@ impl<'a> Searcher<'a> {
             best_score <= alpha && best_score >= corrected
         };
         if quiet && !uninformative && best_score.abs() < TB_WIN_IN_MAX_PLY {
-            self.td
-                .pawn_correction
-                .update(&self.pos, raw, best_score, depth);
+            self.td.correction.update(&self.pos, raw, best_score, depth);
         }
     }
 
@@ -1204,15 +1213,15 @@ impl<'a> Searcher<'a> {
         let (mut best_score, stand_pat, raw_stand_pat) = if in_check {
             (-INFINITE, None, None)
         } else {
-            // The table's raw evaluation if it has one, as in `negamax` (D-19), corrected for
-            // the pawn structure (S4). The table keeps it raw.
+            // The table's raw evaluation if it has one, as in `negamax` (D-19), corrected
+            // by correction history (S4). The table keeps it raw.
             let raw = if let Some(raw) = tt_entry.and_then(|hit| hit.static_eval) {
                 raw
             } else {
                 self.td.stats.count(Event::QEvalComputed);
                 self.evaluate(ply)
             };
-            let static_eval = self.td.pawn_correction.correct(&self.pos, raw);
+            let static_eval = self.corrected(raw);
             alpha = alpha.max(static_eval);
             (static_eval, Some(static_eval), Some(raw))
         };

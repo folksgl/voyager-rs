@@ -33,7 +33,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-8† | [Square mapping and bit ordering](D-08-square-mapping-bit-ordering.md) | Little-Endian Rank-File behind the Square newtype, with named direction-shift helpers |
 | D-9† | [Make/unmake vs. copy-make](D-09-make-unmake.md) | Make/unmake against a single mutated Position; the irreversible state is a linear per-ply Undo token |
 | D-10→ | [What is maintained incrementally](D-10-incremental-state.md) | Zobrist keys and per-kind material counts incremental; no PST accumulator, the NNUE accumulator is search-owned |
-| D-11† | [Zobrist key design](D-11-zobrist-key-design.md) | Three 64-bit keys (main, pawn, material) from a fixed-seed const fn PRNG at compile time |
+| D-11† | [Zobrist key design](D-11-zobrist-key-design.md) | 64-bit keys (main, pawn, material, non-pawn per colour) from a fixed-seed const fn PRNG at compile time |
 
 ## C. Move generation and representation
 

@@ -157,6 +157,11 @@ params! {
     /// How many double extensions one path may take (D-22, S6b). A count, frozen in SPSA like
     /// the depth thresholds.
     se_double_limit: "SeDoubleLimit" = 6, 0..=16;
+    /// The pawn correction table's weight, in 128ths (D-22, S4): the part of its entry added to the
+    /// static evaluation.
+    corr_pawn: "CorrPawn" = 80, 0..=256;
+    /// Each non-pawn correction table's weight, in 128ths (D-22, S4).
+    corr_non_pawn: "CorrNonPawn" = 71, 0..=256;
     /// The soft time limit, in percent of the base allocation `remaining / 20 + increment / 2`
     /// (D-31): no iteration starts past it.
     tm_soft_pct: "TmSoftPct" = 60, 20..=100;

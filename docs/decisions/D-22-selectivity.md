@@ -194,6 +194,19 @@ solves 253/300 at 200k nodes, and the null-move suite still solves.
 It passed STC (+5.4 ± 4.3, test 98) and LTC (+4.6 ± 3.7, test 99). WAC solves 258/300 at 200k
 nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M, so its budget became 93M (D-42).
 
+**Amended 2026-12-03: correction history also looks at the pieces other than pawns (S4).** Two more
+tables, one per colour, learn the same error as the pawn table, indexed by where that colour's other
+pieces stand (D-11's non-pawn keys). The same nodes train all three.
+- **The correction is a weighted sum,** since all three estimate the same error: 80/128 of the pawn
+  entry (`CorrPawn`) and 71/128 of each non-pawn entry (`CorrNonPawn`).
+- **The weights are a least-squares fit,** not a guess: 120 self-played games at depth 13, with the
+  tables kept between moves, on nodes with exact scores. On the half of the games left out of the
+  fit, the squared error of the corrected evaluation against the search's score falls 16.5%.
+- **Cost:** 1.3% more instructions per node.
+
+Nodes on 3,000 real-game positions at depth 11 fall 1.4% ± 1.2%. WAC solves 253/300, and every
+null-move position is solved within its budget.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

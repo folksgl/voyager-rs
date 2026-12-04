@@ -563,6 +563,7 @@ mod tests {
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
             td.singular_extensions = false;
+            td.non_pawn_correction = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
             let expected = minimax(
@@ -947,6 +948,7 @@ mod tests {
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
             td.singular_extensions = false;
+            td.non_pawn_correction = false;
             let run = run_with(
                 &fen::parse(&fen).unwrap(),
                 &to_depth(6),
