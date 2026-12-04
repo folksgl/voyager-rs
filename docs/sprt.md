@@ -159,6 +159,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `668fb28` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
 | 2026-12-03 | Search block patch 8 `cd71e41`: the improving flag in reverse futility and late move pruning (test 101) | `e6e4778` (pinned) | gain `[0, 10]` | 6,920 | −0.3 ± 4.0 | −3.21 | **H0** (fail; parked) | Spot workers |
 | 2026-12-03 | Search block patch 10 `a284ea4`: futility pruning of quiets at their own depth (test 102) | `070ec4e` (pinned) | gain `[0, 10]` | 7,576 | −0.3 ± 4.0 | −3.48 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 21 `c0d117c`: root moves ordered by node counts (test 103) | `c2b0464` (pinned) | gain `[0, 10]` | 7,218 | −0.5 ± 4.0 | −3.63 | **H0** (fail; parked) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-81015d8`, `main`'s engine when the
