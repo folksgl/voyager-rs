@@ -194,6 +194,19 @@ solves 253/300 at 200k nodes, and the null-move suite still solves.
 It passed STC (+5.4 ± 4.3, test 98) and LTC (+4.6 ± 3.7, test 99). WAC solves 258/300 at 200k
 nodes. zugzwang.004 now needs 73.8M nodes, up from 28.6M, so its budget became 93M (D-42).
 
+**Amended 2026-12-03: futility pruning also looks at each quiet's own depth (search block patch
+10).** The node-level test asks whether a quiet could reach alpha from the node's depth. Late quiets
+are searched several plies shallower, so the same margins are now also applied to each picked quiet
+at its estimated depth:
+- **The estimate.** The node's depth, less the late move reduction table's entry, plus the quiet's
+  history over `FutHistDiv`, never below 0. It is tried below `FutMoveDepth`.
+- **One skip ends the quiets.** The picker takes quiets in history order, so once one is futile
+  every later one is too. They are dropped together, as futility and late move pruning drop them.
+- **Exempt.** The killers, whose keys hold no history. The node's own guards apply too.
+
+Nodes on 1,000 real-game positions at depth 11 fall 2.8% ± 1.7%. WAC solves 251/300 at 200k nodes.
+zugzwang.004 now needs 191.6M nodes, up from 73.8M.
+
 ## Rejected
 
 - **Building selectivity alongside the baseline search** — faster to a strong-looking engine, and it

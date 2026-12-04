@@ -562,6 +562,7 @@ mod tests {
             td.late_move_pruning = false;
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
+            td.move_futility = false;
             td.singular_extensions = false;
             let run = run_with(&root, &to_depth(DEPTH), &Signals::new(), td);
             assert_eq!(run.depths, vec![1, 2], "{fen}");
@@ -834,6 +835,16 @@ mod tests {
     }
 
     #[test]
+    fn move_futility_shrinks_the_tree() {
+        let switch = |td: &mut ThreadData, on| td.move_futility = on;
+        let (with, without) = (
+            shrink_nodes(7, true, switch),
+            shrink_nodes(7, false, switch),
+        );
+        assert!(with < without, "{with} vs {without}");
+    }
+
+    #[test]
     fn futility_pruning_shrinks_the_tree() {
         let switch = |td: &mut ThreadData, on| td.futility_pruning = on;
         let (with, without) = (
@@ -946,6 +957,7 @@ mod tests {
             td.late_move_pruning = false;
             td.futility_pruning = false;
             td.internal_iterative_reductions = false;
+            td.move_futility = false;
             td.singular_extensions = false;
             let run = run_with(
                 &fen::parse(&fen).unwrap(),

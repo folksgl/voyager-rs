@@ -92,6 +92,8 @@ named! {
         FutilityDrop,
         /// A node dropped its remaining quiets to late move pruning.
         LmpDrop,
+        /// A node dropped its remaining quiets because the picked one was futile at its own depth.
+        MoveFutilityDrop,
         /// One generated quiet dropped by either. Quiets never generated aren't counted.
         QuietDropped,
         /// A picked move failed `is_legal`.

@@ -56,6 +56,7 @@
 //! bounds the whole node applies inside it: no table cutoff, no reverse futility, null move or
 //! internal iterative reduction, and no store.
 
+use std::ops::Range;
 use std::time::Instant;
 
 use super::draw::{FIFTY_MOVE_PLIES, insufficient_material};
@@ -658,6 +659,66 @@ impl<'a> Searcher<'a> {
         futility(static_eval?, depth, self.td.params).filter(|&value| value <= alpha)
     }
 
+    /// Futility pruning of one quiet move (D-22): [`move_futility`]'s value, if the picked quiet
+    /// `m`, whose ordering key is `key`, is futile at the depth it would be searched to. `alpha`
+    /// is the node's, and `searched` the legal moves searched there. A killer has no history to
+    /// estimate with, so it is never skipped this way.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the node's state, read once per picked quiet"
+    )]
+    fn move_futile(
+        &self,
+        m: Move,
+        key: ordering::Packed,
+        depth: i32,
+        searched: usize,
+        alpha: i32,
+        pv_node: bool,
+        static_eval: Option<i32>,
+    ) -> Option<i32> {
+        let params = self.td.params;
+        if !self.td.move_futility
+            || !self.td.futility_pruning
+            || pv_node
+            || alpha.abs() >= TB_WIN_IN_MAX_PLY
+            || !ordering::is_quiet(m)
+        {
+            return None;
+        }
+        let history = ordering::quiet_history(key)?;
+        let reduction = self.td.reductions.get(depth, searched + 1);
+        move_futility(static_eval?, depth - reduction, history, params)
+            .filter(|&value| value <= alpha)
+    }
+
+    /// Drops every quiet move still to be picked at `ply`, `left` in its list, and returns the
+    /// list's new end. `quiets` says whether the rest were generated yet. Also returns whether a
+    /// move other than `excluded` was dropped. Quiets not generated yet are dropped too, and are
+    /// looked for only when `needed`: when the answer can raise the score.
+    fn drop_quiets(
+        &mut self,
+        ply: usize,
+        left: Range<usize>,
+        quiets: Quiets,
+        staged: [Move; 3],
+        excluded: Move,
+        needed: bool,
+    ) -> (usize, bool) {
+        let PlyMoves { list, keys } = &mut self.td.plies[ply];
+        let (moves, keys) = (
+            &mut list.as_mut_slice()[left.clone()],
+            &mut keys[left.clone()],
+        );
+        let (kept, mut skipped) = ordering::drop_quiets(moves, keys, excluded);
+        let end = left.start + kept;
+        self.td.stats.add(Event::QuietDropped, left.end - end);
+        if needed && !skipped && quiets == Quiets::Ungenerated {
+            skipped = ordering::quiet_left(&self.pos, list, staged, excluded);
+        }
+        (end, skipped)
+    }
+
     /// Internal iterative reductions (D-22): [`internal_iterative_reduction`]'s plies, if this
     /// search uses it.
     fn internal_iterative_reduction(&self, depth: i32, tt_move: Option<Move>) -> i32 {
@@ -949,30 +1010,20 @@ impl<'a> Searcher<'a> {
                     && (futile.is_some() || prune_limit.is_some_and(|limit| legal >= limit))
                 {
                     quiets_dropped = true;
-                    let PlyMoves { list, keys } = &mut self.td.plies[ply];
-                    let moves = &mut list.as_mut_slice()[i..end];
-                    let (kept, mut skipped) =
-                        ordering::drop_quiets(moves, &mut keys[i..end], excluded);
-                    let reason = if futile.is_some() {
+                    self.td.stats.count(if futile.is_some() {
                         Event::FutilityDrop
                     } else {
                         Event::LmpDrop
-                    };
-                    self.td.stats.count(reason);
-                    self.td.stats.add(Event::QuietDropped, end - (i + kept));
-                    end = i + kept;
+                    });
+                    let raising = futile.filter(|&futility| futility > best_score);
+                    let skipped;
+                    (end, skipped) =
+                        self.drop_quiets(ply, i..end, quiets, staged, excluded, raising.is_some());
                     // Fail-soft, as delta pruning (D-20): a skipped quiet could reach at most this.
-                    // Quiets not generated yet are skipped too, and are looked for only when the
-                    // answer can raise the score.
-                    if let Some(futility) = futile
-                        && futility > best_score
+                    if let Some(futility) = raising
+                        && skipped
                     {
-                        if !skipped && quiets == Quiets::Ungenerated {
-                            skipped = ordering::quiet_left(&self.pos, list, staged, excluded);
-                        }
-                        if skipped {
-                            best_score = futility;
-                        }
+                        best_score = futility;
                     }
                     // No quiet is left for the picker to key or generate.
                     quiets = Quiets::Keyed;
@@ -991,6 +1042,29 @@ impl<'a> Searcher<'a> {
                         let picked =
                             ordering::pick_bulk(&self.pos, &history, moves, keys, i, &mut quiets);
                         if let Some(m) = picked {
+                            let key = keys[i];
+                            // A quiet futile at the depth it would be searched to. The picker takes
+                            // quiets in history order, so every later one is futile too, and they
+                            // all go together, this one included. The guards are the node's own.
+                            if !quiets_dropped
+                                && best_score > -TB_WIN_IN_MAX_PLY
+                                && let Some(futility) = self.move_futile(
+                                    m,
+                                    key,
+                                    depth,
+                                    legal,
+                                    alpha,
+                                    pv_node,
+                                    static_eval,
+                                )
+                            {
+                                quiets_dropped = true;
+                                self.td.stats.count(Event::MoveFutilityDrop);
+                                (end, _) =
+                                    self.drop_quiets(ply, i..end, quiets, staged, excluded, false);
+                                best_score = best_score.max(futility);
+                                continue;
+                            }
                             break m;
                         }
                     } else if quiets != Quiets::Ungenerated {
@@ -1478,6 +1552,15 @@ fn futility(static_eval: i32, depth: i32, params: Params) -> Option<i32> {
     Some(static_eval + params.fut_base() + params.fut_margin() * depth)
 }
 
+/// Futility pruning of one quiet move (D-22): [`futility`]'s value at the depth the move would be
+/// searched to, `reduced`, plus a ply per `FutHistDiv` of `history`. `None` unless that estimate is
+/// below `FutMoveDepth`. The arithmetic is `i32` (INVARIANT 24).
+fn move_futility(static_eval: i32, reduced: i32, history: i32, params: Params) -> Option<i32> {
+    let lmr_depth = (reduced + history / params.fut_hist_div()).max(0);
+    (lmr_depth < params.fut_move_depth())
+        .then(|| static_eval + params.fut_base() + params.fut_margin() * lmr_depth)
+}
+
 /// Singular extensions (D-22): the singular search's beta, `SeMargin` centipawns per ply of
 /// `depth` below the table score. The arithmetic is `i32` (INVARIANT 24).
 fn singular_beta(tt_score: i32, depth: i32, params: Params) -> i32 {
@@ -1783,6 +1866,36 @@ mod tests {
         let depth = Params::default().iir_min_depth();
         assert_eq!(stored_depths(true), [depth - 1, depth]);
         assert_eq!(stored_depths(false), [depth, depth]);
+    }
+
+    #[test]
+    fn a_quiet_is_futile_at_its_own_depth() {
+        let params = Params::default();
+        let (base, margin) = (params.fut_base(), params.fut_margin());
+        let (limit, div) = (params.fut_move_depth(), params.fut_hist_div());
+        let value = |lmr_depth: i32| Some(base + margin * lmr_depth);
+        // (depth after the reduction, history, expected value over the static evaluation)
+        let cases = [
+            (3, 0, value(3)),
+            // History moves the estimate by whole plies, and never below 0.
+            (3, div, value(4)),
+            (3, div - 1, value(3)),
+            (3, -div, value(2)),
+            (0, -3 * div, value(0)),
+            (-2, 0, value(0)),
+            // At the limit or past it, the move is always tried.
+            (limit - 1, 0, value(limit - 1)),
+            (limit, 0, None),
+            (limit - 1, div, None),
+            (limit, -div, value(limit - 1)),
+        ];
+        for (reduced, history, expected) in cases {
+            assert_eq!(
+                move_futility(0, reduced, history, params),
+                expected,
+                "{reduced} {history}"
+            );
+        }
     }
 
     #[test]

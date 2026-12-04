@@ -133,6 +133,11 @@ params! {
     lmp_base: "LmpBase" = 5, 1..=20;
     /// Late move pruning's growth with depth, in hundredths of a move per depth squared (D-22).
     lmp_scale: "LmpScale" = 120, 25..=400;
+    /// Futility pruning skips a quiet move whose estimated depth after late move reductions is
+    /// below this (D-22). At 0 it never skips one by itself.
+    fut_move_depth: "FutMoveDepth" = 7, 0..=16;
+    /// How much of a quiet's history adds a ply to that estimate (D-22).
+    fut_hist_div: "FutHistDiv" = 8192, 1024..=32768;
     /// The deepest depth futility pruning is tried at (D-22).
     fut_max_depth: "FutMaxDepth" = 6, 1..=16;
     /// Futility pruning's constant margin, in centipawns (D-22): a node's quiet moves are

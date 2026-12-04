@@ -65,6 +65,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 6 | `LmpMaxDepth`: the deepest depth late move pruning is tried at (S6.5); `tune`, 1–16 | D-22 |
 | 99 + 76 × depth | Futility margin, in centipawns: a non-PV node out of check, with alpha outside the mate and tablebase bands, whose static eval plus this is at or below alpha skips its quiet moves once something searched isn't a forced loss, each raising the fail-soft score to that value: `FutBase` (99, `tune` 0–500) and `FutMargin` (76 per ply, `tune` 10–400), both 100 until S7.2, 106 and 80 until R0 (S6.6) | D-22 |
 | 6 | `FutMaxDepth`: the deepest depth futility pruning is tried at (S6.6); `tune`, 1–16 | D-22 |
+| 7 | `FutMoveDepth`: futility pruning skips a picked quiet, and every quiet after it, when its estimated depth after late move reductions is below this (search block patch 10); `tune`, 0–16, 0 never | D-22 |
+| history / 8,192 | `FutHistDiv`: the plies a quiet's history adds to that estimate (search block patch 10); `tune`, 1,024–32,768 | D-22 |
 | 4 | `IirMinDepth`: the shallowest depth at which a node with no table move is searched one ply shallower, after reverse futility and null move (internal iterative reductions, S6.7); `tune`, 2–16 | D-22 |
 | 6 | `SeMinDepth`: the shallowest depth at which the table move is tested for a singular extension, below twice the iteration's depth (S6.8; 8 until S6d); `tune`, 4–16 | D-22 |
 | 3 | `SeDepthMargin`: how much shallower than the node a lower-bound or exact table entry may be and still be tested for a singular extension (S6.8); `tune`, 1–8 | D-22 |

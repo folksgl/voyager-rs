@@ -81,6 +81,14 @@ pub(super) fn is_losing_tactical(packed: Packed) -> bool {
     (floor(BAD_TACTICAL)..floor(BAD_TACTICAL / 2)).contains(&packed)
 }
 
+/// The history score a picked quiet's key holds, or `None` for the table move and the killers,
+/// whose keys hold none. Only for a quiet: read at its index after the pick.
+pub(super) fn quiet_history(packed: Packed) -> Option<i32> {
+    (packed < floor(KILLER))
+        .then(|| i32::try_from(packed >> 8).ok())
+        .flatten()
+}
+
 /// The history bonus for a cutoff found at `depth` (INVARIANT 22): `16 × depth²`, capped at
 /// [`HISTORY_BONUS_MAX`]. A move that failed to cut is penalized by the same amount.
 pub(crate) fn history_bonus(depth: i32) -> i32 {
@@ -535,6 +543,25 @@ mod tests {
             .copied()
             .find(|m| m.to_string() == uci)
             .unwrap_or_else(|| panic!("{uci} is not generated"))
+    }
+
+    #[test]
+    fn a_quiets_history_is_read_from_its_key() {
+        let cases = [
+            (0, Some(0)),
+            (1, Some(1)),
+            (-1, Some(-1)),
+            (3 * HISTORY_MAX, Some(3 * HISTORY_MAX)),
+            (-3 * HISTORY_MAX, Some(-3 * HISTORY_MAX)),
+            (KILLER, None),
+            (KILLER + 1, None),
+            (TT_MOVE, None),
+        ];
+        for (key, expected) in cases {
+            for index in [0, 100, 255] {
+                assert_eq!(quiet_history(pack(key, index)), expected, "{key} {index}");
+            }
+        }
     }
 
     #[test]

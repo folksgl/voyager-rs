@@ -149,6 +149,10 @@ pub struct ThreadData {
     /// Whether the main search reduces a node with no table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) internal_iterative_reductions: bool,
+    /// Whether futility pruning also skips quiets one at a time, at the depth each would be searched
+    /// to (D-22). Always on in play. It can change a search's value, so the minimax test turns it
+    /// off.
+    pub(crate) move_futility: bool,
     /// Whether the main search extends a singular table move by a ply (D-22). Always on in
     /// play. It can change a search's value, so the minimax test turns it off.
     pub(crate) singular_extensions: bool,
@@ -198,6 +202,7 @@ impl ThreadData {
             late_move_pruning: true,
             futility_pruning: true,
             internal_iterative_reductions: true,
+            move_futility: true,
             singular_extensions: true,
             history: ButterflyHistory::new(),
             pawn_correction: PawnCorrection::new(),
