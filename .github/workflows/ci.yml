@@ -1,9 +1,12 @@
 name: CI
 
+# Only when something the build or the tests read has changed. docs.yml checks the decision records.
 on:
   push:
     branches: [main]
+    paths: ['**', '!**.md', '!docs/**', '!.claude/**', '!perf-profile/**', '!tools/**', 'tools/release/**']
   pull_request:
+    paths: ['**', '!**.md', '!docs/**', '!.claude/**', '!perf-profile/**', '!tools/**', 'tools/release/**']
 
 env:
   CARGO_TERM_COLOR: always

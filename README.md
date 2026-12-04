@@ -150,7 +150,7 @@ GitHub Actions runs D-40's two perft tiers, D-42's smoke suites and D-45's relea
 
 | Tier | Workflow | What runs |
 | ---- | -------- | --------- |
-| Per push and pull request | `ci.yml` | fmt; the invariant greps; the decision-record and licence checks; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build; D-42's smoke suites |
+| Per push and pull request that changes code | `ci.yml` | fmt; the invariant greps; the decision-record and licence checks; clippy; `cargo test` (T0, and both differentials over the committed corpus sample); the depth-5 suite and the D1–D5 random-game fuzz under `--profile perft`; a release build; D-42's smoke suites |
 | Nightly, 08:00 UTC, or by hand | `nightly.yml` | the suite to depth 6; both differentials over the full corpus; the authoritative run (checked, ray walk, debug assertions, depths 1–5) |
 | A pushed `v*` tag, or by hand (dry run) | `release.yml` | the release binaries and source tarball, each checked against the tag's `Bench:` line (`docs/releasing.md`) |
 
