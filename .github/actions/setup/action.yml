@@ -1,32 +1,11 @@
-name: Set up voyager-rs and access to nnue
+name: Set up voyager-rs
 description: >
-  Lets Cargo fetch the private nnue repo, whose voyager-nnue crate Cargo.toml pins by commit, then
-  installs the toolchain and the build cache. Call it after checking voyager-rs out into
+  Installs the toolchain and the build cache. Call it after checking voyager-rs out into
   `voyager-rs/`.
-
-inputs:
-  nnue-ssh-key:
-    description: The private half of nnue's read-only deploy key (the NNUE_DEPLOY_KEY secret).
-    required: true
 
 runs:
   using: composite
   steps:
-    # The nnue source stays private: only this read-only deploy key can fetch it, and it never
-    # enters voyager-rs's history. Cargo fetches through the system git
-    # (`net.git-fetch-with-cli` in .cargo/config.toml), so rewriting the HTTPS URL that
-    # Cargo.toml names to SSH lets the deploy key do the fetch.
-    - name: Deploy key for nnue
-      shell: bash
-      env:
-        NNUE_KEY: ${{ inputs.nnue-ssh-key }}
-      run: |
-        mkdir -p ~/.ssh
-        printf '%s\n' "$NNUE_KEY" > ~/.ssh/nnue_deploy
-        chmod 600 ~/.ssh/nnue_deploy
-        ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
-        git config --global core.sshCommand "ssh -i ~/.ssh/nnue_deploy -o IdentitiesOnly=yes"
-        git config --global url."ssh://git@github.com/folksgl/nnue".insteadOf "https://github.com/folksgl/nnue"
     - uses: dtolnay/rust-toolchain@stable
       with:
         components: rustfmt, clippy

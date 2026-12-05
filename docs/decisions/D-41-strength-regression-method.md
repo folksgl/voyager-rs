@@ -86,8 +86,8 @@ test in 946 games. `docs/sprt.md` records both.
 ## Amendment 2026-11-29: tighter bounds, long time controls, a higher cap, a spend guard
 
 **Amended 2026-11-29: the top-200 bounds apply, LTC presets exist, and the cap rises.** Two
-things happened: v1.0.0 measured about 3304 on CCRL Blitz (`docs/roadmap.md` § 2), and the
-project now has a budget of $X in total from 2026-11-30 (D-1).
+things happened: v1.0.0 measured about 3304 on CCRL Blitz
+(`docs/gauntlet.md`), and the project now has a spending limit (D-1).
 
 - **Bounds.** CONSTANTS' tightening schedule applies inside the top 200, and Voyager's rating
   places it at about page rank 190. So the gain bounds become `[0, 10]` and the non-regression
@@ -109,9 +109,8 @@ project now has a budget of $X in total from 2026-11-30 (D-1).
   on (`docs/sprt.md`'s Hardware column). `openbench/Voyager.json` and `docs/sprt.md` hold the
   current value: a c8a.12xlarge's depth-12 `bench` under full load.
 - **A spend guard.** The scaler keeps a ledger of worker vCPU-hours, priced at $0.012, about 13%
-  above the Spot average. It holds the fleet at 0 past $X in a month or $X in total, which
-  leaves room for about $X of fixed costs. The OpenBench budget alarm rises from $X to $X a
-  month, and still only sends email.
+  above the Spot average. It holds the fleet at 0 past a monthly or a total cap
+  (`openbench/scaler.json`). The OpenBench budget alarm still only sends email.
 - **Unchanged:**
   - the book;
   - adjudication;

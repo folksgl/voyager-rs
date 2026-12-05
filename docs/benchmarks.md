@@ -163,7 +163,7 @@ Rows before the resize are at depth 6 and compare only with each other.
 
 ## Selectivity against Stockfish 19
 
-The search block's yardstick (`docs/roadmap.md` § 3.4b and § 5): how many nodes Voyager searches
+The search block's yardstick: how many nodes Voyager searches
 on `bench`'s own setup, against Stockfish 19. The target is a `bench` of at most **1,978,562**,
 twice Stockfish's count.
 
@@ -198,13 +198,13 @@ twice Stockfish's count.
 
 | Commit | `bench` | × Stockfish | EBF, depths 4–12 | Seldepth | Change |
 | --- | --- | --- | --- | --- | --- |
-| `670282d` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
-| `a600378` | 6,522,585 | 6.59 | 1.735 | 22.5 | R0: the six centipawn margins at their SPSA values. |
-| `078bc24` | 6,485,777 | 6.56 | 1.733 | 22.2 | Patch 4: late moves reduced more at expected cut nodes. |
+| `cae8d87` | 6,722,040 | 6.79 | 1.743 | 21.4 | Before the search block. Stockfish: EBF 1.539, seldepth 17.8. From this depth-4 count, the target needs EBF 1.496. |
+| `05c5584` | 6,522,585 | 6.59 | 1.735 | 22.5 | R0: the six centipawn margins at their SPSA values. |
+| `f828e66` | 6,485,777 | 6.56 | 1.733 | 22.2 | Patch 4: late moves reduced more at expected cut nodes. |
 
-### Tree shape at `670282d` (2026-12-02)
+### Tree shape at `cae8d87` (2026-12-02)
 
-`compare.py --stats` on `86e3b80`, whose search is `670282d`'s. These replace `perf-profile`'s
+`compare.py --stats` on `9d1d582`, whose search is `cae8d87`'s. These replace `perf-profile`'s
 v1.0.0 figures, which predate S3, S4, S6 and three nets.
 
 | Metric | Value | Note |
@@ -259,7 +259,7 @@ script also runs `perf stat` on each side's `bench`. Instructions retired are de
 fixed binary (±0.00% over runs), so they show changes far below the ~1% wall-clock noise. They
 sit beside the median and never replace it. Cycles are as noisy as the clock.
 
-The starting point, `01f4e4e` (S6d's engine with net `v1a-40`): **4.459 s** median (9 runs, spread
+The starting point, `8733858` (S6d's engine with net `v1a-40`): **4.459 s** median (9 runs, spread
 3.2%, load 0.38), 53,116 M instructions, 21,196 M cycles and 146.7 M branch misses. That is
 about 6,740 instructions and 2,690 cycles per node.
 

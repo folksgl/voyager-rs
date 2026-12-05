@@ -12,7 +12,7 @@ on:
 env:
   CARGO_TERM_COLOR: always
   # The full corpus, built by ../training/position_corpus and uploaded as a release asset
-  # (`gzip -n -9`). To refresh it, see README.md's "Continuous integration".
+  # (`gzip -n -9`). To refresh it, see docs/development.md's "Continuous integration".
   CORPUS_TAG: corpus-2026-11-26
   CORPUS_SHA256: ab2985c0cd3f59c4c3934a330cb1b90e4701f525d2c0f34c6c34447d27c33504
 
@@ -61,8 +61,6 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
-        with:
-          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       # Every suite case to the deepest depth it has a count for: depth 6 for all but
       # `underpromo`, which stops at 5. Bulk mode, magics.
       - name: perft suite to depth 6
@@ -95,7 +93,5 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
-        with:
-          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - name: authoritative perft (checked, ray walk, debug assertions)
         run: cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk

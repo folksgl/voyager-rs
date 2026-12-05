@@ -48,8 +48,6 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
-        with:
-          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
@@ -88,10 +86,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: voyager-rs
-      # `cargo vendor` fetches voyager-nnue from the private nnue repo.
+      # `cargo vendor` fetches voyager-nnue from the nnue repo.
       - uses: ./voyager-rs/.github/actions/setup
-        with:
-          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - uses: actions/setup-python@v7
         with:
           python-version: "3.15"

@@ -152,6 +152,8 @@ def notices(packages: list[dict]) -> str:
         "",
         f"The NNUE network is Voyager's own, licensed {provenance['net']['license']}. It was trained on",
         "positions from " + "; and from ".join(origins) + ".",
+        *(f"It contains information from {s['origin']}, which is made available under the licence "
+          f"{s['license']} (https://opendatacommons.org/licenses/odbl/1-0/)." for s in data.get("sources", []) if "license" in s),
         "Its full provenance is in PROVENANCE.json, beside this file.",
         "",
     ]

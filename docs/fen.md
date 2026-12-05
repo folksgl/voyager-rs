@@ -1,6 +1,8 @@
 # Forsyth–Edwards Notation (FEN) — Specification
 
 Source: https://en.wikipedia.org/wiki/Forsyth%E2%80%93Edwards_Notation
+(adapted from Wikipedia, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/);
+this document is under the same licence)
 
 This document is written as an implementable specification: every rule below is
 stated so that a validator can decide it from the input string alone, or from the

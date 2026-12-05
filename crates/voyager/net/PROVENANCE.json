@@ -251,7 +251,7 @@
   },
   "trainer": {
     "checkpoint": {
-      "dir": "/home/folksgl/chess/nnue/checkpoints/k1m/k1m-80",
+      "dir": "checkpoints/k1m/k1m-80",
       "superbatch": 80
     },
     "commit": "c004ebf04025edf91c6ccac47e72d561062a46b5",

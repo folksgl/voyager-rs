@@ -96,7 +96,7 @@ Records amended to match: D-1, D-2, D-4, D-5, D-9, D-10, D-24, D-26, D-27, D-29,
 D-43.
 
 **Amended 2026-12-02: king buckets (arch 2) are allowed under the same split.**
-- The net project is building arch 2, crate 0.2.0 (`nnue/docs/PLAN-nnue-strength.md` §7.4, N5a).
+- The net project is building arch 2, crate 0.2.0.
   Arch 1's 768 mirrored inputs gain 8 king buckets on the mirrored half-board. The accumulator
   stays 512 wide, and the net file grows from about 0.8 MB to 6.3 MB.
 - The interface doesn't change. `feature_index` and `needs_refresh` already take the king square

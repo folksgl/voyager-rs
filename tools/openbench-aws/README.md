@@ -66,7 +66,7 @@ archive only once the workload is finished, so split a large run into several wo
 fetch each as it ends. `ob pgns ID --remove` then frees the server's 16 GB disk.
 `nnue-tools pgn` turns the archive into training records (`~/chess/nnue/docs/TRAINING.md`).
 
-**A spending stop for one run.** `ob budget 55` holds the workers at 0 once the fleet has spent $X
+**A spending stop for one run.** `ob budget USD` holds the workers at 0 once the fleet has spent that much
 from that moment. Set it before a long run. The server enforces it, so it works while your PC
 sleeps (a local monitor didn't, on 2026-12-03). It clears itself when the queue empties, and `ob budget
 off` removes it. `ob status` shows it.
@@ -103,9 +103,8 @@ status` shows the server, the workers and this month's cost. `ob down` stops eve
       `price_vcpu_h`: $0.020 since 2026-12-03, for the wider mix of pools. Spot hours that AWS
       reclaims in their first hour are free, so this overstates the bill when evictions are common.
       Raise it if Cost Explorer shows prices above it.
-    - It holds the workers at 0 once the month reaches `monthly_cap_usd` ($X), or the total
-      since `window_start` reaches `window_cap_usd` ($X: the $X budget less about $X of
-      fixed costs, which the ledger can't see; `docs/roadmap.md` section 6).
+    - It holds the workers at 0 once the month reaches `monthly_cap_usd`, or the total since
+      `window_start` reaches `window_cap_usd`. Fixed costs, which the ledger can't see, come on top.
     - A held test stays queued and doesn't keep the server awake.
     - `ob status` prints the ledger next to Cost Explorer's figure.
     - To spend past a cap, raise it in `scaler.json` deliberately, then `terraform apply` and
@@ -168,7 +167,7 @@ The stack holds:
 - the worker launch template and Auto Scaling group;
 - S3 for the configuration and backups;
 - Parameter Store entries for the admin, worker and GitHub secrets;
-- a $X/month budget alarm on `project=voyager-ob` (email only, at 50/80/100% actual and 100%
+- a monthly budget alarm on `project=voyager-ob` (email only, at 50/80/100% actual and 100%
   forecast; the scaler's guard is what stops the fleet).
 
 Voyager can be built by OpenBench only from commits after 2026-11-28, which is when

@@ -14,7 +14,7 @@ The profile decides how code is laid out, inlined and branched, never what it co
 `bench` prints the same node count as a plain `cargo build --release` (INVARIANT 37).
 
 The CPU baseline is `RUSTFLAGS` when that is set, and replaces .cargo/config.toml's as it would
-for cargo (README.md, "Building"); otherwise it is the config's, D-2's x86-64-v3. The profile
+for cargo (docs/development.md, "Building"); otherwise it is the config's, D-2's x86-64-v3. The profile
 flags are added to it. A build this machine can't run (x86-64-v4 without AVX-512) is profiled
 with an instrumented build on the baseline instead.
 

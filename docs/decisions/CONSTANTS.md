@@ -102,7 +102,7 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | 100,000 pairs | SPRT cap: the scaler finishes a test at 200,000 games without a verdict and it is reported as inconclusive (`openbench/scaler.json`). Amended 2026-11-29 from 20,000 pairs | D-41 |
 | ~8s + 0.08s, Hash 16 | STC self-play time control, adjudication on | D-41 |
 | 40s + 0.4s, Hash 64 | LTC self-play time control (`ltc`, `ltc-nonreg`; `smp-ltc` at Threads=4, Hash 256), the same bounds and adjudication. Added 2026-11-29 | D-41 |
-| $X a month, $X in total | The scaler's spend caps (`openbench/scaler.json`), with fleet time priced at $0.012/vCPU-h: the $X budget from 2026-11-30, less about $X of fixed costs the scaler can't see. Added 2026-11-29 | D-41, D-1 |
+| `openbench/scaler.json`'s spend caps | A monthly cap and a total one, with fleet time priced per vCPU-hour. Added 2026-11-29 | D-41, D-1 |
 | 8-move balanced book | Supplied by the *harness*, never by the engine (D-32): `8moves_v3.pgn`, 34,700 openings, kept in the workspace's `books/` and never committed; source and SHA-256 in `docs/sprt.md` | D-41 |
 | draw: move 40+, 8 moves within 10 cp; resign: 3 moves at 600 cp, both sides agreeing | Self-play adjudication thresholds (`examples/sprt.rs`) | D-41 |
 | 50 positions | `bench` set: game row 1 and every 140th after it, from the committed corpus sample's real-game rows, pinned in `src/bench.rs`, searched to depth 12 (`bench::DEPTH`; 6 until version 0.2.0) in a 16 MiB table (`bench::HASH_MB`) cleared before each position | D-39 |

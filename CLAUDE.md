@@ -2,7 +2,7 @@
 
 A UCI chess engine: **one crate**, `crates/voyager`, with a lib target and the `voyager` bin
 target. Its only `unsafe` code is the leaf package `crates/voyager-sys` (INVARIANT 1). See
-README.md for the module map. Version 1.0.0 is released (`CHANGELOG.md`); work now goes through
+`docs/development.md` for the module map. Version 1.0.0 is released (`CHANGELOG.md`); work now goes through
 SPRTs, new nets and releases rather than a build plan.
 
 ## Invariants

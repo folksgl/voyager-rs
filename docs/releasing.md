@@ -63,7 +63,7 @@ so; it's never claimed as checked.
 
 **The source tarball** is built and verified like this:
 - `git archive` of the tag, plus `cargo vendor` of every dependency. That includes
-  voyager-nnue's crate, so it builds without access to the private nnue repo.
+  voyager-nnue's crate, so it builds without a network.
 - It's unpacked into a fresh directory, built with `cargo build --release --offline`, and benched.
 - It is the only source download that builds: GitHub's automatic source zip lacks voyager-nnue.
 
@@ -79,8 +79,4 @@ Every step runs locally too: `python3 tools/release/package.py --help`.
 
 ## Not yet
 
-- **Rating lists.** CCRL and CEGT submission is deferred. They need a public download, so they
-  wait on the next item.
-- **Public releases.** Both repos are private, so a release is visible only to collaborators.
-  Making it public is a separate decision. It means making voyager-rs public, or at least the
-  release assets, and it publishes voyager-nnue's crate source through the source tarball.
+- **Rating lists.** CCRL and CEGT haven't been asked to test Voyager yet.

@@ -6,7 +6,7 @@ description: Index of the local Chess Programming Wiki pages in ../reference/. U
 # Chess Programming Wiki (local subset)
 
 77 pages from <https://chessprogramming.org>, converted to Markdown, live in `../reference/`
-(relative to the repo root: `/home/folksgl/chess/reference/`). They are a **curated subset**, not
+(relative to the repo root). They are a **curated subset**, not
 the whole wiki. Read the page before designing from memory; the settled choices are still the
 records in `docs/decisions/`, and the wiki is background, not authority over them.
 

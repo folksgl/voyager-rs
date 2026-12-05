@@ -43,14 +43,13 @@ D-2 — plus source. Submit to CCRL/CEGT once past a first stable release.
   A v4 binary runs only on a Linux runner with AVX-512, and there it also passes voyager-nnue's
   test vectors. Otherwise the notes mark it "not run", never "checked".
 - **The source.** `git archive` plus `cargo vendor`. That brings voyager-nnue's crate source
-  from the private nnue repo, without which nothing builds. Before the release exists, the
+  from the nnue repo, so the tarball builds offline. Before the release exists, the
   tarball is built offline and benched.
 - **Licences.** `tools/release/notices.py` writes `THIRD-PARTY-NOTICES.txt`, and its allowlist
   gate makes INVARIANT 6 a CI check. The repository gained the `LICENSE-MIT` and
   `LICENSE-APACHE` files it had lacked.
-- **Private for now.** Both repositories are private, so releases are visible only to
-  collaborators. "Distributed" in the sense above starts when one is made public, which is a
-  separate decision.
+- **Public from 1.1.0.** The two repositories were private until December 2026. 1.1.0 is the
+  first release published for anyone to download.
 - **Versioning.** The first release is **1.0.0**: stages 1–7 are complete, and `docs/sprt.md`'s
   `Released as` marker is where the ~30 Elo count restarts. Rating-list submission is
   deferred: it needs a public download.

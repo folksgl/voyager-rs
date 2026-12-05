@@ -12,7 +12,7 @@ also runs locally from the repo root.
     python3 tools/release/package.py source OUTDIR
         The source tarball: `git archive HEAD` plus `cargo vendor`, with a .cargo/config.toml
         that builds from vendor/ offline. voyager-nnue's crate comes with it, so the tarball
-        builds without access to the private nnue repo.
+        builds offline.
 
     python3 tools/release/package.py verify-source TARBALL
         Unpacks the tarball into a fresh directory, builds it with --offline, and checks the
@@ -211,7 +211,7 @@ def cmd_source(args) -> Path:
             "#\n"
             "# D-2's CPU baseline, as in the repository. For the x86-64-v4 build, set\n"
             "# RUSTFLAGS='-C target-cpu=x86-64-v4', which replaces it, and pass --target (see\n"
-            "# README.md's Building section).\n"
+            "# docs/development.md's Building section).\n"
             "[build]\n"
             f"rustflags = {rustflags}\n"
             "\n"

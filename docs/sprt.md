@@ -44,7 +44,7 @@ the command). It is for checking the harness only.
 | Concurrency | one game per physical core (no SMT), up to 288 cores: 32 or 64 a worker since 2026-12-03, 48 on each c8a.12xlarge before |
 | Hardware | c8a (AMD EPYC 9R45, Zen 5) Spot workers. Both engines always share a machine |
 | Cap | 100,000 pairs (200,000 games), enforced by the OpenBench scaler from `openbench/scaler.json`; hitting it is reported as inconclusive (20,000 pairs until 2026-11-29) |
-| Spend | the scaler holds the workers at 0 past $X in a month or $X since November 2026, pricing fleet time at $0.012/vCPU-h (`openbench/scaler.json`; the $X budget, `docs/roadmap.md` § 6). `ob status` shows its estimate |
+| Spend | the scaler holds the workers at 0 past its monthly or total cap, pricing fleet time per vCPU-hour (`openbench/scaler.json`). `ob status` shows its estimate |
 
 **Keep the reference calibrated.** After each test, compare the workers' bench nps (OpenBench's
 machine `base_mnps`) with the 2.1M reference. A change to `bench` that moves its per-position
@@ -76,23 +76,23 @@ Tests 1 and 3 are harness calibrations (an engine against itself, expected H0). 
 
 | Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict | Hardware |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-28 | Calibration: main vs itself (OpenBench test 1) | `c61e1bc` | gain `[0, 20]` | 948 | −5.1 ± 12.7 | −2.98 | **H0** (expected) | 5× c8a/c7a.12xlarge, nps ref 2.4M; one worker terminated mid-test |
-| 2026-11-28 | S4.9 (1/2) `8e2cfb5`: the bulk path reads history late (test 2) | `c61e1bc` | nonreg `[−20, 0]` | 946 | +5.9 ± 13.0 | +3.14 | **H1** (pass) | 5× c8a/c7a.12xlarge, nps ref 2.4M |
-| 2026-11-28 | S6.0: the unpruned baseline vs itself (test 3) | `3ec6990` (`baseline-unpruned`) | gain `[0, 20]` | 1,354 | −3.8 ± 11.2 | −3.67 | **H0** (expected) | Spot c8a workers, nps ref 2.77M (calibrated) |
-| 2026-11-28 | S6.1 (1/2) `99cbf24`: mate-distance pruning (test 4) | `b07d5f4` | nonreg `[−20, 0]` | 1,036 | +4.7 ± 12.5 | +3.08 | **H1** (pass) | 4× c8a.8xlarge + 1× c8a.12xlarge, nps ref 2.77M |
-| 2026-11-28 | S6.2 (1/2) `f384c63`: null-move pruning, with verification (test 5) | `803c24c` | gain `[0, 20]` | 114 | +220.6 ± 64.6 | +3.30 | **H1** (pass) | Spot c8a workers (5), nps ref 2.77M |
-| 2026-11-28 | S6.3 (1/2) `a5984ef`: reverse futility pruning, off in null-move verification (test 6) | `8baaed9` | gain `[0, 20]` | 150 | +141.7 ± 48.5 | +3.59 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
-| 2026-11-28 | S6.4 (1/2) `283273e`: late move reductions (test 7) | `277abdc` | gain `[0, 20]` | 142 | +147.8 ± 43.1 | +3.45 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
-| 2026-11-28 | S6.5 (1/2) `cdeb189`: late move pruning (test 8) | `7c10e6e` | gain `[0, 20]` | 346 | +41.4 ± 24.3 | +2.97 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
-| 2026-11-28 | S6.6 (1/2) `c43da6a`: futility pruning (test 9) | `0017a52` | gain `[0, 20]` | 874 | +18.7 ± 13.8 | +3.02 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
-| 2026-11-28 | S6.7 (1/2) `4f199ef`: internal iterative reductions (test 10) | `d00fd31` | gain `[0, 20]` | 622 | +24.1 ± 14.9 | +3.47 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.77M |
-| 2026-11-28 | S6.8 (1/2) `f1c3de1`: singular extensions (test 11) | `1cb6a4a` | gain `[0, 20]` | 214 | +52.4 ± 21.2 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), bench depth 12, nps ref 3.39M |
-| 2026-11-28 | S7.1 `1549c6c`: Lazy SMP, Threads=4 vs `main` at Threads=1 (test 12, `smp`) | `7e82d26` | gain `[0, 20]` | 134 | +139.2 ± 32.8 | +3.16 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
-| 2026-11-28 | S7.1 `1549c6c`: Lazy SMP at Threads=1 (test 13) | `7e82d26` | nonreg `[−20, 0]` | 714 | +9.7 ± 13.5 | +3.36 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
-| 2026-11-29 | S7.2 `dc71ff8`: all 13 of SPSA test 14's changes (test 15) | `9f4af25` | gain `[0, 20]` | 384 | −22.7 ± 20.8 | −2.97 | **H0** (fail) | Spot c8a workers (us-east-2b), nps ref 2.1M |
-| 2026-11-29 | S7.2 `9f8538e`: test 14's nine margins, the old depth thresholds (test 16) | `9f4af25` | gain `[0, 20]` | 5,496 | +7.8 ± 5.4 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
-| 2026-11-29 | S7.3 `94a7e71`: KPK bitbase, draws only (test 17) | `13003d6` | nonreg `[−20, 0]` | 788 | +11.0 ± 13.4 | +3.89 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
-| 2026-11-29 | S7.4 `0faecc8`: Syzygy via `pyrrhic-rs`, no tables on the workers (test 18) | `46a875e` | nonreg `[−20, 0]` | 2,244 | −0.5 ± 8.3 | +3.41 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-28 | Calibration: main vs itself (OpenBench test 1) | `ff02e9b` | gain `[0, 20]` | 948 | −5.1 ± 12.7 | −2.98 | **H0** (expected) | 5× c8a/c7a.12xlarge, nps ref 2.4M; one worker terminated mid-test |
+| 2026-11-28 | S4.9 (1/2) `4f8f862`: the bulk path reads history late (test 2) | `ff02e9b` | nonreg `[−20, 0]` | 946 | +5.9 ± 13.0 | +3.14 | **H1** (pass) | 5× c8a/c7a.12xlarge, nps ref 2.4M |
+| 2026-11-28 | S6.0: the unpruned baseline vs itself (test 3) | `18ed16d` (`baseline-unpruned`) | gain `[0, 20]` | 1,354 | −3.8 ± 11.2 | −3.67 | **H0** (expected) | Spot c8a workers, nps ref 2.77M (calibrated) |
+| 2026-11-28 | S6.1 (1/2) `9543346`: mate-distance pruning (test 4) | `be2685d` | nonreg `[−20, 0]` | 1,036 | +4.7 ± 12.5 | +3.08 | **H1** (pass) | 4× c8a.8xlarge + 1× c8a.12xlarge, nps ref 2.77M |
+| 2026-11-28 | S6.2 (1/2) `4c7e3ed`: null-move pruning, with verification (test 5) | `b1d35a6` | gain `[0, 20]` | 114 | +220.6 ± 64.6 | +3.30 | **H1** (pass) | Spot c8a workers (5), nps ref 2.77M |
+| 2026-11-28 | S6.3 (1/2) `be040ef`: reverse futility pruning, off in null-move verification (test 6) | `6a3c1b8` | gain `[0, 20]` | 150 | +141.7 ± 48.5 | +3.59 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
+| 2026-11-28 | S6.4 (1/2) `b60014b`: late move reductions (test 7) | `bff9504` | gain `[0, 20]` | 142 | +147.8 ± 43.1 | +3.45 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
+| 2026-11-28 | S6.5 (1/2) `9fb0c90`: late move pruning (test 8) | `f17e52c` | gain `[0, 20]` | 346 | +41.4 ± 24.3 | +2.97 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
+| 2026-11-28 | S6.6 (1/2) `d29c173`: futility pruning (test 9) | `f5093d3` | gain `[0, 20]` | 874 | +18.7 ± 13.8 | +3.02 | **H1** (pass) | Spot c8a workers, nps ref 2.77M |
+| 2026-11-28 | S6.7 (1/2) `b716904`: internal iterative reductions (test 10) | `15c7e79` | gain `[0, 20]` | 622 | +24.1 ± 14.9 | +3.47 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.77M |
+| 2026-11-28 | S6.8 (1/2) `87f17a5`: singular extensions (test 11) | `66f2b21` | gain `[0, 20]` | 214 | +52.4 ± 21.2 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), bench depth 12, nps ref 3.39M |
+| 2026-11-28 | S7.1 `41bbafe`: Lazy SMP, Threads=4 vs `main` at Threads=1 (test 12, `smp`) | `b5a6d9f` | gain `[0, 20]` | 134 | +139.2 ± 32.8 | +3.16 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-28 | S7.1 `41bbafe`: Lazy SMP at Threads=1 (test 13) | `b5a6d9f` | nonreg `[−20, 0]` | 714 | +9.7 ± 13.5 | +3.36 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.2 `05e5399`: all 13 of SPSA test 14's changes (test 15) | `1d0f72e` | gain `[0, 20]` | 384 | −22.7 ± 20.8 | −2.97 | **H0** (fail) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.2 `c193754`: test 14's nine margins, the old depth thresholds (test 16) | `1d0f72e` | gain `[0, 20]` | 5,496 | +7.8 ± 5.4 | +3.08 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.3 `5f05341`: KPK bitbase, draws only (test 17) | `7f4af28` | nonreg `[−20, 0]` | 788 | +11.0 ± 13.4 | +3.89 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
+| 2026-11-29 | S7.4 `f0f1aa8`: Syzygy via `pyrrhic-rs`, no tables on the workers (test 18) | `3cc3206` | nonreg `[−20, 0]` | 2,244 | −0.5 ± 8.3 | +3.41 | **H1** (pass) | Spot c8a workers (us-east-2b), nps ref 2.1M |
 
 **Released as 1.0.0 after test 18** (2026-11-29, `docs/releasing.md`). The next release's ~30 Elo
 count (D-45) starts with the first patch test after it. OpenBench tests 19–28 were the
@@ -101,71 +101,71 @@ recorded in `perf-profile/elo/`, not here.
 
 | Date | Patch | Base | Bounds | Games | Elo ± | LLR | Verdict | Hardware |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2026-11-30 | Calibration: main vs itself at the new bounds (test 29) | `e96135a` | gain `[0, 10]` | 3,786 | −2.5 ± 6.2 | −2.95 | **H0** (expected) | 6× c8a Spot (us-east-2b), nps ref 2.1M; resolved in about 10 min |
-| 2026-11-30 | S1.1 (1/2) `42e0e5e`: the soft time limit below the hard one (test 30) | `e96135a` | gain `[0, 10]` | 1,452 | +17.2 ± 10.0 | +3.10 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S1.1 at LTC, 40+0.4, Hash 64 (test 34) | `b52440b` | gain `[0, 10]` | 1,552 | +13.0 ± 8.0 | +2.98 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S1.5 `07fbcd9`: `movestogo` at face value plus 2, cyclic 40/20 (test 35) | `42e0e5e` (S1.1) | gain `[0, 10]` | 948 | −16.9 ± 11.3 | −2.95 | **H0** (fail; dropped) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | Calibration at LTC, 40+0.4, Hash 64: main vs itself (test 31) | `e96135a` | gain `[0, 10]` | 6,670 | −0.2 ± 3.8 | −3.01 | **H0** (expected) | 6× c8a Spot, nps ref 2.1M; about 3.5 h while sharing the fleet with up to seven tests |
-| 2026-11-30 | S1.2 (1/2) `04ab5a3`: best-move stability scales the soft limit (test 32) | `42e0e5e` (S1.1) | gain `[0, 10]` | 5,010 | +6.9 ± 5.3 | +3.19 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S1.3 (1/2) `0eae299`: the best move's node share scales the soft limit (test 33) | `04ab5a3` (S1.2) | gain `[0, 10]` | 5,966 | +6.0 ± 4.8 | +3.01 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S1.2 at LTC (test 36) | `42e0e5e` (S1.1) | gain `[0, 10]` | 7,778 | +4.4 ± 3.5 | +2.97 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S2a `f5f8795`: improving flag in reverse futility (test 37) | `88e8ea8` | gain `[0, 10]` | 16,940 | +1.6 ± 2.9 | −3.09 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S1.3 at LTC (test 38) | `04ab5a3` (S1.2) | gain `[0, 10]` | 2,238 | +9.9 ± 6.7 | +3.03 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S2b `0faf44b`: late move pruning at two thirds when not improving, on S2a (test 39) | `f5f8795` (S2a) | gain `[0, 10]` | 2,560 | +10.5 ± 7.3 | +3.00 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S3 (1/2) `440ddef`: continuation history at one and two plies (test 40) | `88e8ea8` | gain `[0, 10]` | 1,154 | +21.1 ± 11.3 | +3.08 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S4 (1/2) `ed7ee56`: pawn correction history (test 41) | `88e8ea8` | gain `[0, 10]` | 1,792 | +14.7 ± 9.5 | +2.95 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S4 at LTC, **invalid** (test 42): the base had S1.1 and the branch didn't | `2a98262` | gain `[0, 10]` | 3,918 | +6.8 ± 5.2 | +2.99 | H1, void | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S3 at LTC, **invalid** (test 43): the base had S1.1 and the branch didn't | `2a98262` | gain `[0, 10]` | 14,030 | +1.1 ± 2.7 | −3.01 | H0, void | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S2b at LTC, on S2a (test 44) | `f5f8795` (S2a) | gain `[0, 10]` | 1,432 | +14.3 ± 8.4 | +3.05 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S2 `4a60c44`: the improving flag in late move pruning alone (test 46) | `2a98262` | gain `[0, 10]` | 6,540 | −0.3 ± 4.7 | −2.97 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
-| 2026-11-30 | S4 rebased onto S1.1 (`73280ea`), at LTC (test 47) | `2a98262` (pinned) | gain `[0, 10]` | 796 | +24.9 ± 11.7 | +2.99 | **H1** (pass) | c8a Spot, 4–6 workers; Spot capacity in us-east-2b ran short for most of the day |
-| 2026-11-30 | S3 rebased onto S1.1 (`6d01bc8`), at LTC (test 48) | `2a98262` (pinned) | gain `[0, 10]` | 1,110 | +16.9 ± 8.7 | +3.19 | **H1** (pass) | c8a Spot, 4–6 workers |
-| 2026-11-30 | S5 (1/2) `4175e04`: capture history orders the tactical moves (test 49) | `f97fe40` (pinned) | gain `[0, 10]` | 4,166 | −2.2 ± 5.8 | −3.08 | **H0** (fail) | c8a Spot, 2–6 workers; Spot capacity short again |
-| 2026-11-30 | S6a (1/2) `cdd49af`: multicut, a singular search above beta cuts the node (test 50) | `f97fe40` (pinned) | gain `[0, 10]` | 18,046 | +4.0 ± 2.8 | +3.20 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S7a (1/2) `203e793`: late move reductions read quiet history (test 51) | `f97fe40` (pinned) | gain `[0, 10]` | 6,544 | −0.3 ± 4.7 | −3.02 | **H0** (fail) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S6b (1/2) `503a82d`: double extensions, on S6a (test 53) | `cdd49af` (S6a) | gain `[0, 10]` | 16,536 | +4.1 ± 3.0 | +3.19 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S5q (1/2) `f3ee361`: S5, and quiescence orders its captures by capture history too (test 54) | `f97fe40` (pinned) | gain `[0, 10]` | 1,592 | −9.6 ± 9.1 | −3.03 | **H0** (fail; S5 dropped) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S7a2 (1/2) `569957b`: S7a, with reductions in 1/1,024 ply (test 55) | `f97fe40` (pinned) | gain `[0, 10]` | 6,458 | −0.4 ± 4.7 | −3.09 | **H0** (fail; S7a parked) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S6a at LTC, 40+0.4, Hash 64 (test 52) | `f97fe40` (pinned) | gain `[0, 10]` | 10,944 | +3.8 ± 3.0 | +2.95 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S6b at LTC, on S6a (test 56) | `cdd49af` (S6a) | gain `[0, 10]` | 2,538 | +8.9 ± 6.3 | +2.96 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S6c (1/2) `93a2ecd`: negative extensions, on S6b (test 57) | `503a82d` (S6b) | gain `[0, 10]` | 15,110 | +1.4 ± 3.0 | −3.11 | **H0** (fail; dropped) | c8a Spot, 2–6 workers |
-| 2026-11-30 | S6d (1/2) `614a62a`: singular extensions from depth 6, on S6b (test 58) | `503a82d` (S6b) | gain `[0, 10]` | 2,750 | +10.0 ± 7.1 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-12-01 | S6d at LTC, on S6b (test 59) | `503a82d` (S6b) | gain `[0, 10]` | 16,198 | +3.3 ± 2.5 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
-| 2026-12-02 | N1 `8c8e3e2`: net v1a-30 (superbatch 30 of `v1a`'s 40) replaces v1a-40 (test 60) | `2376ac1` (pinned) | gain `[0, 10]` | 4,850 | +7.0 ± 5.5 | +2.96 | **H1** (pass) | 6× c8a Spot; queued about 8 h for Spot capacity in us-east-2b |
-| 2026-12-02 | N1 `7e3add6`: net v1b-20 (20 superbatches, the cosine completed) replaces v1a-40 (test 61) | `2376ac1` (pinned) | gain `[0, 10]` | 1,402 | −13.6 ± 11.1 | −3.16 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 62–63 |
-| 2026-12-02 | N1 `88a907e`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `2376ac1` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
-| 2026-12-02 | N1 `20f78b6`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `2376ac1` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
-| 2026-12-02 | N1 at LTC, 40+0.4, Hash 64: net v1a-30 replaces v1a-40 (test 64) | `2376ac1` (pinned) | gain `[0, 10]` | 7,094 | +4.8 ± 3.9 | +3.02 | **H1** (pass) | c8a Spot in us-east-2b and 2a, 0–6 workers; stalled on 2b capacity until 2a was added |
-| 2026-12-02 | N1.8 `24feacb`: net v1d-40 (40 superbatches, full cosine, WDL weight to 0.2) replaces v1a-30 (test 66) | `2ce3947` (pinned) | gain `[0, 10]` | 1,046 | +22.0 ± 11.8 | +2.95 | **H1** (pass; sets the WDL end, not merged) | 6× c8a.8xlarge Spot in us-east-2a, preempting the T9.4 DATAGEN pilot |
-| 2026-12-02 | N1.8 `299f1e4`: net v1e-40 (40 superbatches, full cosine, WDL weight to 0.1) replaces v1a-30 (test 67) | `2ce3947` (pinned) | gain `[0, 10]` | 1,922 | +14.8 ± 9.3 | +3.14 | **H1** (pass; not merged) | as test 66 |
-| 2026-12-02 | N2.4 `db66f0d`: net v2s30-40 (v1a-30, then 40 superbatches on LC0's 404.2M positions, WDL to 0.1) replaces v1a-30 (test 69) | `2ce3947` (pinned) | gain `[0, 10]` | 556 | +54.8 ± 18.9 | +3.49 | **H1** (pass) | as test 66 |
-| 2026-12-02 | N2.4 `a1c1219`: net v2m-60 (superbatch 60 of 80 on the 483.3M sf-lc0 mix) replaces v1a-30 (test 70) | `2ce3947` (pinned) | gain `[0, 10]` | 382 | +74.8 ± 23.6 | +3.09 | **H1** (pass) | as test 66 |
-| 2026-12-02 | N2.4 at LTC, 40+0.4, Hash 64: net v2m-60 replaces v1a-30 (test 71) | `2ce3947` (pinned) | gain `[0, 10]` | 344 | +67.5 ± 19.2 | +2.95 | **H1** (pass; merged) | as test 66 |
-| 2026-12-02 | D1.3 `9c9b659`: net v1f-40 (N1.8's recipe on the lichess M₁ 40 / M₂ off re-filter, 116.1M) against v1d-40 (the same recipe, M₂ 50) (test 72) | `24feacb` (`nnue-v1d-40`) | gain `[0, 10]` | 272 | +119.5 ± 28.8 | +3.09 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
-| 2026-12-02 | D1.3 at LTC, 40+0.4, Hash 64: net v1f-40 against v1d-40 (test 73) | `24feacb` (`nnue-v1d-40`) | gain `[0, 10]` | 302 | +89.4 ± 21.8 | +2.98 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
-| 2026-12-02 | N5a.6 `e64575d`: net k1m-80 (arch 2: 8 king buckets, crate 0.2.0; 80 superbatches on D1's 520.3M sf40n-lc0 mix) with a refresh cache, replacing v2m-60 (test 74) | `5765d30` (pinned) | gain `[0, 10]` | 358 | +76.9 ± 21.0 | +3.16 | **H1** (pass) | as test 66 |
-| 2026-12-02 | N5a.6 at LTC, 40+0.4, Hash 64: net k1m-80 replaces v2m-60 (test 75) | `5765d30` (pinned) | gain `[0, 10]` | 416 | +59.0 ± 17.7 | +3.09 | **H1** (pass; merged) | as test 66 |
-| 2026-12-02 | D1 `8c8ab34`: net v1f-40 (lichess M₁ 40 / M₂ off) against v2m-60, the direct test the user asked for (test 76) | `c79c723` (pinned) | gain `[0, 10]` | 386 | +69.3 ± 20.1 | +3.20 | **H1** (pass; a recipe verdict, not merged: `main`'s net became k1m-80 while it ran) | as test 66 |
-| 2026-12-02 | Speed batch 2 `c04ab79`: P2.1–2 per-ply move lists and packed keys, P2.4 table move first and lazy SEE, P3 `move_piece` and keys restored on unmake; all bench-identical, about 1.15× nps (test 77) | `55d5507` (pinned) | nonreg `[−10, 0]` | 1462 | +10.2 ± 8.5 | +3.18 | **H1** (pass) | 6× c8a Spot |
-| 2026-12-02 | Speed batch 3 `3c13cd3`: P2.5 quiets generated when the picker reaches them, P7.1 a reduced move's check test reads the checkers only; both bench-identical, about 1.044× nps (test 78) | `42754f6` (pinned) | nonreg `[−10, 0]` | 2320 | +5.1 ± 6.7 | +3.02 | **H1** (pass) | 6× c8a Spot |
-| 2026-12-02 | Speed batch 4 `7e15e2b`: P4.2 voyager-nnue `78d1deb`'s update kernel compiled for a move's row counts, P6.1 profile-guided OpenBench and release builds; both bench-identical, about 1.22× nps (test 79) | `b4fbf45` (pinned) | nonreg `[−10, 0]` | 1,336 | +12.0 ± 8.9 | +3.31 | **H1** (pass) | 6× c8a Spot |
-| 2026-12-02 | Speed batch 1 `a88cb65`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `541aa19` (`2ce3947` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
-| 2026-12-02 | A.1: `main`'s engine `670282d` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `8bbdf9f` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
+| 2026-11-30 | Calibration: main vs itself at the new bounds (test 29) | `0006ec1` | gain `[0, 10]` | 3,786 | −2.5 ± 6.2 | −2.95 | **H0** (expected) | 6× c8a Spot (us-east-2b), nps ref 2.1M; resolved in about 10 min |
+| 2026-11-30 | S1.1 (1/2) `a7cbeaa`: the soft time limit below the hard one (test 30) | `0006ec1` | gain `[0, 10]` | 1,452 | +17.2 ± 10.0 | +3.10 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.1 at LTC, 40+0.4, Hash 64 (test 34) | `61e34c1` | gain `[0, 10]` | 1,552 | +13.0 ± 8.0 | +2.98 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.5 `461c58e`: `movestogo` at face value plus 2, cyclic 40/20 (test 35) | `a7cbeaa` (S1.1) | gain `[0, 10]` | 948 | −16.9 ± 11.3 | −2.95 | **H0** (fail; dropped) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | Calibration at LTC, 40+0.4, Hash 64: main vs itself (test 31) | `0006ec1` | gain `[0, 10]` | 6,670 | −0.2 ± 3.8 | −3.01 | **H0** (expected) | 6× c8a Spot, nps ref 2.1M; about 3.5 h while sharing the fleet with up to seven tests |
+| 2026-11-30 | S1.2 (1/2) `3846375`: best-move stability scales the soft limit (test 32) | `a7cbeaa` (S1.1) | gain `[0, 10]` | 5,010 | +6.9 ± 5.3 | +3.19 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.3 (1/2) `d018a80`: the best move's node share scales the soft limit (test 33) | `3846375` (S1.2) | gain `[0, 10]` | 5,966 | +6.0 ± 4.8 | +3.01 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.2 at LTC (test 36) | `a7cbeaa` (S1.1) | gain `[0, 10]` | 7,778 | +4.4 ± 3.5 | +2.97 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2a `c028673`: improving flag in reverse futility (test 37) | `769fa9f` | gain `[0, 10]` | 16,940 | +1.6 ± 2.9 | −3.09 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S1.3 at LTC (test 38) | `3846375` (S1.2) | gain `[0, 10]` | 2,238 | +9.9 ± 6.7 | +3.03 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2b `3d54934`: late move pruning at two thirds when not improving, on S2a (test 39) | `c028673` (S2a) | gain `[0, 10]` | 2,560 | +10.5 ± 7.3 | +3.00 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S3 (1/2) `0c4e601`: continuation history at one and two plies (test 40) | `769fa9f` | gain `[0, 10]` | 1,154 | +21.1 ± 11.3 | +3.08 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 (1/2) `1a0c598`: pawn correction history (test 41) | `769fa9f` | gain `[0, 10]` | 1,792 | +14.7 ± 9.5 | +2.95 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 at LTC, **invalid** (test 42): the base had S1.1 and the branch didn't | `d4167da` | gain `[0, 10]` | 3,918 | +6.8 ± 5.2 | +2.99 | H1, void | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S3 at LTC, **invalid** (test 43): the base had S1.1 and the branch didn't | `d4167da` | gain `[0, 10]` | 14,030 | +1.1 ± 2.7 | −3.01 | H0, void | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2b at LTC, on S2a (test 44) | `c028673` (S2a) | gain `[0, 10]` | 1,432 | +14.3 ± 8.4 | +3.05 | **H1** (pass) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S2 `1c7b8c8`: the improving flag in late move pruning alone (test 46) | `d4167da` | gain `[0, 10]` | 6,540 | −0.3 ± 4.7 | −2.97 | **H0** (fail) | 6× c8a Spot, nps ref 2.1M |
+| 2026-11-30 | S4 rebased onto S1.1 (`4ef96b4`), at LTC (test 47) | `d4167da` (pinned) | gain `[0, 10]` | 796 | +24.9 ± 11.7 | +2.99 | **H1** (pass) | c8a Spot, 4–6 workers; Spot capacity in us-east-2b ran short for most of the day |
+| 2026-11-30 | S3 rebased onto S1.1 (`e0538d7`), at LTC (test 48) | `d4167da` (pinned) | gain `[0, 10]` | 1,110 | +16.9 ± 8.7 | +3.19 | **H1** (pass) | c8a Spot, 4–6 workers |
+| 2026-11-30 | S5 (1/2) `0f44c40`: capture history orders the tactical moves (test 49) | `58a964d` (pinned) | gain `[0, 10]` | 4,166 | −2.2 ± 5.8 | −3.08 | **H0** (fail) | c8a Spot, 2–6 workers; Spot capacity short again |
+| 2026-11-30 | S6a (1/2) `9ecf27d`: multicut, a singular search above beta cuts the node (test 50) | `58a964d` (pinned) | gain `[0, 10]` | 18,046 | +4.0 ± 2.8 | +3.20 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S7a (1/2) `99ad272`: late move reductions read quiet history (test 51) | `58a964d` (pinned) | gain `[0, 10]` | 6,544 | −0.3 ± 4.7 | −3.02 | **H0** (fail) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6b (1/2) `0b40d89`: double extensions, on S6a (test 53) | `9ecf27d` (S6a) | gain `[0, 10]` | 16,536 | +4.1 ± 3.0 | +3.19 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S5q (1/2) `b10291b`: S5, and quiescence orders its captures by capture history too (test 54) | `58a964d` (pinned) | gain `[0, 10]` | 1,592 | −9.6 ± 9.1 | −3.03 | **H0** (fail; S5 dropped) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S7a2 (1/2) `61a7840`: S7a, with reductions in 1/1,024 ply (test 55) | `58a964d` (pinned) | gain `[0, 10]` | 6,458 | −0.4 ± 4.7 | −3.09 | **H0** (fail; S7a parked) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6a at LTC, 40+0.4, Hash 64 (test 52) | `58a964d` (pinned) | gain `[0, 10]` | 10,944 | +3.8 ± 3.0 | +2.95 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6b at LTC, on S6a (test 56) | `9ecf27d` (S6a) | gain `[0, 10]` | 2,538 | +8.9 ± 6.3 | +2.96 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6c (1/2) `9a6f05b`: negative extensions, on S6b (test 57) | `0b40d89` (S6b) | gain `[0, 10]` | 15,110 | +1.4 ± 3.0 | −3.11 | **H0** (fail; dropped) | c8a Spot, 2–6 workers |
+| 2026-11-30 | S6d (1/2) `e07e55d`: singular extensions from depth 6, on S6b (test 58) | `0b40d89` (S6b) | gain `[0, 10]` | 2,750 | +10.0 ± 7.1 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-12-01 | S6d at LTC, on S6b (test 59) | `0b40d89` (S6b) | gain `[0, 10]` | 16,198 | +3.3 ± 2.5 | +3.01 | **H1** (pass) | c8a Spot, 2–6 workers |
+| 2026-12-02 | N1 `ce77a4a`: net v1a-30 (superbatch 30 of `v1a`'s 40) replaces v1a-40 (test 60) | `a364bca` (pinned) | gain `[0, 10]` | 4,850 | +7.0 ± 5.5 | +2.96 | **H1** (pass) | 6× c8a Spot; queued about 8 h for Spot capacity in us-east-2b |
+| 2026-12-02 | N1 `becb9c0`: net v1b-20 (20 superbatches, the cosine completed) replaces v1a-40 (test 61) | `a364bca` (pinned) | gain `[0, 10]` | 1,402 | −13.6 ± 11.1 | −3.16 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 62–63 |
+| 2026-12-02 | N1 `4301adc`: net v1c-20 (20 superbatches, WDL to 0.5) replaces v1a-40 (test 62) | `a364bca` (pinned) | gain `[0, 10]` | 672 | −34.8 ± 16.6 | −3.23 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61, 63 |
+| 2026-12-02 | N1 `ac23539`: net v1a-20 (superbatch 20 of `v1a`'s 40) replaces v1a-40 (test 63) | `a364bca` (pinned) | gain `[0, 10]` | 3,504 | −3.3 ± 7.0 | −3.02 | **H0** (fail; dropped) | 6× c8a Spot, shared with tests 61–62 |
+| 2026-12-02 | N1 at LTC, 40+0.4, Hash 64: net v1a-30 replaces v1a-40 (test 64) | `a364bca` (pinned) | gain `[0, 10]` | 7,094 | +4.8 ± 3.9 | +3.02 | **H1** (pass) | c8a Spot in us-east-2b and 2a, 0–6 workers; stalled on 2b capacity until 2a was added |
+| 2026-12-02 | N1.8 `a775c79`: net v1d-40 (40 superbatches, full cosine, WDL weight to 0.2) replaces v1a-30 (test 66) | `f813daf` (pinned) | gain `[0, 10]` | 1,046 | +22.0 ± 11.8 | +2.95 | **H1** (pass; sets the WDL end, not merged) | 6× c8a.8xlarge Spot in us-east-2a, preempting the T9.4 DATAGEN pilot |
+| 2026-12-02 | N1.8 `de499dd`: net v1e-40 (40 superbatches, full cosine, WDL weight to 0.1) replaces v1a-30 (test 67) | `f813daf` (pinned) | gain `[0, 10]` | 1,922 | +14.8 ± 9.3 | +3.14 | **H1** (pass; not merged) | as test 66 |
+| 2026-12-02 | N2.4 `41e256f`: net v2s30-40 (v1a-30, then 40 superbatches on LC0's 404.2M positions, WDL to 0.1) replaces v1a-30 (test 69) | `f813daf` (pinned) | gain `[0, 10]` | 556 | +54.8 ± 18.9 | +3.49 | **H1** (pass) | as test 66 |
+| 2026-12-02 | N2.4 `f5e94ba`: net v2m-60 (superbatch 60 of 80 on the 483.3M sf-lc0 mix) replaces v1a-30 (test 70) | `f813daf` (pinned) | gain `[0, 10]` | 382 | +74.8 ± 23.6 | +3.09 | **H1** (pass) | as test 66 |
+| 2026-12-02 | N2.4 at LTC, 40+0.4, Hash 64: net v2m-60 replaces v1a-30 (test 71) | `f813daf` (pinned) | gain `[0, 10]` | 344 | +67.5 ± 19.2 | +2.95 | **H1** (pass; merged) | as test 66 |
+| 2026-12-02 | D1.3 `39dee51`: net v1f-40 (N1.8's recipe on the lichess M₁ 40 / M₂ off re-filter, 116.1M) against v1d-40 (the same recipe, M₂ 50) (test 72) | `a775c79` (`nnue-v1d-40`) | gain `[0, 10]` | 272 | +119.5 ± 28.8 | +3.09 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
+| 2026-12-02 | D1.3 at LTC, 40+0.4, Hash 64: net v1f-40 against v1d-40 (test 73) | `a775c79` (`nnue-v1d-40`) | gain `[0, 10]` | 302 | +89.4 ± 21.8 | +2.98 | **H1** (pass; a recipe verdict, not merged) | as test 66 |
+| 2026-12-02 | N5a.6 `92b1673`: net k1m-80 (arch 2: 8 king buckets, crate 0.2.0; 80 superbatches on D1's 520.3M sf40n-lc0 mix) with a refresh cache, replacing v2m-60 (test 74) | `83412cb` (pinned) | gain `[0, 10]` | 358 | +76.9 ± 21.0 | +3.16 | **H1** (pass) | as test 66 |
+| 2026-12-02 | N5a.6 at LTC, 40+0.4, Hash 64: net k1m-80 replaces v2m-60 (test 75) | `83412cb` (pinned) | gain `[0, 10]` | 416 | +59.0 ± 17.7 | +3.09 | **H1** (pass; merged) | as test 66 |
+| 2026-12-02 | D1 `5112ee1`: net v1f-40 (lichess M₁ 40 / M₂ off) against v2m-60, the direct test the user asked for (test 76) | `58bd733` (pinned) | gain `[0, 10]` | 386 | +69.3 ± 20.1 | +3.20 | **H1** (pass; a recipe verdict, not merged: `main`'s net became k1m-80 while it ran) | as test 66 |
+| 2026-12-02 | Speed batch 2 `77078fc`: P2.1–2 per-ply move lists and packed keys, P2.4 table move first and lazy SEE, P3 `move_piece` and keys restored on unmake; all bench-identical, about 1.15× nps (test 77) | `9a2e11c` (pinned) | nonreg `[−10, 0]` | 1462 | +10.2 ± 8.5 | +3.18 | **H1** (pass) | 6× c8a Spot |
+| 2026-12-02 | Speed batch 3 `58599b8`: P2.5 quiets generated when the picker reaches them, P7.1 a reduced move's check test reads the checkers only; both bench-identical, about 1.044× nps (test 78) | `7b1b22b` (pinned) | nonreg `[−10, 0]` | 2320 | +5.1 ± 6.7 | +3.02 | **H1** (pass) | 6× c8a Spot |
+| 2026-12-02 | Speed batch 4 `acbc5f3`: P4.2 voyager-nnue `78d1deb`'s update kernel compiled for a move's row counts, P6.1 profile-guided OpenBench and release builds; both bench-identical, about 1.22× nps (test 79) | `eec40b3` (pinned) | nonreg `[−10, 0]` | 1,336 | +12.0 ± 8.9 | +3.31 | **H1** (pass) | 6× c8a Spot |
+| 2026-12-02 | Speed batch 1 `39cf07c`: P1.1 quiets keyed when reached, P1.3 tactical-only quiescence generator, P1.5 quiets skipped at once and quiescence on the table's eval, P5.1 TT prefetch and huge pages; all bench-identical, about 1.4× nps (test 68) | `3af2c0b` (`f813daf` without P1.1 and P1.3) | nonreg `[−10, 0]` | 388 | +58.8 ± 18.2 | +3.23 | **H1** (pass) | 6× c8a Spot, shared with DATAGEN test 65 (priority −1) |
+| 2026-12-02 | A.1: `main`'s engine `cae8d87` (net k1m-80) against v1.0.0 (net v1a-40), STC, the direct measurement (test 89) | `1b4baca` (v1.0.0, `base-v1.0.0`) | none: 10,000 fixed games | 10,016 | +297.8 ± 6.3 | — | W 7,099, L 140, D 2,777 | 6× c8a/m8a Spot, shared with gauntlet tests 85–88 |
 | 2026-12-02 | A.1 at LTC, 40+0.4, Hash 64 (test 90) | as test 89 | none: 4,000 fixed games | 4,010 | +244.8 ± 8.4 | — | W 2,474, L 39, D 1,497 | as test 89 |
-| 2026-12-03 | R0 `a600378`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `96d1b05` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
-| 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `96d1b05` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
-| 2026-12-03 | Search block patch 14 `15f57c5`: late move reductions also reduce losing captures (test 97) | `4994ba5` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 4 `078bc24`: late moves reduced 2 plies more at expected cut nodes (test 98) | `23e68aa` (pinned) | gain `[0, 10]` | 6,218 | +5.4 ± 4.3 | +3.01 | **H1** (pass) | Spot workers |
-| 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `23e68aa` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
-| 2026-12-03 | Search block patch 8 `52809c6`: the improving flag in reverse futility and late move pruning (test 101) | `191ebaa` (pinned) | gain `[0, 10]` | 6,920 | −0.3 ± 4.0 | −3.21 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 10 `b6847c7`: futility pruning of quiets at their own depth (test 102) | `c3e94b3` (pinned) | gain `[0, 10]` | 7,576 | −0.3 ± 4.0 | −3.48 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | Search block patch 21 `0614aba`: root moves ordered by node counts (test 103) | `5a1e92f` (pinned) | gain `[0, 10]` | 7,218 | −0.5 ± 4.0 | −3.63 | **H0** (fail; parked) | Spot workers |
-| 2026-12-03 | S4 `180c642`: non-pawn correction history (test 104) | `ebeb3f1` (pinned) | gain `[0, 10]` | 2,266 | +11.0 ± 7.3 | +3.12 | **H1** (pass) | Spot workers |
-| 2026-12-03 | S4 `180c642`: non-pawn correction history, at LTC (test 105) | `ebeb3f1` (pinned) | gain `[0, 10]` | 6,164 | −0.4 ± 3.6 | −3.05 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | R0 `05c5584`: the six centipawn margins at their SPSA values (test 91's) (test 92) | `c02f5df` (pinned) | gain `[0, 10]` | 2,596 | +10.0 ± 6.5 | +3.33 | **H1** (pass) | Spot workers |
+| 2026-12-03 | R0 at LTC, 40+0.4, Hash 64 (test 93) | `c02f5df` (pinned) | gain `[0, 10]` | 2,534 | +8.2 ± 5.8 | +2.96 | **H1** (pass; merged) | Spot workers |
+| 2026-12-03 | Search block patch 14 `eb1d3c2`: late move reductions also reduce losing captures (test 97) | `d0a2b15` (pinned) | gain `[0, 10]` | 1,136 | −15.0 ± 10.5 | −3.19 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 4 `f828e66`: late moves reduced 2 plies more at expected cut nodes (test 98) | `5f30963` (pinned) | gain `[0, 10]` | 6,218 | +5.4 ± 4.3 | +3.01 | **H1** (pass) | Spot workers |
+| 2026-12-03 | Search block patch 4 at LTC, 40+0.4, Hash 64 (test 99) | `5f30963` (pinned) | gain `[0, 10]` | 5,558 | +4.6 ± 3.7 | +2.99 | **H1** (pass; merged) | Spot workers |
+| 2026-12-03 | Search block patch 8 `df8083d`: the improving flag in reverse futility and late move pruning (test 101) | `d09e8ef` (pinned) | gain `[0, 10]` | 6,920 | −0.3 ± 4.0 | −3.21 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 10 `8eaf334`: futility pruning of quiets at their own depth (test 102) | `7718975` (pinned) | gain `[0, 10]` | 7,576 | −0.3 ± 4.0 | −3.48 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | Search block patch 21 `8c04aff`: root moves ordered by node counts (test 103) | `044e463` (pinned) | gain `[0, 10]` | 7,218 | −0.5 ± 4.0 | −3.63 | **H0** (fail; parked) | Spot workers |
+| 2026-12-03 | S4 `7011dc0`: non-pawn correction history (test 104) | `9659323` (pinned) | gain `[0, 10]` | 2,266 | +11.0 ± 7.3 | +3.12 | **H1** (pass) | Spot workers |
+| 2026-12-03 | S4 `7011dc0`: non-pawn correction history, at LTC (test 105) | `9659323` (pinned) | gain `[0, 10]` | 6,164 | −0.4 ± 3.6 | −3.05 | **H0** (fail; parked) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
-- **What played.** Both sides are pinned branches: `base-670282d`, `main`'s engine when the
-  roadmap was revised (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
+- **What played.** Both sides are pinned branches: `base-cae8d87`, `main`'s engine on
+  2026-12-02 (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
   7,271,965). Each was built by its own Makefile, so `main`'s side is profile-guided, as releases
   are, and v1.0.0's is plain.
 - **How.** `ob test` makes only SPRTs, which stop within a few hundred games at a gap this size.
@@ -180,14 +180,14 @@ recorded in `perf-profile/elo/`, not here.
   - The speed batches were never tested at LTC. There, search and nets summed to about +216, 29
     below the direct number. The speed work's LTC share is in that gap, net of overlap between
     the items.
-  - From here on, the direct numbers are the ones cited (roadmap § 1).
-- **The roadmap's stage A milestone.** Its Elo half asks for +200 at STC and +150 at LTC over
+  - From here on, the direct numbers are the ones cited.
+- **The stage A milestone (D-1).** Its Elo half asks for +200 at STC and +150 at LTC over
   v1.0.0, confirmed directly, and both are met. Its list-proxy half is met too: 3560 ± 11 CCRL Blitz
   against a 3430 target (tests 85–88, `docs/gauntlet.md`).
 
 **Speed batch 1 passes.** The speed track merges each speedup once D-44's timing shows it faster
 with `bench` unchanged (INVARIANT 37), and runs one `nonreg` per batch as the end-to-end check.
-Batch 1's four commits were already on `main`. The base is `main` with the two that `2ce3947`
+Batch 1's four commits were already on `main`. The base is `main` with the two that `f813daf`
 already held reverted, on the same net, so the test weighs all four. About 1.4× the nps bought
 +58.8 Elo at STC. The timings are in `docs/benchmarks.md`'s Speedups table.
 
@@ -202,10 +202,10 @@ and bought +5.1 ± 6.7 Elo at STC against `main` without them.
 build (1.038× on top) run `bench` about 1.22× faster and bought +12.0 ± 8.9 Elo at STC. The base
 is `main` before the kernel, built plain by its own Makefile; the dev side was the first build of
 the Makefile's profile-guided `make` on OpenBench's workers, which added `llvm-tools` themselves.
-Every test with a base from `7e15e2b` on builds both sides profile-guided (D-41).
+Every test with a base from `acbc5f3` on builds both sides profile-guided (D-41).
 
-**N1: the first net-against-net tests** (`~/chess/nnue/docs/PLAN-nnue-strength.md`). Each
-candidate replaces only the embedded net on `base-2376ac1`, with the same `voyager-nnue` rev. Of
+**N1: the first net-against-net tests** (the nets are in `nnue/release/`). Each
+candidate replaces only the embedded net on `base-a364bca`, with the same `voyager-nnue` rev. Of
 four candidates from the lichess set, only `v1a-30` passed STC. That is the same run as v1a-40,
 stopped at superbatch 30 with the WDL weight at about 0.22. A full 20-superbatch schedule lost
 (test 61), and so did raising the final WDL weight to 0.5 (test 62, badly). Stopping earlier, at
@@ -244,10 +244,10 @@ period the same ratio, and dividing by `movestogo + 2` halved it. The clamp stay
 **Tests 42 and 43 are void.** S1.1 was merged into `main` while they were being queued. Their
 branches predated S1.1, so each measured its patch minus S1.1's LTC gain (+13.0 ± 8.0). S3 and
 S4 were rebased onto `main` with S1.1 (`s3-conthist-v2`, `s4-correction-v2`) and re-tested at
-LTC against a pinned base branch, `base-2a98262`, which no merge moves. From here on, every test
+LTC against a pinned base branch, `base-d4167da`, which no merge moves. From here on, every test
 uses a pinned base.
 
-**S4 merged** after its STC (test 41) and LTC (test 47) passes. The first S4 commit is `ed7ee56`.
+**S4 merged** after its STC (test 41) and LTC (test 47) passes. The first S4 commit is `1a0c598`.
 The rebased commit's message cites it as `4c3c2ed`, which is wrong.
 
 **S3 merged** after its STC (test 40) and LTC (test 48) passes, on top of S4. Together they move
@@ -276,12 +276,12 @@ LTC was not run. Fewer nodes did not mean more strength here. The offset was 0 p
 the three planned; 1 and 2 were never tested. The branch is `p14-lmr-captures`.
 
 **S6 runs as a stack on one pinned base**, each step tested against the one below it: S6a on
-`base-f97fe40`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`.
+`base-58a964d`, S6b on `s6a-multicut`, S6c on `s6b-double-ext`.
 
 **S6a and S6b merged** after their STC and LTC passes (tests 50, 52, 53, 56): multicut and double
 extensions. **S6c is dropped.** The negative extension gained too little to confirm at STC
 (test 57). S6d, `SeMinDepth` 6, was built on S6c and re-tested on S6b as `s6d2-se-min-depth`
-(`614a62a`). **S6d merged** after its STC and LTC passes (tests 58, 59).
+(`e07e55d`). **S6d merged** after its STC and LTC passes (tests 58, 59).
 
 **S5, S6 and S7a, as planned on 2026-11-30, are done.** S6 merged three of its four steps:
 multicut, double extensions and `SeMinDepth` 6. Their LTC gains, each over the step below it,

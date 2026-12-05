@@ -4,7 +4,7 @@
 usage: compare.py [--voyager BIN] [--stockfish BIN [--write-reference]] [--stats BIN]
                   [--json OUT]
 
-The search block's yardstick (docs/roadmap.md § 3.4b and § 5). Both engines search the 50
+The search block's yardstick. Both engines search the 50
 `bench::POSITIONS` to `bench::DEPTH` in a `bench::HASH_MB` table, single-threaded, with the
 table and every history cleared before each position. Both count one node per legal move made.
 

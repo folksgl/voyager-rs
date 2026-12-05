@@ -47,7 +47,7 @@ as_ob $OB/client/fastchess-ob --version
 rm -rf "$work"
 
 # One engine build: it proves the toolchain works, and leaves Cargo's downloads (the crates and the
-# private nnue repo) in its cache. The token stays in this process's environment: git asks for it
+# nnue repo) in its cache. The token stays in this process's environment: git asks for it
 # through a helper that never writes it down.
 GITHUB_TOKEN=$(aws ssm get-parameter --name "$PARAMS/github-token" --with-decryption --query Parameter.Value --output text)
 [ "${#GITHUB_TOKEN}" -gt 20 ] || { echo "no GitHub token in Parameter Store (ob set-token)"; exit 1; }

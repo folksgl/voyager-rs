@@ -75,8 +75,8 @@ into the engine (`search::stats`). They count events: table cutoffs, pruning, th
 come in. And they count nodes, by the context each was searched under: a null move, its
 verification, a singular search, a re-search, a losing capture, a late root move, an aspiration
 re-search. `voyager bench` prints them to stderr after the totals, so its stdout and its single
-`Nodes searched` line are unchanged. They are the search block's measuring instrument (the
-roadmap's § 5), read through `tools/selectivity/compare.py --stats`. They are write-only: nothing
+`Nodes searched` line are unchanged. They are the search block's measuring instrument,
+read through `tools/selectivity/compare.py --stats`. They are write-only: nothing
 in the search reads them, so a `stats` build's `bench` equals the release build's, and CI checks
 it (INVARIANT 40). Without the feature they compile to nothing, and like `tune` it is never
 enabled in a release or an OpenBench build.

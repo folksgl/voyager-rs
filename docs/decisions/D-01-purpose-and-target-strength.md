@@ -33,19 +33,14 @@ nothing.
 
 ## Amendment
 
-**Amended 2026-11-29: the target is now a rating-list ladder, inside a budget.** v1.0.0 met both
+**Amended 2026-11-29: the target is now a rating-list ladder.** v1.0.0 met both
 staged targets. The performance profile's gauntlet puts it at about 3304 on CCRL Blitz, against
 v1's ≈ 2500, and Lazy SMP is in place. A target the engine has already passed measures nothing,
 so the target moves to the rating lists. The "list proxy" is the gauntlet against list-rated
 engines that `docs/gauntlet.md` defines:
-- **Funded,** within the user's budget of $X of AWS in total from 2026-11-30, with no fixed
-  end date:
-  - list proxy ≥ **3430** CCRL Blitz, single-CPU, at the end of stage A (February 2027);
-  - **3550** at the end of stage B (about July 2027).
-- **Unfunded continuation:** 3650 → 3750, then multi-CPU entries on both CCRL lists. Each step
-  needs a further budget decision.
-
-`docs/roadmap.md` holds the plan, the costs and the evidence for each step.
+- list proxy ≥ **3430** CCRL Blitz, single-CPU, at the end of stage A (February 2027);
+- **3550** at the end of stage B (about July 2027);
+- later, 3650 → 3750, then multi-CPU entries on both CCRL lists.
 
 ## Why
 

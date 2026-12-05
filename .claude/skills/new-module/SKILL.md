@@ -65,9 +65,9 @@ Do **not** add a Cargo feature for a new module. `pext` and `tune` are declared 
 `crates/voyager/Cargo.toml` and used as `#[cfg(feature = ...)]` anywhere in the crate; that
 is the whole benefit of one package. A new feature needs a decision record.
 
-## 5. README.md and rules
+## 5. The module map and rules
 
-Add a row to the module map table in `README.md`, and update the ASCII layering diagram if
+Add a row to the module map table in `docs/development.md`, and update the ASCII layering diagram if
 the shape changed. If the module has binding rules or a governing spec, add a
 `.claude/rules/<name>.md` with a `paths:` glob of `crates/voyager/src/<name>/**/*.rs` — the
 glob is what loads it, so get it right or the file is dead weight.

@@ -1,7 +1,7 @@
 # The list-proxy gauntlet
 
 How Voyager's rating on CCRL Blitz, CCRL 40/15 and CEGT 40/20 is estimated before any list tests
-it (roadmap T4). A gauntlet plays fixed-games OpenBench tests of a pinned Voyager branch against
+it. A gauntlet plays fixed-games OpenBench tests of a pinned Voyager branch against
 foreign engines whose single-CPU list ratings are known. It plays them under the lists' conditions
 as closely as OpenBench allows, then reads Voyager's rating off each opponent's
 (`tools/gauntlet/fit.py`).
@@ -106,7 +106,7 @@ Voyager's own level.
 
 ## Results
 
-Main `ba7b62f` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
+Main `d16788b` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 
 | List | Voyager | From akimbo 1.0.0 | From Stockfish 19 | v1.0.0 was |
 | --- | --- | --- | --- | --- |
@@ -125,11 +125,11 @@ Main `ba7b62f` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
 - **CEGT: they disagree by 91 Elo, so no average is given** (`fit.py`'s combined 3447 is
   meaningless here). CEGT puts Stockfish 19 and akimbo 247 Elo apart. CCRL 40/15 puts them 155
   apart, and these games measured 156. The akimbo figure is used because it needs the least
-  extrapolation. The roadmap's Blitz-to-CEGT fit gives 3411 for 3560.
+  extrapolation. A Blitz-to-CEGT fit over the lists gives 3411 for 3560.
 
 ## Runs
 
-### 2026-12-02: main `ba7b62f` (bench 6,722,040), branch `gauntlet-ba7b62f`
+### 2026-12-02: main `d16788b` (bench 6,722,040), branch `gauntlet-d16788b`
 
 | Test | Purpose | Opponent | TC | Hash | Games | Result |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -165,12 +165,12 @@ Main `ba7b62f` (bench 6,722,040), played 2026-12-02 and 03, 8,004 games:
   - Worker 605 recorded one crash and uploaded no PGN, so the engine isn't known. It was a real
     engine crash: the worker was terminated a minute later, not at the time. Workers now save such
     games to S3 as they happen.
-- **Cost: about $X billed (estimated),** against an estimate of $X and a $X stop.
+- **Compute cost.**
   - EC2 doesn't charge for Spot workers it reclaims in their first hour. That made 38 of the 99
     worker-hours free. Cost Explorer lags by a day, so the figure isn't final.
   - The fleet used about 3,760 vCPU-hours (A.1's tests 89 and 90 included) against about 2,300
-    planned. The spend guard, which counts the free hours, prices that at $X.
-- **The $X stop wasn't enforced overnight.** The monitor ran on the local machine, which slept
+    planned. The spend guard also counts the free hours.
+- **The spending stop wasn't enforced overnight.** The monitor ran on the local machine, which slept
   from 23:42 to 09:30, and the vCPU-hour line it watched was crossed in that time. A hard stop
   belongs on the server, in the scaler's caps.
 - **Worker churn wasted about 30% of the 40/15 compute,** and idle cores at the ends of work
