@@ -156,6 +156,14 @@ GitHub Actions runs D-40's two perft tiers, D-42's smoke suites and D-45's relea
 A scheduled nightly is skipped when `main` hasn't moved since the last green one. Start one by
 hand with `gh workflow run nightly.yml`.
 
+**Every external action is pinned to a full commit SHA**, with its version in a comment at the end
+of the line, `uses: actions/checkout@<40-hex sha> # v7.0.1`: the repository's Actions settings
+refuse to run a tag or a branch. To move one to a new release, resolve its tag with
+`gh api repos/OWNER/ACTION/commits/TAG --jq .sha` and update the comment with it.
+`dtolnay/rust-toolchain` has no releases, only a `v1` tag beside its toolchain branches, so it is
+pinned at `v1` and given `toolchain: stable`. Local actions (`./voyager-rs/.github/actions/…`)
+need no pin.
+
 **The full corpus** is the release asset `positions.tsv.gz`, pinned by `CORPUS_TAG` and
 `CORPUS_SHA256` in `nightly.yml`. To refresh it after rebuilding with `../training/position_corpus`:
 
