@@ -8,7 +8,8 @@ paths:
 Settled in `docs/decisions/` — D-16 (negamax alpha-beta), D-17 (PVS, fail-soft), D-18 (iterative
 deepening, triangular PV), D-19 (transposition table), D-20 (quiescence), D-21 (move ordering), D-22
 (selectivity, one SPRT at a time), D-23 (repetition), D-24 (state ownership for Lazy SMP), D-31
-(time management), D-39 (`bench` and `info`), D-25 (the accumulator stack search owns).
+(time management), D-39 (`bench` and `info`), D-25 (the accumulator stack search owns), D-46
+(strength limiting).
 
 Binding here (full list in `docs/decisions/INVARIANTS.md`):
 
@@ -50,5 +51,13 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   nothing in the search may read them, so a `stats` build's `bench` equals the release build's,
   which CI checks. Without the feature `Stats` is zero-sized and every call compiles away. A
   search-block patch adds the counters it needs in its own commit.
+- D-46's strength search (`search::strength`, switched on by `Limits::strength`) clears the table
+  and `ThreadData` it is given, runs single-threaded without tablebases, scores each root move
+  statically at depth 0, then gives every root move the full window, and discards an aborted
+  iteration whole. Its move depends only on the last completed iteration's root scores, the seed
+  and the root key (INVARIANT 41), which is what lets one logged search predict every smaller
+  budget. Keep anything that would break that (state that survives the clear, a libm call in the
+  draw, a partial iteration's scores) out of it. With `strength: None` nothing changes: `bench`
+  is the check.
 - A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
   pre-selectivity engine the stage-6 gains were measured from.

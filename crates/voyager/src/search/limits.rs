@@ -6,6 +6,7 @@
 
 use std::time::Duration;
 
+use super::strength::Strength;
 use crate::movegen::Move;
 
 /// The limits of one search. The default value is unlimited: search until stopped, or until
@@ -33,4 +34,6 @@ pub struct Limits {
     /// Restrict the root to these moves, already resolved against the root position. Empty
     /// means every legal move.
     pub searchmoves: Vec<Move>,
+    /// Play weaker, at this level (D-46). `None`, the default, is full strength.
+    pub strength: Option<Strength>,
 }

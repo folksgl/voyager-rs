@@ -27,6 +27,7 @@ use crate::board::Position;
 use crate::eval::Network;
 use crate::movegen::{CheckInfo, Move, MoveList, generate as pseudo_legal, is_legal, make_move};
 use crate::notation::fen;
+use crate::search::strength::SplitMix64;
 use crate::search::{self, Limits, SEARCH_STACK, Shared, Signals, ThreadData, TranspositionTable};
 
 /// The transposition table size each filter search uses, in mebibytes.
@@ -205,25 +206,6 @@ fn legal_moves(position: &Position, out: &mut Vec<Move>) {
             .copied()
             .filter(|&m| is_legal(position, &check_info, m)),
     );
-}
-
-/// `SplitMix64`: a small, well-mixed generator; the seed alone fixes the sequence.
-struct SplitMix64(u64);
-
-impl SplitMix64 {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// A value in `0..n`, for `n` a move count.
-    fn below(&mut self, n: usize) -> usize {
-        let n = u64::try_from(n).unwrap_or(u64::MAX);
-        usize::try_from(self.next() % n).unwrap_or(0)
-    }
 }
 
 #[cfg(test)]

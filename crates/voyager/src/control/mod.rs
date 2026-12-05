@@ -367,6 +367,8 @@ impl Engine {
             ponder: go.ponder,
             move_overhead: Duration::from_millis(self.options.move_overhead()),
             searchmoves,
+            // D-46's options arrive with the calibrated table.
+            strength: None,
         }
     }
 

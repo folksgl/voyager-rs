@@ -63,6 +63,7 @@ use super::kpk;
 use super::ordering::{self, Quiets, pick};
 use super::smp::{self, Role};
 use super::stats::{Context, Event};
+use super::strength::RootScore;
 use super::syzygy;
 use super::thread_data::PlyMoves;
 use super::{Limits, MAX_PLY, Params, Shared, ThreadData, TimeManager, draw_score, due_to_poll};
@@ -127,7 +128,7 @@ pub(super) enum Iteration {
 /// One search's working state.
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "four independent flags, not one state spelled as several"
+    reason = "five independent flags, not one state spelled as several"
 )]
 pub(super) struct Searcher<'a> {
     /// The thread's own position, made and unmade in place (D-24).
@@ -174,6 +175,9 @@ pub(super) struct Searcher<'a> {
     /// The current iteration's depth. Singular extensions stop at twice it, so a line of
     /// extended moves, each keeping its parent's depth, can't run away.
     root_depth: i32,
+    /// A strength search (D-46): every root move gets the full window and its score is kept,
+    /// there is no aspiration window, and depth 1 may be abandoned, depth 0 standing in.
+    score_all: bool,
 }
 
 impl<'a> Searcher<'a> {
@@ -200,12 +204,21 @@ impl<'a> Searcher<'a> {
         };
         td.accumulators[0].refresh(shared.net, root);
         td.keys.reset(history, root);
+        let strength = limits
+            .strength
+            .filter(|_| !helper)
+            .map(|s| s.level.settings().nodes);
+        let node_limit = match (limits.nodes, strength) {
+            _ if helper => None,
+            (Some(n), Some(budget)) => Some(n.min(budget)),
+            (n, budget) => n.or(budget),
+        };
         Self {
             pos: root.clone(),
             shared,
             td,
             role,
-            node_limit: if helper { None } else { limits.nodes },
+            node_limit,
             others: 0,
             clock,
             stable_best: Move::NONE,
@@ -220,6 +233,7 @@ impl<'a> Searcher<'a> {
             excluded: [Move::NONE; MAX_PLY],
             double_extensions: [0; MAX_PLY],
             root_depth: 0,
+            score_all: strength.is_some(),
         }
     }
 
@@ -287,6 +301,11 @@ impl<'a> Searcher<'a> {
         self.pondering
     }
 
+    /// Keeps the root scores of the iteration that just completed, in `order` (D-46).
+    pub(super) fn complete_root_scores(&mut self, order: &[Move]) {
+        self.td.completed.fill_in_order(&self.td.root_scores, order);
+    }
+
     /// The best root move the current iteration has proved so far, and the reply after it.
     pub(super) const fn root_best(&self) -> Option<(Move, Option<Move>)> {
         self.root_best
@@ -300,7 +319,8 @@ impl<'a> Searcher<'a> {
         root_moves: &MoveList,
         previous: Option<i32>,
     ) -> Iteration {
-        self.abort_allowed = depth > 1;
+        // A strength search has depth 0 to fall back on (D-46).
+        self.abort_allowed = depth > 1 || self.score_all;
         self.aborted = false;
         self.root_best = None;
         let depth = i32::try_from(depth).unwrap_or(i32::MAX);
@@ -308,7 +328,7 @@ impl<'a> Searcher<'a> {
 
         let mut delta = ASPIRATION_WINDOW;
         let (mut alpha, mut beta) = match previous {
-            Some(p) if depth >= 2 && p.abs() < MATE_IN_MAX_PLY => {
+            Some(p) if depth >= 2 && p.abs() < MATE_IN_MAX_PLY && !self.score_all => {
                 ((p - delta).max(-INFINITE), (p + delta).min(INFINITE))
             }
             _ => (-INFINITE, INFINITE),
@@ -344,30 +364,50 @@ impl<'a> Searcher<'a> {
 
     /// The root node: `root_moves` in order, under the window `(alpha, beta)`. There is no
     /// table probe or store here: the root move list is the root's own ordering (D-18).
+    ///
+    /// In a strength search (D-46) every move gets the full window, which makes each child a
+    /// PV node that takes no table cutoff, so every move's score is exact, and each is kept in
+    /// the thread's root scores with the reply its line expects.
     fn root(&mut self, depth: i32, root_moves: &MoveList, mut alpha: i32, beta: i32) -> i32 {
         self.td.pv.clear_ply(0);
+        self.td.root_scores.clear();
         let mut best_score = -INFINITE;
         let start_nodes = self.td.nodes;
         self.best_move_nodes = 0;
         for (i, &m) in root_moves.as_slice().iter().enumerate() {
             let move_start = self.td.nodes;
             // The root's moves are never reduced: its order is its own (D-18).
-            let window = if i == 0 {
-                Window::Full { child_cut: false }
+            let (window, late, (a, b)) = if self.score_all {
+                (
+                    Window::Full { child_cut: false },
+                    None,
+                    (-INFINITE, INFINITE),
+                )
+            } else if i == 0 {
+                (Window::Full { child_cut: false }, None, (alpha, beta))
             } else {
-                Window::Scout {
+                let window = Window::Scout {
                     reduction: 0,
                     cut_node: false,
-                }
+                };
+                let late = (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes);
+                (window, Some(late), (alpha, beta))
             };
-            let late = (i > 0)
-                .then(|| (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes));
-            let score = self.search_move(m, 0, depth, alpha, beta, window);
+            let score = self.search_move(m, 0, depth, a, b, window);
             if let Some(late) = late {
                 self.td.stats.leave(late, self.td.nodes, score > alpha);
             }
             if self.aborted {
                 return 0;
+            }
+            if self.score_all {
+                // Row 1 still holds this move's line: the next move's child clears it.
+                let reply = self.td.pv.line(1).first().copied();
+                self.td.root_scores.push(RootScore {
+                    mv: m,
+                    score,
+                    reply,
+                });
             }
             if score > best_score {
                 best_score = score;
@@ -384,6 +424,62 @@ impl<'a> Searcher<'a> {
         }
         self.root_nodes = self.td.nodes - start_nodes;
         best_score
+    }
+
+    /// A strength search's depth 0 (D-46): each root move scored by the position after it,
+    /// with no search at all, so not even a capture in reply is seen. A move that mates or
+    /// draws at once is scored as such. It always completes, and leaves the scores in the
+    /// thread's root scores and the best move, the first of equals, in the PV table's root row.
+    pub(super) fn static_iteration(&mut self, root_moves: &MoveList) -> i32 {
+        self.td.pv.clear_ply(0);
+        self.td.pv.clear_ply(1);
+        self.td.root_scores.clear();
+        let mut best = None;
+        for &m in root_moves.as_slice() {
+            let undo = self.play(m, 0);
+            let score = -self.static_child();
+            self.unplay(m, undo);
+            self.td.root_scores.push(RootScore {
+                mv: m,
+                score,
+                reply: None,
+            });
+            if best.is_none_or(|(_, b)| score > b) {
+                best = Some((m, score));
+            }
+        }
+        let Some((m, score)) = best else {
+            return -INFINITE;
+        };
+        self.td.pv.update(0, m);
+        score
+    }
+
+    /// The value of the position just played at ply 1, without a search: a draw by rule, a
+    /// mate or stalemate, or else the static evaluation.
+    fn static_child(&mut self) -> i32 {
+        const PLY: usize = 1;
+        if self.pos.halfmove_clock() >= FIFTY_MOVE_PLIES {
+            return fifty_move_score(&self.pos, PLY);
+        }
+        if self.is_drawn() || self.is_kpk_draw(PLY) {
+            return draw_score(PLY);
+        }
+        let check_info = CheckInfo::new(&self.pos);
+        let list = &mut self.td.plies[PLY].list;
+        movegen::generate(&self.pos, list);
+        let moves = list.as_slice();
+        if !moves
+            .iter()
+            .any(|&m| movegen::is_legal(&self.pos, &check_info, m))
+        {
+            return if check_info.in_check() {
+                mated(PLY)
+            } else {
+                draw_score(PLY)
+            };
+        }
+        self.evaluate(PLY)
     }
 
     /// Plays the legal move `m` at `ply`, searches it to `depth - 1`, and unplays it. The

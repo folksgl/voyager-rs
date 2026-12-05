@@ -8,6 +8,7 @@ status: settled
 decided: 2026-09-04
 amended_by:
 - D-25
+- D-46
 ratifies_existing_code: false
 one_line: Full info set from v1; bench (fixed committed FENs, fixed depth) is the engine's functional signature
 depends_on:
@@ -80,6 +81,14 @@ read through `tools/selectivity/compare.py --stats`. They are write-only: nothin
 in the search reads them, so a `stats` build's `bench` equals the release build's, and CI checks
 it (INVARIANT 40). Without the feature they compile to nothing, and like `tune` it is never
 enabled in a release or an OpenBench build.
+
+**Amended 2026-12-05: root scores, and a strength search's reports (D-46).** A `Report` carries
+`root_scores`: in a strength search, every root move's exact score for that iteration, in generation
+order, which is what the strength table is fitted from; empty otherwise. A strength search also
+reports its static depth 0 as an iteration at depth 0, and when the move it draws isn't its
+principal variation's first move, it sends one more report, at the last completed depth, whose
+score and line are the drawn move's, so the last `info` line agrees with `bestmove`. A full-strength
+search's reports are unchanged, and `bench` never sets a strength.
 
 ## Why
 

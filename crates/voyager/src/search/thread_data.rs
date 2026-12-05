@@ -15,6 +15,7 @@ use super::ordering::{ButterflyHistory, ContinuationHistory, Killers, Packed};
 use super::reductions::Reductions;
 use super::repetition::KeyStack;
 use super::stats::Stats;
+use super::strength::RootScores;
 use crate::eval::{Accumulators, RefreshCache};
 use crate::movegen::{Move, MoveList};
 
@@ -175,6 +176,10 @@ pub struct ThreadData {
     /// Without the feature they are zero-sized and record nothing. Nothing in the search reads
     /// them (INVARIANT 40).
     pub(crate) stats: Stats,
+    /// A strength search's root scores in the iteration under way, in search order (D-46).
+    pub(crate) root_scores: RootScores,
+    /// A strength search's root scores in its last completed iteration, in generation order.
+    pub(crate) completed: RootScores,
 }
 
 impl ThreadData {
@@ -208,6 +213,8 @@ impl ThreadData {
             params: Params::DEFAULT,
             reductions: Reductions::new(Params::DEFAULT),
             stats: Stats::new(),
+            root_scores: RootScores::new(),
+            completed: RootScores::new(),
         })
     }
 
@@ -223,6 +230,8 @@ impl ThreadData {
         self.tbhits = 0;
         self.seldepth = 0;
         self.stats.clear();
+        self.root_scores.clear();
+        self.completed.clear();
     }
 
     /// Forgets everything, including learned state. `ucinewgame` does this (INVARIANT 30).

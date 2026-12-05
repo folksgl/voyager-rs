@@ -192,8 +192,12 @@ pub fn search_threads(
         counters,
         ..
     } = set;
-    // A tablebase root is answered from the tables alone, so it needs no helpers.
-    if helpers.is_empty() || super::tablebase_root(root, limits, shared).is_some() {
+    // A tablebase root is answered from the tables alone, so it needs no helpers. A strength
+    // search is single-threaded by definition (D-46): its move must depend on the root alone.
+    if helpers.is_empty()
+        || limits.strength.is_some()
+        || super::tablebase_root(root, limits, shared).is_some()
+    {
         return super::search(root, history, limits, shared, main, report);
     }
 
@@ -333,6 +337,27 @@ mod tests {
         assert_eq!(threaded.nodes, td.nodes());
         // The single-threaded search leaves the stop flag alone.
         assert!(!signals.is_stopped());
+    }
+
+    #[test]
+    fn a_strength_search_ignores_extra_threads() {
+        use crate::search::strength::{Level, Settings, Strength};
+        let limits = Limits {
+            strength: Some(Strength {
+                level: Level::Fixed(Settings {
+                    nodes: 5_000,
+                    temperature: 30_000,
+                }),
+                seed: 11,
+            }),
+            ..Limits::default()
+        };
+        let one = run(&mut ThreadSet::new(1), &limits, &Signals::new());
+        let four = run(&mut ThreadSet::new(4), &limits, &Signals::new());
+        assert_eq!(
+            (four.result, four.depths, four.pvs, four.nodes),
+            (one.result, one.depths, one.pvs, one.nodes)
+        );
     }
 
     #[test]

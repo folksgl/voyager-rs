@@ -26,7 +26,7 @@ Per-module rules — what each may and may not do, and which vendored spec gover
 `.claude/rules/` and load when you open a file in that module. The `paths:` glob is what loads
 them and fails **silently** when files move — after any rename, check every glob still matches.
 
-The 45 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
+The 46 settled design decisions live in `docs/decisions/`: `INDEX.md` names them, `INVARIANTS.md`
 lists the rules code must obey, `CONSTANTS.md` the fixed numbers. One record per decision holds
 the reasoning, the alternatives that lost, and dated amendments. A decision there is settled —
 reopening one needs a stated reason (an SPRT result or a profile) and an amendment to its record

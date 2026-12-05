@@ -132,7 +132,7 @@ decision is). Changing a rule means amending its record, with a stated reason â€
 29. The abort flag is checked **before a transposition-table store**, not only at the return. A score
     from a subtree abandoned mid-search is not a bound on anything, and storing it puts a fabricated
     bound into a table that survives the rest of the game. The partially completed iteration is
-    discarded except for its root best move. (D-31)
+    discarded except for its root best move, and in a strength search, not even that. (D-31, D-46)
 30. `ucinewgame` clears the transposition table and every history table. This is a correctness
     requirement: `bench` reproducibility (D-39) and SPRT independence (D-41) both rest on it. (D-34)
 31. `tune` options must not appear in a release build's `uci` output â€” two builds advertising
@@ -162,3 +162,9 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     `bench` prints the same `Nodes searched`: CI builds both and compares. Without the feature
     they compile to nothing, a zero-sized `Stats`, and no release or OpenBench build enables
     it. (D-39)
+41. A strength search (D-46) clears the transposition table and thread data it is given, runs
+    single-threaded and without tablebases, gives every root move the full window, and plays a move
+    that depends only on the root scores of its last completed iteration (depth 0, its static
+    scores, always completes), the game's seed and the root's key. Its draw uses no platform `exp`
+    or other libm function, so native and WebAssembly builds pick the same move. With
+    `Limits::strength` at `None` the search is unchanged and `bench` with it. (D-46, D-39)

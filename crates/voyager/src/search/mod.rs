@@ -27,6 +27,8 @@
 //!   without a search
 //! - search statistics in `stats`: write-only counters a `stats` build's `bench` prints, and a
 //!   release build compiles away (D-39, INVARIANT 40)
+//! - strength limiting in [`strength`] (D-46): a weaker move drawn from every root move's exact
+//!   score, at a level's node budget and temperature
 
 mod correction;
 mod draw;
@@ -40,6 +42,7 @@ mod repetition;
 mod signals;
 mod smp;
 mod stats;
+pub mod strength;
 pub mod syzygy;
 mod thread_data;
 mod time;
@@ -95,7 +98,8 @@ pub struct Shared<'a> {
 /// One iteration's progress, borrowed so that reporting allocates nothing (INVARIANT 20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Report<'a> {
-    /// The iteration's depth. 0 means no iteration completed.
+    /// The iteration's depth. 0 means no iteration completed, or a strength search's static
+    /// depth 0 (D-46).
     pub depth: u32,
     /// The deepest ply reached.
     pub seldepth: u32,
@@ -111,6 +115,25 @@ pub struct Report<'a> {
     pub tbhits: u64,
     /// The principal variation.
     pub pv: &'a [Move],
+    /// A strength search's root scores for this iteration (D-46): every root move's exact
+    /// score, in generation order. Empty otherwise, and in the extra report that describes a
+    /// strength search's chosen move.
+    pub root_scores: &'a [strength::RootScore],
+}
+
+impl Report<'_> {
+    /// A report of nothing: depth 0, no nodes, no line.
+    const EMPTY: Report<'static> = Report {
+        depth: 0,
+        seldepth: 0,
+        score: 0,
+        nodes: 0,
+        elapsed: Duration::ZERO,
+        hashfull: 0,
+        tbhits: 0,
+        pv: &[],
+        root_scores: &[],
+    };
 }
 
 /// What a search found.
@@ -147,6 +170,12 @@ pub fn search(
 /// [`search`] as one thread of a search plays `role` in it. Only [`Role::Single`] starts a new
 /// table generation: [`search_threads`] does that once for all of its threads. A helper never
 /// calls `report`.
+///
+/// A strength search (D-46) runs only as [`Role::Single`]. It clears the table and `td` first and
+/// ignores the tablebases, so that its move depends on the root alone. It scores every root
+/// move statically at depth 0 before depth 1, keeps each completed iteration's root scores in
+/// generation order, discards an aborted iteration whole, and plays the move
+/// [`strength::choose`] draws from the last completed one.
 fn iterative_deepening(
     root: &Position,
     history: &[Key],
@@ -156,40 +185,21 @@ fn iterative_deepening(
     role: Role<'_>,
     mut report: impl FnMut(&Report<'_>),
 ) -> SearchResult {
-    td.new_search();
-    if matches!(role, Role::Single) {
-        shared.tt.new_search();
-    }
+    let strength = limits.strength.filter(|_| matches!(role, Role::Single));
+    let shared = start_search(shared, td, role, strength.is_some());
     let helper = matches!(role, Role::Helper(_));
     let mut report = |r: &Report<'_>| {
         if !helper {
             report(r);
         }
     };
-
-    // Only a single-threaded search probes the root: the DTZ probe must not run beside other
-    // threads' probes, and `search_threads` sends every root the tables cover down this path.
-    if matches!(role, Role::Single)
-        && let Some((best, wdl)) = tablebase_root(root, limits, shared)
-    {
-        // D-33: the root is in the tables, so its move comes from them, by distance to
-        // zeroing, without a search. It converts, and the fifty-move rule can't intervene.
-        td.tbhits = 1;
-        report(&Report {
-            depth: 1,
-            seldepth: 1,
-            score: syzygy::score(wdl, 0),
-            nodes: 0,
-            elapsed: Duration::ZERO,
-            hashfull: shared.tt.hashfull(),
-            tbhits: 1,
-            pv: &[best],
-        });
-        wait_for_release(limits, shared);
-        return SearchResult { best, ponder: None };
+    if let Some(result) = answer_from_tables(root, limits, shared, td, role, &mut report) {
+        return result;
     }
 
     let mut root_moves = root_moves(root, &limits.searchmoves);
+    // The order a strength search keeps its root scores in: `promote` reorders `root_moves`.
+    let generation_order = strength.map(|_| self::root_moves(root, &limits.searchmoves));
     let mut result = SearchResult {
         best: root_moves.as_slice().first().copied().unwrap_or(Move::NONE),
         ponder: None,
@@ -199,67 +209,83 @@ fn iterative_deepening(
     let max_depth = limits.depth.map_or(MAX_DEPTH, |d| d.clamp(1, MAX_DEPTH));
     let mut previous = None;
     let mut reported = false;
+    let mut completed_depth = 0;
+    let mut finished = false;
+    if let Some(order) = &generation_order
+        && !root_moves.is_empty()
+    {
+        let score = searcher.static_iteration(&root_moves);
+        searcher.complete_root_scores(order.as_slice());
+        result = iteration_done(
+            &mut searcher,
+            shared,
+            0,
+            score,
+            result,
+            &mut root_moves,
+            &mut report,
+        );
+        reported = true;
+        finished = searcher_should_stop(&mut searcher, shared);
+    }
     for depth in 1..=max_depth {
-        if root_moves.is_empty() {
+        if finished || root_moves.is_empty() {
             break;
         }
-        // The first iteration always runs to completion, so there is always a root best move.
+        // The first iteration always runs to completion, so there is always a root best move,
+        // except in a strength search, whose depth 0 stands in.
         let score = match searcher.iterate(depth, &root_moves, previous) {
             Iteration::Complete(score) => score,
             Iteration::Aborted => {
                 // D-31: the aborted iteration is discarded, except for a root best move it
-                // proved.
-                if let Some((best, ponder)) = searcher.root_best() {
+                // proved. A strength search discards it whole (D-46).
+                if strength.is_none()
+                    && let Some((best, ponder)) = searcher.root_best()
+                {
                     result = SearchResult { best, ponder };
                 }
                 break;
             }
         };
         previous = Some(score);
-        let nodes = searcher.nodes();
-        let td = searcher.td();
-        let pv = td.pv.line(0);
-        if let Some(&best) = pv.first() {
-            result = SearchResult {
-                best,
-                ponder: pv.get(1).copied(),
-            };
-            promote(&mut root_moves, best);
+        if let Some(order) = &generation_order {
+            searcher.complete_root_scores(order.as_slice());
         }
-        report(&Report {
+        result = iteration_done(
+            &mut searcher,
+            shared,
             depth,
-            seldepth: td.seldepth,
             score,
-            nodes,
-            elapsed: searcher.clock().elapsed(),
-            hashfull: shared.tt.hashfull(),
-            tbhits: searcher.tbhits(),
-            pv,
-        });
+            result,
+            &mut root_moves,
+            &mut report,
+        );
         reported = true;
-        searcher.note_best_move(result.best);
-
-        let out_of_nodes = searcher.out_of_nodes();
-        let pondering = searcher.pondering();
-        if shared.signals.is_stopped()
-            || out_of_nodes
-            || (!pondering && searcher.clock().soft_expired())
-        {
-            break;
-        }
+        completed_depth = depth;
+        finished = searcher_should_stop(&mut searcher, shared);
     }
 
     if !reported {
         report(&Report {
-            depth: 0,
-            seldepth: 0,
             score: unsearched_score(root, shared.net),
             nodes: searcher.nodes(),
             elapsed: searcher.clock().elapsed(),
             hashfull: shared.tt.hashfull(),
             tbhits: searcher.tbhits(),
-            pv: &[],
+            ..Report::EMPTY
         });
+    }
+
+    if let Some(strength) = strength {
+        result = play_weaker(
+            &searcher,
+            shared,
+            strength,
+            root.key(),
+            completed_depth,
+            result,
+            &mut report,
+        );
     }
 
     if let Role::Helper(counter) = role {
@@ -270,6 +296,147 @@ fn iterative_deepening(
     }
     wait_for_release(limits, shared);
     result
+}
+
+/// Starts a search's state: `td`'s per-search counters, and the table's generation for a
+/// [`Role::Single`]. A strength search (D-46) clears the table and `td` whole first, and
+/// searches without tablebases, so that its move depends on the root alone.
+fn start_search<'a>(
+    shared: Shared<'a>,
+    td: &mut ThreadData,
+    role: Role<'_>,
+    strength: bool,
+) -> Shared<'a> {
+    let shared = if strength {
+        td.clear();
+        shared.tt.clear();
+        Shared {
+            syzygy: None,
+            ..shared
+        }
+    } else {
+        td.new_search();
+        shared
+    };
+    if matches!(role, Role::Single) {
+        shared.tt.new_search();
+    }
+    shared
+}
+
+/// The move the tablebases give, reported, when they cover the root (D-33). Only a
+/// single-threaded search probes the root: the DTZ probe must not run beside other threads'
+/// probes, and `search_threads` sends every root the tables cover down this path.
+fn answer_from_tables(
+    root: &Position,
+    limits: &Limits,
+    shared: Shared<'_>,
+    td: &mut ThreadData,
+    role: Role<'_>,
+    report: &mut impl FnMut(&Report<'_>),
+) -> Option<SearchResult> {
+    if !matches!(role, Role::Single) {
+        return None;
+    }
+    // The move comes from the tables, by distance to zeroing, without a search. It converts,
+    // and the fifty-move rule can't intervene.
+    let (best, wdl) = tablebase_root(root, limits, shared)?;
+    td.tbhits = 1;
+    report(&Report {
+        depth: 1,
+        seldepth: 1,
+        score: syzygy::score(wdl, 0),
+        hashfull: shared.tt.hashfull(),
+        tbhits: 1,
+        pv: &[best],
+        ..Report::EMPTY
+    });
+    wait_for_release(limits, shared);
+    Some(SearchResult { best, ponder: None })
+}
+
+/// After a completed iteration: its best move becomes the result (the `previous` one stays if
+/// it has none) and moves to the front of `root_moves`, the iteration is reported, and the
+/// clock learns the best move.
+fn iteration_done(
+    searcher: &mut Searcher<'_>,
+    shared: Shared<'_>,
+    depth: u32,
+    score: i32,
+    previous: SearchResult,
+    root_moves: &mut MoveList,
+    report: &mut impl FnMut(&Report<'_>),
+) -> SearchResult {
+    let nodes = searcher.nodes();
+    let td = searcher.td();
+    let pv = td.pv.line(0);
+    let mut result = previous;
+    if let Some(&best) = pv.first() {
+        result = SearchResult {
+            best,
+            ponder: pv.get(1).copied(),
+        };
+        promote(root_moves, best);
+    }
+    report(&Report {
+        depth,
+        seldepth: td.seldepth,
+        score,
+        nodes,
+        elapsed: searcher.clock().elapsed(),
+        hashfull: shared.tt.hashfull(),
+        tbhits: searcher.tbhits(),
+        pv,
+        root_scores: td.completed.as_slice(),
+    });
+    searcher.note_best_move(result.best);
+    result
+}
+
+/// Whether to start no further iteration: stopped, out of nodes, or past the soft time limit.
+fn searcher_should_stop(searcher: &mut Searcher<'_>, shared: Shared<'_>) -> bool {
+    let out_of_nodes = searcher.out_of_nodes();
+    let pondering = searcher.pondering();
+    shared.signals.is_stopped() || out_of_nodes || (!pondering && searcher.clock().soft_expired())
+}
+
+/// A strength search's move (D-46): drawn from the last completed iteration's root scores. When
+/// it isn't the principal variation's first move, one more report describes it, so that the
+/// last `info` line agrees with `bestmove`.
+fn play_weaker(
+    searcher: &Searcher<'_>,
+    shared: Shared<'_>,
+    strength: strength::Strength,
+    key: Key,
+    depth: u32,
+    result: SearchResult,
+    report: &mut impl FnMut(&Report<'_>),
+) -> SearchResult {
+    let td = searcher.td();
+    let temperature = strength.level.settings().temperature;
+    let Some(choice) = strength::choose(td.completed.as_slice(), temperature, strength.seed, key)
+    else {
+        return result;
+    };
+    if choice.mv != result.best {
+        let line = [choice.mv, choice.reply.unwrap_or(Move::NONE)];
+        let len = if choice.reply.is_some() { 2 } else { 1 };
+        report(&Report {
+            depth,
+            seldepth: td.seldepth,
+            score: choice.score,
+            nodes: searcher.nodes(),
+            elapsed: searcher.clock().elapsed(),
+            hashfull: shared.tt.hashfull(),
+            tbhits: searcher.tbhits(),
+            pv: &line[..len],
+            root_scores: &[],
+        });
+    }
+    SearchResult {
+        best: choice.mv,
+        ponder: choice.reply,
+    }
 }
 
 /// Waits, when there is nothing more to search, until the GUI releases the search: under
@@ -1086,5 +1253,257 @@ mod tests {
             signals.ponder_hit();
             handle.join().unwrap();
         });
+    }
+
+    /// One report of a strength search, without its time.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    struct Logged {
+        depth: u32,
+        nodes: u64,
+        score: i32,
+        root_scores: Vec<strength::RootScore>,
+    }
+
+    /// A strength search's move, reports and node count.
+    struct Log {
+        result: SearchResult,
+        reports: Vec<Logged>,
+        nodes: u64,
+    }
+
+    impl Log {
+        /// The reports of completed iterations: those that carry root scores.
+        fn iterations(&self) -> Vec<&Logged> {
+            self.reports
+                .iter()
+                .filter(|r| !r.root_scores.is_empty())
+                .collect()
+        }
+    }
+
+    fn strength_limits(nodes: u64, temperature: u32, seed: u64) -> Limits {
+        Limits {
+            strength: Some(strength::Strength {
+                level: strength::Level::Fixed(strength::Settings { nodes, temperature }),
+                seed,
+            }),
+            ..Limits::default()
+        }
+    }
+
+    fn log_search(
+        root: &Position,
+        limits: &Limits,
+        tt: &TranspositionTable,
+        td: &mut ThreadData,
+    ) -> Log {
+        let signals = Signals::new();
+        let shared = Shared {
+            signals: &signals,
+            tt,
+            net: &NET,
+            syzygy: None,
+        };
+        let mut reports = Vec::new();
+        let result = search(root, &[], limits, shared, td, |r| {
+            reports.push(Logged {
+                depth: r.depth,
+                nodes: r.nodes,
+                score: r.score,
+                root_scores: r.root_scores.to_vec(),
+            });
+        });
+        Log {
+            result,
+            reports,
+            nodes: td.nodes(),
+        }
+    }
+
+    /// The legal move `token` names in `position`, with the flags the generator gives it.
+    fn resolved(position: &Position, token: &str) -> Move {
+        crate::uci::resolve(position, token.parse().unwrap()).unwrap()
+    }
+
+    fn fresh_log(root: &Position, limits: &Limits) -> Log {
+        log_search(
+            root,
+            limits,
+            &TranspositionTable::new(1),
+            &mut ThreadData::new(),
+        )
+    }
+
+    #[test]
+    fn every_root_move_gets_its_exact_score_in_a_strength_search() {
+        // As in `the_root_score_is_the_minimax_value`, with everything that can change a value
+        // turned off, but now every root move's score must be its own minimax value.
+        const DEPTH: u32 = 2;
+        let fens = [
+            crate::bench::POSITIONS[0],
+            crate::bench::POSITIONS[17],
+            "r3k2r/1P6/8/3pP3/8/8/8/R3K2R w KQkq d6 0 1",
+        ];
+        for fen in fens {
+            let mut root = fen::parse(fen).unwrap();
+            let mut td = ThreadData::new();
+            td.delta_pruning = false;
+            td.null_move_pruning = false;
+            td.reverse_futility_pruning = false;
+            td.late_move_reductions = false;
+            td.cut_node_reductions = false;
+            td.late_move_pruning = false;
+            td.futility_pruning = false;
+            td.internal_iterative_reductions = false;
+            td.singular_extensions = false;
+            let limits = Limits {
+                depth: Some(DEPTH),
+                ..strength_limits(u64::MAX, 0, 0)
+            };
+            let log = log_search(&root, &limits, &TranspositionTable::new(1), &mut td);
+            let iterations = log.iterations();
+            let depths: Vec<u32> = iterations.iter().map(|r| r.depth).collect();
+            assert_eq!(depths, [0, 1, 2], "{fen}");
+            let last = iterations[2];
+            let moves: Vec<Move> = last.root_scores.iter().map(|s| s.mv).collect();
+            assert_eq!(moves, root_moves(&root, &[]).as_slice(), "{fen}");
+            let best = last.root_scores.iter().map(|s| s.score).max();
+            assert_eq!(best, Some(last.score), "{fen}");
+            let mut memo = QsearchMemo::new();
+            for s in &last.root_scores {
+                let undo = movegen::make_move(&mut root, s.mv);
+                let expected = -minimax(&mut root, i32::try_from(DEPTH).unwrap() - 1, 1, &mut memo);
+                movegen::unmake_move(&mut root, s.mv, undo);
+                assert_eq!(s.score, expected, "{fen} {}", s.mv);
+            }
+        }
+    }
+
+    #[test]
+    fn depth_zero_sees_a_mate_but_no_reply() {
+        // Qxf7 mates. Every move is scored without a search: one node each.
+        let root = fen::parse("r1bqkbnr/pppp1ppp/2n5/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4")
+            .unwrap();
+        let log = fresh_log(&root, &strength_limits(1, 0, 0));
+        let iterations = log.iterations();
+        assert_eq!(iterations.len(), 1);
+        let depth_zero = iterations[0];
+        assert_eq!(depth_zero.depth, 0);
+        let count = root_moves(&root, &[]).as_slice().len();
+        assert_eq!(depth_zero.root_scores.len(), count);
+        assert_eq!(log.nodes, u64::try_from(count).unwrap());
+        let mate = resolved(&root, "h5f7");
+        assert!(depth_zero.root_scores.contains(&strength::RootScore {
+            mv: mate,
+            score: MATE - 1,
+            reply: None,
+        }));
+        assert_eq!(log.result.best, mate);
+    }
+
+    #[test]
+    fn a_strength_search_replays_from_one_log() {
+        // A big budget's iterations predict the move at every smaller budget: the deepest
+        // iteration that finished below the budget, or depth 0 (D-46's replay rule).
+        let (temperature, seed) = (40_000, 7);
+        for fen in [crate::bench::POSITIONS[0], crate::bench::POSITIONS[17]] {
+            let root = fen::parse(fen).unwrap();
+            let big = fresh_log(&root, &strength_limits(200_000, temperature, seed));
+            let iterations = big.iterations();
+            assert!(iterations.len() >= 4, "{fen}");
+            let c = |d: usize| iterations[d].nodes;
+            for budget in [1, 50, c(1), c(2) - 1, c(2), c(2) + 1, c(3)] {
+                let small = fresh_log(&root, &strength_limits(budget, temperature, seed));
+                let logged = small.iterations();
+                assert!(iterations.starts_with(&logged), "{fen} {budget}");
+                let last = iterations
+                    .iter()
+                    .rev()
+                    .find(|r| r.depth == 0 || r.nodes < budget)
+                    .unwrap();
+                assert_eq!(logged.last(), Some(last), "{fen} {budget}");
+                let expected =
+                    strength::choose(&last.root_scores, temperature, seed, root.key()).unwrap();
+                assert_eq!(small.result.best, expected.mv, "{fen} {budget}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_strength_search_ignores_the_table_and_history_it_is_given() {
+        let root = fen::parse(crate::bench::POSITIONS[5]).unwrap();
+        let limits = strength_limits(20_000, 40_000, 3);
+        let fresh = fresh_log(&root, &limits);
+        let tt = TranspositionTable::new(1);
+        let mut td = ThreadData::new();
+        let other = fen::parse(crate::bench::POSITIONS[9]).unwrap();
+        let signals = Signals::new();
+        let shared = Shared {
+            signals: &signals,
+            tt: &tt,
+            net: &NET,
+            syzygy: None,
+        };
+        search(&other, &[], &to_depth(6), shared, &mut td, |_| {});
+        let dirty = log_search(&root, &limits, &tt, &mut td);
+        assert_eq!(
+            (dirty.result, dirty.reports, dirty.nodes),
+            (fresh.result, fresh.reports, fresh.nodes)
+        );
+    }
+
+    #[test]
+    fn a_strength_search_stays_within_its_budget() {
+        for budget in [1, 30, 300, 3_000] {
+            let log = fresh_log(&Position::startpos(), &strength_limits(budget, 0, 0));
+            assert_eq!(log.reports.first().map(|r| r.depth), Some(0), "{budget}");
+            // Depth 0 spends one node per root move, and always finishes.
+            assert!(log.nodes <= budget.max(20), "{budget}: {}", log.nodes);
+        }
+    }
+
+    #[test]
+    fn seeds_vary_a_hot_strength_search_and_repeat_it() {
+        let limits = |seed| strength_limits(300, 300_000, seed);
+        let start = Position::startpos();
+        let moves: std::collections::HashSet<Move> = (0..16)
+            .map(|seed| fresh_log(&start, &limits(seed)).result.best)
+            .collect();
+        assert!(moves.len() > 1, "{moves:?}");
+        for seed in 0..4 {
+            let (a, b) = (
+                fresh_log(&start, &limits(seed)),
+                fresh_log(&start, &limits(seed)),
+            );
+            assert_eq!((a.result, a.reports), (b.result, b.reports), "{seed}");
+        }
+    }
+
+    #[test]
+    fn a_strength_search_keeps_to_searchmoves_and_plays_a_forced_move() {
+        let start = Position::startpos();
+        let only: Vec<Move> = ["e2e4", "d2d4"].map(|t| resolved(&start, t)).to_vec();
+        for seed in 0..8 {
+            let limits = Limits {
+                searchmoves: only.clone(),
+                ..strength_limits(500, 500_000, seed)
+            };
+            let log = fresh_log(&start, &limits);
+            assert!(only.contains(&log.result.best), "{seed}");
+            for r in log.iterations() {
+                assert_eq!(r.root_scores.len(), 2, "{seed}");
+            }
+        }
+        // White's only move is to take the checking queen.
+        let forced = fen::parse("k7/8/8/8/8/8/6q1/7K w - - 0 1").unwrap();
+        let log = fresh_log(&forced, &strength_limits(1_000, 500_000, 1));
+        assert_eq!(log.result.best, resolved(&forced, "h1g2"));
+    }
+
+    #[test]
+    fn a_full_strength_search_reports_no_root_scores() {
+        let log = fresh_log(&Position::startpos(), &to_depth(4));
+        assert_eq!(log.reports.len(), 4);
+        assert!(log.reports.iter().all(|r| r.root_scores.is_empty()));
     }
 }

@@ -49,7 +49,7 @@ target/release/voyager
 ## Learn more
 
 - [Developer guide](docs/development.md): code layout, testing, benchmarks and CI.
-- [Design decisions](docs/decisions/INDEX.md): 45 records of what was chosen, and why.
+- [Design decisions](docs/decisions/INDEX.md): 46 records of what was chosen, and why.
 - [Test results](docs/sprt.md): every strength test behind a change.
 - [Changelog](CHANGELOG.md).
 - [nnue](https://github.com/folksgl/nnue): the network's training code and inference crate.

@@ -55,7 +55,7 @@ def check(records: dict[str, tuple[Path, dict]], fix: bool = False) -> list[str]
     problems: list[str] = []
     ids = set(records)
 
-    expected = {f"D-{n}" for n in range(1, 46)}
+    expected = {f"D-{n}" for n in range(1, 47)}
     for missing in sorted(expected - ids, key=lambda i: int(i[2:])):
         problems.append(f"missing record for {missing}")
     for extra in sorted(ids - expected):
@@ -114,7 +114,7 @@ def index(records: dict[str, tuple[Path, dict]]) -> str:
         "",
         "# Voyager decision index",
         "",
-        "Forty-five settled decisions. Each is a genuine fork in the road: choosing it late means",
+        "Forty-six settled decisions. Each is a genuine fork in the road: choosing it late means",
         "rewriting move generation, the search, the evaluation, or the test harness rather than",
         "extending them.",
         "",

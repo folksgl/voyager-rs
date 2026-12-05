@@ -6,6 +6,8 @@ group_name: Time management and external knowledge
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-46
 ratifies_existing_code: false
 one_line: The simple cap, structured as a soft and a hard limit from the first line, stability multiplier stubbed at 1.0
 depends_on:
@@ -83,6 +85,16 @@ alternatives that took a lot, is not. The scaled limit still never exceeds the h
 
 The two numbers are D-36 parameters (`TmNodeBase`, `TmNodeMul`). Its SPRTs are in
 `docs/sprt.md` (S1.3).
+
+## Amendment 2026-12-05: a strength search keeps nothing from an aborted iteration (D-46)
+
+**Amended 2026-12-05: in a strength search the aborted iteration is discarded whole.** INVARIANT 29
+keeps an aborted iteration's root best move, because a root move proved better at depth *N* is real
+information. A strength search plays a move drawn from the last *completed* iteration's root
+scores, and its replay rule (D-46) needs the move to depend on nothing else: a partly searched
+iteration has scores for some root moves only, and which ones depends on where the budget fell. So
+it keeps none of it, depth 1 included, which a strength search may abandon because its static depth
+0 stands in. A search without `Limits::strength` is unchanged.
 
 ## Why
 

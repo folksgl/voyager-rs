@@ -81,6 +81,19 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | every 1024 nodes | Stop-flag poll interval | D-31, D-37 |
 | 1 | `MultiPV` in v1 | D-18 |
 
+## Strength limiting (D-46)
+
+| Value | Meaning | Owner |
+| --- | --- | --- |
+| 280 cp | `strength::CP_SCALE`: the winning-chances curve σ(cp / 280), the net's own scale (`voyager_nnue::SCALE`, asserted at compile time) | D-46 |
+| κ = 0.05, 1000 cp | `strength::KAPPA` and `PROGRESS_SCALE`: the slower curve's weight and scale, U(cp) = σ(cp/280) + κ·(σ(cp/1000) − ½) | D-46 |
+| 1 + κ·(½ + 1/(4(p + 1))), 1 + κ·(1 + 1/p) | Utility of a tablebase win p plies from `TB_WIN`, and of a mate p plies from `MATE`; U(−s) = 1 − U(s), a draw ½ | D-46 |
+| millionths of a utility point | The unit of a level's temperature τ; 0 always plays the best move, the first of equals in generation order | D-46 |
+| exp((U − U_max) / τ) | A root move's weight in the draw | D-46 |
+| SplitMix64(SplitMix64(seed).next() ⊕ key).next() >> 11, × 2⁻⁵³ | The draw in [0, 1) from the game's seed and the root's Zobrist key | D-46 |
+| 16 MiB | `strength::HASH_MB`: the table size the strength table is fitted at | D-46 |
+| 800 – 2600, default 1500 | `strength::TABLE`'s range and `ELO_DEFAULT`, Lichess Rapid. **Placeholder rows** until the fit | D-46 |
+
 ## UCI options (D-36)
 
 | Option | Default | Range / note |

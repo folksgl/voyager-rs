@@ -2,7 +2,7 @@
 
 # Voyager decision index
 
-Forty-five settled decisions. Each is a genuine fork in the road: choosing it late means
+Forty-six settled decisions. Each is a genuine fork in the road: choosing it late means
 rewriting move generation, the search, the evaluation, or the test harness rather than
 extending them.
 
@@ -57,6 +57,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-22 | [Selectivity: what prunes, reduces, and extends — and when it lands](D-22-selectivity.md) | Measure an unpruned baseline first, then add eight techniques one SPRT at a time in a fixed order |
 | D-23 | [Repetition and graph-history interaction](D-23-repetition-and-ghi.md) | One key stack for game history and search path, scanned back by the halfmove clock; twofold draws |
 | D-24† | [Parallel search model](D-24-parallel-search-model.md) | v1 single-threaded, but all shared-state decisions made as though Lazy SMP were already here |
+| D-46 | [Strength limiting](D-46-strength-limiting.md) | A weaker move drawn by softmax over every root move's exact score from a node-limited search, at a rating's fitted node budget and temperature, replayable from one log |
 
 ## E. Evaluation
 
