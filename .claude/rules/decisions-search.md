@@ -58,6 +58,8 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   and the root key (INVARIANT 41), which is what lets one logged search predict every smaller
   budget. Keep anything that would break that (state that survives the clear, a libm call in the
   draw, a partial iteration's scores) out of it. With `strength: None` nothing changes: `bench`
-  is the check.
+  is the check. The strength root is `score_root`, and `root()` holds no strength code; the
+  root-score buffers sit behind a `Box` in `ThreadData`. Test 106 failed its nonreg with both
+  inline and test 107 passed once they moved out. The cause wasn't confirmed, but keep them out.
 - A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
   pre-selectivity engine the stage-6 gains were measured from.
