@@ -4,6 +4,33 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
 `docs/releasing.md` says when a release is cut. Elo figures are self-play SPRT results from
 `docs/sprt.md`. Gains measured against Voyager's own past overstate gains against other engines.
 
+## 1.1.0 - 2026-12-04
+
+The first public release. It beats 1.0.0 by **+297.8 ± 6.3** Elo in short games (8 s + 0.08 s) and
+**+244.8 ± 8.4** in longer ones (40 s + 0.4 s). Those were measured on 2 December. Two search changes
+added since then gained a little more.
+
+**Evaluation**
+- A new NNUE network, `k1m-80`, with eight king buckets. It was trained on 520 million positions:
+  Lichess Elite games scored by Stockfish 19, and Leela Chess Zero training data
+  (`PROVENANCE.json`).
+
+**Search**
+- Continuation history and pawn correction history.
+- Multicut, double extensions, and singular extensions from depth 6.
+- Late moves are reduced more at expected cut nodes.
+- Pruning margins retuned by SPSA.
+- `voyager bench` now prints 6,485,777 nodes.
+
+**Time management**
+- Voyager stops sooner when its best move is stable and has taken most of the search, and keeps a
+  soft limit below the hard one.
+
+**Speed**
+- Faster move generation, move ordering and network updates, and a transposition table on huge
+  pages (Linux).
+- Release binaries are now built with profile-guided optimization.
+
 ## 1.0.0 - 2026-11-29
 
 The first release.
