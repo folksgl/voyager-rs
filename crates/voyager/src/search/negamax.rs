@@ -303,7 +303,7 @@ impl<'a> Searcher<'a> {
 
     /// Keeps the root scores of the iteration that just completed, in `order` (D-46).
     pub(super) fn complete_root_scores(&mut self, order: &[Move]) {
-        self.td.completed.fill_in_order(&self.td.root_scores, order);
+        self.td.strength.complete(order);
     }
 
     /// The best root move the current iteration has proved so far, and the reply after it.
@@ -338,7 +338,11 @@ impl<'a> Searcher<'a> {
         let mut context = Context::Main;
         loop {
             let pass = self.td.stats.enter(context, depth, true, self.td.nodes);
-            let score = self.root(depth, root_moves, alpha, beta);
+            let score = if self.score_all {
+                self.score_root(depth, root_moves)
+            } else {
+                self.root(depth, root_moves, alpha, beta)
+            };
             let inside =
                 (score > alpha || alpha == -INFINITE) && (score < beta || beta == INFINITE);
             self.td.stats.leave(pass, self.td.nodes, inside);
@@ -364,50 +368,30 @@ impl<'a> Searcher<'a> {
 
     /// The root node: `root_moves` in order, under the window `(alpha, beta)`. There is no
     /// table probe or store here: the root move list is the root's own ordering (D-18).
-    ///
-    /// In a strength search (D-46) every move gets the full window, which makes each child a
-    /// PV node that takes no table cutoff, so every move's score is exact, and each is kept in
-    /// the thread's root scores with the reply its line expects.
     fn root(&mut self, depth: i32, root_moves: &MoveList, mut alpha: i32, beta: i32) -> i32 {
         self.td.pv.clear_ply(0);
-        self.td.root_scores.clear();
         let mut best_score = -INFINITE;
         let start_nodes = self.td.nodes;
         self.best_move_nodes = 0;
         for (i, &m) in root_moves.as_slice().iter().enumerate() {
             let move_start = self.td.nodes;
             // The root's moves are never reduced: its order is its own (D-18).
-            let (window, late, (a, b)) = if self.score_all {
-                (
-                    Window::Full { child_cut: false },
-                    None,
-                    (-INFINITE, INFINITE),
-                )
-            } else if i == 0 {
-                (Window::Full { child_cut: false }, None, (alpha, beta))
+            let window = if i == 0 {
+                Window::Full { child_cut: false }
             } else {
-                let window = Window::Scout {
+                Window::Scout {
                     reduction: 0,
                     cut_node: false,
-                };
-                let late = (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes);
-                (window, Some(late), (alpha, beta))
+                }
             };
-            let score = self.search_move(m, 0, depth, a, b, window);
+            let late = (i > 0)
+                .then(|| (self.td.stats).enter(Context::LateRoot, depth, true, self.td.nodes));
+            let score = self.search_move(m, 0, depth, alpha, beta, window);
             if let Some(late) = late {
                 self.td.stats.leave(late, self.td.nodes, score > alpha);
             }
             if self.aborted {
                 return 0;
-            }
-            if self.score_all {
-                // Row 1 still holds this move's line: the next move's child clears it.
-                let reply = self.td.pv.line(1).first().copied();
-                self.td.root_scores.push(RootScore {
-                    mv: m,
-                    score,
-                    reply,
-                });
             }
             if score > best_score {
                 best_score = score;
@@ -426,6 +410,42 @@ impl<'a> Searcher<'a> {
         best_score
     }
 
+    /// A strength search's root (D-46): every move gets the full window, which makes each child
+    /// a PV node that takes no table cutoff, so every move's score is exact, and each is kept in
+    /// the thread's root scores with the reply its line expects. Otherwise it keeps
+    /// [`Self::root`]'s books. A full-strength search never comes here, so its root is untouched.
+    fn score_root(&mut self, depth: i32, root_moves: &MoveList) -> i32 {
+        self.td.pv.clear_ply(0);
+        self.td.strength.current.clear();
+        let mut best_score = -INFINITE;
+        let start_nodes = self.td.nodes;
+        self.best_move_nodes = 0;
+        for &m in root_moves.as_slice() {
+            let move_start = self.td.nodes;
+            let window = Window::Full { child_cut: false };
+            let score = self.search_move(m, 0, depth, -INFINITE, INFINITE, window);
+            if self.aborted {
+                return 0;
+            }
+            // Row 1 still holds this move's line: the next move's child clears it.
+            let reply = self.td.pv.line(1).first().copied();
+            (self.td.strength.current).push(RootScore {
+                mv: m,
+                score,
+                reply,
+            });
+            // The first of equals stays best, as in `root`.
+            if score > best_score {
+                best_score = score;
+                self.best_move_nodes = self.td.nodes - move_start;
+                self.td.pv.update(0, m);
+                self.root_best = Some((m, self.td.pv.line(0).get(1).copied()));
+            }
+        }
+        self.root_nodes = self.td.nodes - start_nodes;
+        best_score
+    }
+
     /// A strength search's depth 0 (D-46): each root move scored by the position after it,
     /// with no search at all, so not even a capture in reply is seen. A move that mates or
     /// draws at once is scored as such. It always completes, and leaves the scores in the
@@ -433,13 +453,13 @@ impl<'a> Searcher<'a> {
     pub(super) fn static_iteration(&mut self, root_moves: &MoveList) -> i32 {
         self.td.pv.clear_ply(0);
         self.td.pv.clear_ply(1);
-        self.td.root_scores.clear();
+        self.td.strength.current.clear();
         let mut best = None;
         for &m in root_moves.as_slice() {
             let undo = self.play(m, 0);
             let score = -self.static_child();
             self.unplay(m, undo);
-            self.td.root_scores.push(RootScore {
+            self.td.strength.current.push(RootScore {
                 mv: m,
                 score,
                 reply: None,

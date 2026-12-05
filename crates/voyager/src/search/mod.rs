@@ -387,7 +387,7 @@ fn iteration_done(
         hashfull: shared.tt.hashfull(),
         tbhits: searcher.tbhits(),
         pv,
-        root_scores: td.completed.as_slice(),
+        root_scores: td.strength.completed.as_slice(),
     });
     searcher.note_best_move(result.best);
     result
@@ -414,8 +414,12 @@ fn play_weaker(
 ) -> SearchResult {
     let td = searcher.td();
     let temperature = strength.level.settings().temperature;
-    let Some(choice) = strength::choose(td.completed.as_slice(), temperature, strength.seed, key)
-    else {
+    let Some(choice) = strength::choose(
+        td.strength.completed.as_slice(),
+        temperature,
+        strength.seed,
+        key,
+    ) else {
         return result;
     };
     if choice.mv != result.best {

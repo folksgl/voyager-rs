@@ -206,6 +206,36 @@ impl RootScores {
     }
 }
 
+/// A strength search's root scores (D-46). `ThreadData` keeps them boxed, so that the state a
+/// full-strength search uses keeps its layout.
+pub(crate) struct Buffers {
+    /// The iteration under way, in search order.
+    pub(crate) current: RootScores,
+    /// The last completed iteration, in generation order.
+    pub(crate) completed: RootScores,
+}
+
+impl Buffers {
+    /// Empty buffers, on the heap.
+    pub(crate) fn boxed() -> Box<Self> {
+        Box::new(Self {
+            current: RootScores::new(),
+            completed: RootScores::new(),
+        })
+    }
+
+    /// Empties both.
+    pub(crate) const fn clear(&mut self) {
+        self.current.clear();
+        self.completed.clear();
+    }
+
+    /// Keeps the iteration that just completed, in `order`.
+    pub(crate) fn complete(&mut self, order: &[Move]) {
+        self.completed.fill_in_order(&self.current, order);
+    }
+}
+
 /// The utility of a root score: the side to move's winning chances, plus a little for being
 /// further ahead, so that a won position still has a best move.
 ///
