@@ -164,6 +164,12 @@ refuse to run a tag or a branch. To move one to a new release, resolve its tag w
 pinned at `v1` and given `toolchain: stable`. Local actions (`./voyager-rs/.github/actions/…`)
 need no pin.
 
+**CI reaches the private `nnue` repo through a read-only deploy key.** Its public half is on
+`folksgl/nnue` (Settings → Deploy keys, "voyager-rs CI"), its private half is this repository's
+`NNUE_DEPLOY_KEY` secret, and `.github/actions/setup` points git at it. Every caller passes the
+secret as `nnue-ssh-key`. A pull request from a fork gets no secrets, so it can't build. When
+`nnue` goes public, delete the key and the secret and take the step out.
+
 **The full corpus** is the release asset `positions.tsv.gz`, pinned by `CORPUS_TAG` and
 `CORPUS_SHA256` in `nightly.yml`. To refresh it after rebuilding with `../training/position_corpus`:
 

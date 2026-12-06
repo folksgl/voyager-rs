@@ -61,6 +61,8 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       # Every suite case to the deepest depth it has a count for: depth 6 for all but
       # `underpromo`, which stops at 5. Bulk mode, magics.
       - name: perft suite to depth 6
@@ -93,5 +95,7 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - name: authoritative perft (checked, ray walk, debug assertions)
         run: cargo run --profile perft --example perft -- --suite --mode checked --backend raywalk

@@ -31,6 +31,8 @@ jobs:
         with:
           path: voyager-rs
       - uses: ./voyager-rs/.github/actions/setup
+        with:
+          nnue-ssh-key: ${{ secrets.NNUE_DEPLOY_KEY }}
       - run: cargo fmt --all --check
       # INVARIANT 3 (D-5): the binary target is the only place that owns I/O. The
       # single-crate layout has no package boundary to enforce this, so CI does.
