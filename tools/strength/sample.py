@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Samples Lichess Rapid positions for D-46's strength fit.
 
-Reads one month of Lichess's standard rated games, a `.pgn.zst` from database.lichess.org (CC0),
+Reads months of Lichess's standard rated games, `.pgn.zst` files from database.lichess.org (CC0),
 in one pass. It keeps "Rated Rapid game"s between established players of similar rating, and draws
 a uniform sample of game sides for each 100-point bucket of the mover's rating: reservoir sampling
-over the whole month, so the first days get no more weight than the last. From each sampled side
+over everything read, so the first days get no more weight than the last. From each sampled side
 it takes up to `--per-side` positions that side was to move in, from ply `--min-ply` on, each with
 at least two legal moves. A bucket with fewer sides than it needs (the top of the rating range)
 takes more positions from each, up to `--max-per-side`.
@@ -31,10 +31,12 @@ Output, a TSV with a header row, one position per row, ordered by bucket, game a
     clock     the mover's clock in seconds when the position arose
     spent     seconds the move took
     result    the game's result for the mover: 1, 0.5 or 0
-A JSON summary beside it records the input's SHA-256, the settings and the counts per bucket.
+A JSON summary beside it records each input's SHA-256, the settings and the counts per bucket.
+Several months can feed a few buckets: `--low 2500 --high 2600` with five months is how the top of
+the range, short of players in any one month, gets enough games.
 
 Run it with the training virtualenv's Python, isolated, from outside the data directory:
-    ../training/.venv/bin/python -I tools/strength/sample.py MONTH.pgn.zst OUT.tsv
+    ../training/.venv/bin/python -I tools/strength/sample.py MONTH.pgn.zst [MONTH ...] OUT.tsv
 """
 
 import argparse
@@ -59,8 +61,14 @@ COLUMNS = ["id", "game", "split", "bucket", "elo", "opp_elo", "tc", "ply", "fen"
            "legal", "clock", "spent", "result"]
 
 
-def games(path):
-    """Yields (headers, movetext) for every rated rapid game in a Lichess .pgn.zst."""
+def games(paths):
+    """Yields (headers, movetext) for every rated rapid game in Lichess .pgn.zst files."""
+    for path in paths:
+        yield from month(path)
+
+
+def month(path):
+    """Yields (headers, movetext) for every rated rapid game in one Lichess .pgn.zst."""
     dctx = zstandard.ZstdDecompressor(max_window_size=2**31)
     with open(path, "rb") as fh, dctx.stream_reader(fh, read_size=1 << 24) as raw:
         keep = False
@@ -160,7 +168,7 @@ def positions(item):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("month", help="a Lichess standard rated month, .pgn.zst")
+    parser.add_argument("months", nargs="+", help="Lichess standard rated months, .pgn.zst")
     parser.add_argument("out", help="the TSV to write; the summary goes to OUT.json")
     parser.add_argument("--per-bucket", type=int, default=25_000, help="positions per bucket")
     parser.add_argument("--per-side", type=int, default=2, help="positions per game side")
@@ -181,7 +189,7 @@ def main():
     rng = random.Random(args.seed)
     rapid = kept = 0
     start = time.time()
-    for headers, movetext in games(args.month):
+    for headers, movetext in games(args.months):
         rapid += 1
         if args.max_games and rapid > args.max_games:
             break
@@ -227,10 +235,13 @@ def main():
         for row in rows:
             out.write("\t".join(str(x) for x in row) + "\n")
 
-    digest = hashlib.sha256()
-    with open(args.month, "rb") as fh:
-        while chunk := fh.read(1 << 24):
-            digest.update(chunk)
+    inputs = []
+    for path in args.months:
+        digest = hashlib.sha256()
+        with open(path, "rb") as fh:
+            while chunk := fh.read(1 << 24):
+                digest.update(chunk)
+        inputs.append({"path": path, "sha256": digest.hexdigest()})
     counts = {}
     for b in buckets:
         mine = [row for row in rows if row[3] == b]
@@ -238,7 +249,7 @@ def main():
                      "per_side": per_side[b],
                      "positions": len(mine),
                      "hold": sum(1 for row in mine if row[2] == "hold")}
-    summary = {"input": args.month, "sha256": digest.hexdigest(), "rapid_games": rapid,
+    summary = {"inputs": inputs, "rapid_games": rapid,
                "kept_games": kept, "scan_seconds": round(scan), "settings": vars(args),
                "buckets": counts}
     with open(args.out + ".json", "w", encoding="utf-8") as out:
