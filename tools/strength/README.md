@@ -22,7 +22,9 @@ from.
 **The sample.** Rated rapid-pool games between established human players at most 150 points apart,
 from ply 10 on, two positions per game side, 25,000 positions per bucket from 800 to 2600. Buckets
 short of game sides take up to eight positions per side. 20% of games, by a hash of the game id,
-are held out for validation. `sample.py`'s docstring lists every filter and column.
+are held out for validation. `sample.py`'s docstring lists every filter and column. The 2026-11 and
+top samples predate a fix to the move tokenizer: a move followed by two comments (a draw offer, then
+the clock) made the game unparseable, so those games, about 0.4%, were left out.
 
 **The top of the range.** One month has too few established players above 2500: November gave the
 2600 bucket 356 game sides, 2,048 positions. So buckets 2500 and 2600 are sampled from five months,

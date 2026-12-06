@@ -55,7 +55,8 @@ import zstandard
 RAPID = b'[Event "Rated Rapid game"]'
 DROPPED_TERMINATIONS = {b"Abandoned", b"Rules infraction", b"Unterminated"}
 RESULTS = {b"1-0": (1.0, 0.0), b"0-1": (0.0, 1.0), b"1/2-1/2": (0.5, 0.5)}
-MOVE = re.compile(rb"(?:\d+\.(?:\.\.)?\s*)?([^\s{}]+)\s*(?:\{([^}]*)\})?")
+# A move, then every comment after it: a draw offer is a comment of its own before the clock's.
+MOVE = re.compile(rb"(?:\d+\.(?:\.\.)?\s*)?([^\s{}]+)\s*((?:\{[^}]*\}\s*)*)")
 CLOCK = re.compile(rb"\[%clk (\d+):(\d+):(\d+(?:\.\d+)?)\]")
 COLUMNS = ["id", "game", "split", "bucket", "elo", "opp_elo", "tc", "ply", "fen", "move",
            "legal", "clock", "spent", "result"]
