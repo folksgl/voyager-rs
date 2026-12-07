@@ -36,6 +36,9 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   `info string` and the game stops before it.
 - The search gets `Limits`, never `uci::Go`. `control` translates, picks the side to move's
   clock, and folds in `Move Overhead`.
+- `UCI_LimitStrength`/`UCI_Elo` (D-46) fill `Limits::strength` with the game's seed, which
+  advances at `ucinewgame`. A limited search gets `strength_tt`, a table of `strength::HASH_MB`
+  made on first use, never the `Hash` table: the levels were fitted at that size.
 - No shared mutable state beyond the TT and the `Signals` atomics (INVARIANT 19). The Syzygy
   tables are shared read-only data: control owns them as `Option<Arc<Syzygy>>`, and a
   `SyzygyPath` change stops the search and closes the old set before opening the new one (one

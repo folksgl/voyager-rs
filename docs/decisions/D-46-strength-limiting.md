@@ -10,6 +10,7 @@ ratifies_existing_code: false
 amends:
 - D-31
 - D-32
+- D-36
 - D-39
 one_line: A weaker move drawn by softmax over every root move's exact score from a node-limited search, at a rating's fitted node budget and temperature, replayable from one log
 depends_on:
@@ -150,3 +151,30 @@ search first asks a book (`search::strength::book`, `Settings::book`):
 Rejected: per-bucket books (the first measurement: 18 MB for coverage below this one's, because
 each position carried 19 weight rows); a lower threshold (noisier frequencies, a much larger
 book); a Polyglot book (D-32: only Voyager reads it, and D-11's keys are already exact).
+
+**Amended 2026-12-06: the fitted table, and the options.** `TABLE` now holds 19 fitted rows, one
+per 100-point bucket from 800 to 2600, at each bucket's mean rating (853 to 2629), so the
+placeholders and "until that fit lands" above are history. The fit (`tools/strength/fit.py`,
+report in `docs/strength.md`) used 446,923 positions from Lichess Rapid games, every legal move
+labelled by Stockfish 19, and Voyager's log of every position at 2^19 nodes. It changed in two
+ways from the plan:
+
+- **The budget is the cheapest human-like one.** With τ matched, the humans' moves were about as
+  likely at every budget from a few hundred nodes up, so the kept budget is the smallest within one
+  standard error of the most likely, made non-decreasing with rating. Budgets run from 724 nodes
+  at 853 to 2^19 at the top two rows.
+- **Targets are pooled only where they invert.** A smooth curve through the humans' loss missed
+  real structure (nine buckets by more than 2.5 SE), so weighted isotonic regression pools only
+  buckets whose humans lose more than the bucket below. One pair, 1200 and 1300, was pooled.
+
+τ is not monotone across rows: where the budget jumps, the level sees more and needs more
+temperature to stray as far. Strength still rises at every row, which the fit checks on a common
+set of held-out positions. On each bucket's own held-out games, every level's mean loss is within
+two standard errors of its humans'. In the opening (plies 10 to 19, past the book) levels still
+lose more than their humans, and in the endgame less.
+
+`UCI_LimitStrength` and `UCI_Elo` reach it (D-36's amendment). `tests/strength_calibration.rs`
+re-runs 380 held-out positions that no level plays from the book and fails when a level's expected
+loss moves by more than 10%. At the fit it reproduced every row to six decimals. It runs at each
+release (`docs/releasing.md`). When it fails, the log and the fit are rerun; the Stockfish labels
+and the book don't depend on Voyager.

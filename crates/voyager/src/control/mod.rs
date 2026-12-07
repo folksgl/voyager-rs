@@ -37,6 +37,7 @@ pub use options::{Changed, OptionError, Options};
 use crate::board::Color;
 use crate::eval::{Network, score};
 use crate::movegen::{self, Move};
+use crate::search::strength::{self, Level, Strength};
 use crate::search::{
     self, Limits, Report, SEARCH_STACK, Shared, Signals, ThreadSet, TranspositionTable,
     syzygy::Syzygy,
@@ -90,6 +91,12 @@ pub struct Engine {
     debug: bool,
     /// The transposition table, shared with the search thread (INVARIANT 19).
     tt: Arc<TranspositionTable>,
+    /// A strength-limited search's table, of the size its levels were fitted at
+    /// (`strength::HASH_MB`, D-46), made when the first one runs. The search clears it itself.
+    strength_tt: Option<Arc<TranspositionTable>>,
+    /// The game's seed for a strength-limited search's draws (D-46). It advances at
+    /// `ucinewgame`, so the games vary, and a fresh process replays the same ones.
+    game_seed: u64,
     /// The stop and ponder flags, shared with the search thread (D-37).
     signals: Arc<Signals>,
     /// The open Syzygy tables, if `SyzygyPath` names any (D-33). The search borrows them
@@ -131,6 +138,8 @@ impl Engine {
             out,
             game: Game::new(),
             tt: Arc::new(TranspositionTable::new(options.hash())),
+            strength_tt: None,
+            game_seed: 0,
             options,
             debug: false,
             signals: Arc::new(Signals::new()),
@@ -186,6 +195,7 @@ impl Engine {
                     threads.clear();
                 }
                 self.game = Game::new();
+                self.game_seed = self.game_seed.wrapping_add(1);
             }
             Command::Position { root, moves } => {
                 if let Err(error) = self.game.set(root, &moves) {
@@ -259,7 +269,14 @@ impl Engine {
         match self.options.set(name, value) {
             Ok(Changed::Hash(mb)) => self.tt = Arc::new(TranspositionTable::new(mb)),
             Ok(Changed::SyzygyPath) => self.open_syzygy(),
-            Ok(Changed::Threads | Changed::MoveOverhead | Changed::Ponder | Changed::Param) => {}
+            Ok(
+                Changed::Threads
+                | Changed::MoveOverhead
+                | Changed::Ponder
+                | Changed::LimitStrength
+                | Changed::Elo
+                | Changed::Param,
+            ) => {}
             Err(error) => self.emit(Response::info_string(error.to_string())),
         }
     }
@@ -296,13 +313,27 @@ impl Engine {
         let limits = self.limits(go);
         if self.debug {
             self.emit(Response::info_string(format!("limits {limits:?}")));
+            if let Some(strength) = limits.strength {
+                let settings = strength.level.settings();
+                self.emit(Response::info_string(format!(
+                    "strength: {} nodes, temperature {} millionths, book {:?}",
+                    settings.nodes, settings.temperature, settings.book
+                )));
+            }
         }
 
         let root = self.game.position().clone();
         let history = self.game.history().to_vec();
         self.signals.reset(go.ponder);
         let signals = Arc::clone(&self.signals);
-        let tt = Arc::clone(&self.tt);
+        let tt = if limits.strength.is_some() {
+            Arc::clone(
+                self.strength_tt
+                    .get_or_insert_with(|| Arc::new(TranspositionTable::new(strength::HASH_MB))),
+            )
+        } else {
+            Arc::clone(&self.tt)
+        };
         let net = Arc::clone(&self.net);
         let syzygy = self.syzygy.clone();
         let out = self.out.clone();
@@ -367,8 +398,10 @@ impl Engine {
             ponder: go.ponder,
             move_overhead: Duration::from_millis(self.options.move_overhead()),
             searchmoves,
-            // D-46's options arrive with the calibrated table.
-            strength: None,
+            strength: self.options.limit_strength().then(|| Strength {
+                level: Level::Elo(self.options.elo()),
+                seed: self.game_seed,
+            }),
         }
     }
 
@@ -676,8 +709,8 @@ mod tests {
         let lines = lines.drain();
         assert_eq!(lines.first().unwrap(), "id name Voyager test");
         assert_eq!(lines[1], "id author nobody");
-        // The five D-36 options, plus the registry in a `tune` build (INVARIANT 31).
-        let options = 5 + crate::search::REGISTRY.len();
+        // The seven D-36 options, plus the registry in a `tune` build (INVARIANT 31).
+        let options = 7 + crate::search::REGISTRY.len();
         assert_eq!(
             lines.iter().filter(|l| l.starts_with("option ")).count(),
             options
@@ -825,6 +858,42 @@ mod tests {
         send(&mut engine, "setoption name Nullmove value true");
         assert_eq!(lines.count("info string option `Threads`"), 1);
         assert_eq!(lines.count("info string no such option"), 1);
+    }
+
+    #[test]
+    fn a_limited_strength_plays_its_level_and_varies_by_game() {
+        let (mut engine, mut lines) = engine();
+        send(&mut engine, "setoption name UCI_LimitStrength value true");
+        send(&mut engine, "setoption name UCI_Elo value 1500");
+        assert!(engine.options().limit_strength());
+        // Out of the book, so the level searches its node budget.
+        let middlegame =
+            "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
+        let play = |engine: &mut Engine, lines: &mut Lines| {
+            send(engine, middlegame);
+            send(engine, "go wtime 600000 btime 600000");
+            lines.wait_for("bestmove ");
+            let bestmove = lines
+                .drain()
+                .iter()
+                .rev()
+                .find(|l| l.starts_with("bestmove "))
+                .unwrap()
+                .clone();
+            lines.seen.clear();
+            bestmove
+        };
+        let first = play(&mut engine, &mut lines);
+        assert_eq!(play(&mut engine, &mut lines), first, "same game, same move");
+        // The searches used the strength table, not `Hash`'s.
+        assert_eq!(engine.tt.age(), 0);
+        assert!(engine.strength_tt.is_some());
+        let mut moves = std::collections::HashSet::from([first]);
+        for _ in 0..8 {
+            send(&mut engine, "ucinewgame");
+            moves.insert(play(&mut engine, &mut lines));
+        }
+        assert!(moves.len() > 1, "new games draw other moves: {moves:?}");
     }
 
     #[test]

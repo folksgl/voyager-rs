@@ -8,6 +8,7 @@ status: settled
 decided: 2026-09-04
 amended_by:
 - D-25
+- D-46
 ratifies_existing_code: false
 one_line: Hash, Threads, Move Overhead, Ponder in v1, plus a tune-only parameter registry compiled out of releases
 depends_on:
@@ -62,6 +63,15 @@ any running search, closes the tables that were open and opens the new ones, ans
 `info string` that names the largest piece count found or why none was. Release builds list it,
 as they do the four fixed options: it doesn't change the engine a harness sees, because no table
 is open until it's set, and `bench` never sets it.
+
+**Amended 2026-12-06: `UCI_LimitStrength` and `UCI_Elo` appear (D-46).** The predefined pair
+(`docs/uci.md` §8): a `check`, default `false`, and a `spin` over the fitted table's range,
+853 to 2629, default 1500 (Lichess's starting rating). With the check on, every `go` plays at
+that Lichess Rapid rating. Both take effect at the next search. Release builds list them, like
+`SyzygyPath`: off by default, they don't change the engine a harness sees, and `bench` never sets
+them. A limited search uses a table of its own, of the size its levels were fitted at
+(`strength::HASH_MB`), so `Hash` doesn't move the calibration and the main table isn't wiped
+every move. Its game seed advances at `ucinewgame`, so games vary and a fresh process replays them.
 
 ## Why
 

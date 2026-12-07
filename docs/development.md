@@ -197,6 +197,18 @@ cargo test --release -p voyager --test smoke_suites -- --ignored --nocapture   #
 The positions come from the Chess Programming Wiki (CC BY-SA 3.0). Their attribution is in the
 header of each file in `crates/voyager/tests/data/*.epd`.
 
+## Strength calibration
+
+D-46's levels (`UCI_LimitStrength`, `UCI_Elo`) are fitted to Lichess Rapid games
+(`docs/strength.md`, tools in `tools/strength/`). `tests/strength_calibration.rs` checks that
+each level still loses what it was fitted to lose, on 380 held-out positions. It runs at each
+release, not in CI: a functional search patch is expected to move it a little, and a refit belongs
+to a release.
+
+```sh
+cargo test --release -p voyager --test strength_calibration -- --ignored --nocapture   # ~15 s
+```
+
 ## Strength testing (SPRT)
 
 D-41: no functional patch merges without a passing SPRT: 8 s + 0.08 s, the harness-supplied

@@ -1,12 +1,14 @@
-//! The UCI option surface (D-36): `Hash`, `Threads`, `Move Overhead`, `Ponder`, and in a
-//! `tune` build one spin option per search parameter in the registry.
+//! The UCI option surface (D-36): `Hash`, `Threads`, `Move Overhead`, `Ponder`, `SyzygyPath`,
+//! `UCI_LimitStrength` and `UCI_Elo`, and in a `tune` build one spin option per search
+//! parameter in the registry.
 //!
 //! Defaults come from CONSTANTS. Names are matched case-insensitively (`docs/uci.md` §2.4
-//! rule 11). A release build's registry is empty, so its option list is the four fixed options
-//! and nothing else (INVARIANT 31).
+//! rule 11). A release build's registry is empty, so its option list is the seven fixed
+//! options and nothing else (INVARIANT 31).
 
 use thiserror::Error;
 
+use crate::search::strength::{ELO_DEFAULT, ELO_MAX, ELO_MIN};
 use crate::search::{Param, Params, REGISTRY, TranspositionTable};
 use crate::uci::{OptionDecl, OptionKind};
 
@@ -58,6 +60,20 @@ const PONDER: &str = "Ponder";
 /// Windows, `:` elsewhere). Empty by default, which means no tables (D-33).
 const SYZYGY_PATH: &str = "SyzygyPath";
 
+/// `UCI_LimitStrength`, a predefined check option (`docs/uci.md` §8): play at `UCI_Elo`
+/// (D-46). Off by default, so the engine plays at full strength.
+const LIMIT_STRENGTH: &str = "UCI_LimitStrength";
+
+/// `UCI_Elo`, a predefined spin option (`docs/uci.md` §8): the Lichess Rapid rating a
+/// strength-limited search plays at, over the fitted table's range (D-46). The default is
+/// Lichess's starting rating.
+const ELO: Spin = Spin {
+    name: "UCI_Elo",
+    default: ELO_DEFAULT as i64,
+    min: ELO_MIN as i64,
+    max: ELO_MAX as i64,
+};
+
 /// Why a `setoption` was refused.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum OptionError {
@@ -102,6 +118,10 @@ pub enum Changed {
     Ponder,
     /// `SyzygyPath`. The tables must be reopened from [`Options::syzygy_path`].
     SyzygyPath,
+    /// `UCI_LimitStrength`. It takes effect at the next search.
+    LimitStrength,
+    /// `UCI_Elo`. It takes effect at the next search.
+    Elo,
     /// A search parameter, in a `tune` build. It takes effect at the next search.
     Param,
 }
@@ -119,6 +139,10 @@ pub struct Options {
     ponder: bool,
     /// `SyzygyPath`, empty for none.
     syzygy_path: String,
+    /// `UCI_LimitStrength`.
+    limit_strength: bool,
+    /// `UCI_Elo`.
+    elo: u32,
     /// The search parameters: their defaults, unless a `tune` build set them.
     params: Params,
 }
@@ -133,6 +157,8 @@ impl Options {
             move_overhead: 10,
             ponder: false,
             syzygy_path: String::new(),
+            limit_strength: false,
+            elo: ELO_DEFAULT,
             params: Params::DEFAULT,
         }
     }
@@ -162,6 +188,11 @@ impl Options {
                     default: String::new(),
                 },
             },
+            OptionDecl {
+                name: LIMIT_STRENGTH.to_owned(),
+                kind: OptionKind::Check { default: false },
+            },
+            spin(&ELO),
         ];
         declarations.extend(REGISTRY.iter().map(|p| spin(&Spin::from(p))));
         declarations
@@ -185,18 +216,14 @@ impl Options {
             self.move_overhead = spin_value(&MOVE_OVERHEAD, value)?;
             Ok(Changed::MoveOverhead)
         } else if name.eq_ignore_ascii_case(PONDER) {
-            let value = value.ok_or(OptionError::MissingValue(PONDER))?;
-            self.ponder = match value.trim().to_ascii_lowercase().as_str() {
-                "true" => true,
-                "false" => false,
-                _ => {
-                    return Err(OptionError::NotABool {
-                        name: PONDER,
-                        value: value.to_owned(),
-                    });
-                }
-            };
+            self.ponder = check_value(PONDER, value)?;
             Ok(Changed::Ponder)
+        } else if name.eq_ignore_ascii_case(LIMIT_STRENGTH) {
+            self.limit_strength = check_value(LIMIT_STRENGTH, value)?;
+            Ok(Changed::LimitStrength)
+        } else if name.eq_ignore_ascii_case(ELO.name) {
+            self.elo = spin_value(&ELO, value)?;
+            Ok(Changed::Elo)
         } else if name.eq_ignore_ascii_case(SYZYGY_PATH) {
             // No value, or the conventional `<empty>` (§6.4 rule 5), clears it.
             let value = value.unwrap_or_default().trim();
@@ -265,6 +292,18 @@ impl Options {
         self.ponder
     }
 
+    /// `UCI_LimitStrength`.
+    #[must_use]
+    pub const fn limit_strength(&self) -> bool {
+        self.limit_strength
+    }
+
+    /// `UCI_Elo`.
+    #[must_use]
+    pub const fn elo(&self) -> u32 {
+        self.elo
+    }
+
     /// The search parameters.
     pub(crate) const fn params(&self) -> Params {
         self.params
@@ -285,6 +324,19 @@ impl From<&Param> for Spin {
             min: i64::from(param.min),
             max: i64::from(param.max),
         }
+    }
+}
+
+/// Parses a check value: `true` or `false`, in any case.
+fn check_value(name: &'static str, value: Option<&str>) -> Result<bool, OptionError> {
+    let value = value.ok_or(OptionError::MissingValue(name))?;
+    match value.trim().to_ascii_lowercase().as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(OptionError::NotABool {
+            name,
+            value: value.to_owned(),
+        }),
     }
 }
 
@@ -309,7 +361,7 @@ fn spin_value<T: TryFrom<i64>>(spin: &Spin, value: Option<&str>) -> Result<T, Op
 mod tests {
     use super::*;
 
-    /// INVARIANT 31: a release build declares the four fixed options and nothing else.
+    /// INVARIANT 31: a release build declares the seven fixed options and nothing else.
     #[cfg(not(feature = "tune"))]
     #[test]
     fn declares_the_d36_surface() {
@@ -325,6 +377,8 @@ mod tests {
                 "option name Move Overhead type spin default 10 min 0 max 5000",
                 "option name Ponder type check default false",
                 "option name SyzygyPath type string default <empty>",
+                "option name UCI_LimitStrength type check default false",
+                "option name UCI_Elo type spin default 1500 min 853 max 2629",
             ]
         );
     }
@@ -337,6 +391,8 @@ mod tests {
             ("THREADS", Some("4"), Changed::Threads),
             ("move overhead", Some(" 50 "), Changed::MoveOverhead),
             ("Ponder", Some("TRUE"), Changed::Ponder),
+            ("uci_limitstrength", Some("true"), Changed::LimitStrength),
+            ("UCI_ELO", Some("1200"), Changed::Elo),
         ];
         for (name, value, changed) in cases {
             assert_eq!(options.set(name, value), Ok(changed), "{name}");
@@ -345,6 +401,8 @@ mod tests {
         assert_eq!(options.threads(), 4);
         assert_eq!(options.move_overhead(), 50);
         assert!(options.ponder());
+        assert!(options.limit_strength());
+        assert_eq!(options.elo(), 1200);
     }
 
     #[test]
@@ -360,6 +418,10 @@ mod tests {
             ("Move Overhead", Some("-1")),
             ("Ponder", Some("maybe")),
             ("Ponder", None),
+            ("UCI_LimitStrength", Some("yes")),
+            ("UCI_Elo", Some("852")),
+            ("UCI_Elo", Some("2630")),
+            ("UCI_Elo", None),
             ("Nullmove", Some("true")),
         ];
         for (name, value) in cases {
@@ -375,10 +437,18 @@ mod tests {
         let names: Vec<&str> = declarations.iter().map(|d| d.name.as_str()).collect();
         let registered: Vec<&str> = REGISTRY.iter().map(|p| p.name).collect();
         assert_eq!(
-            names[..5],
-            ["Hash", "Threads", "Move Overhead", "Ponder", "SyzygyPath"]
+            names[..7],
+            [
+                "Hash",
+                "Threads",
+                "Move Overhead",
+                "Ponder",
+                "SyzygyPath",
+                "UCI_LimitStrength",
+                "UCI_Elo"
+            ]
         );
-        assert_eq!(names[5..], registered[..]);
+        assert_eq!(names[7..], registered[..]);
 
         let mut options = Options::new();
         let param = REGISTRY[0];

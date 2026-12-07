@@ -10,6 +10,9 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Both | `build_data.sh MONTH.pgn.zst OUTDIR` | runs the two, resuming after a stop |
 | Assemble | `assemble.py` | the dataset: buckets taken from several samples, labels reused |
 | Book | `book_games.py`, `examples/strength_book.rs`, `book.py` | the strength book, `search/strength/book.bin` |
+| Log | `examples/strength_log.rs` | Voyager's strength search over every position, each iteration kept |
+| Fit | `fit.py` | the table's rows, and the held-out report (`docs/strength.md`) |
+| Fixture | `fixture.py` | `tests/data/strength-fixture.tsv`, the drift check's positions and expected losses |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -79,3 +82,16 @@ plays, then the share of the dataset's positions from ply 10 to 19 it covers):
 A book of 100-point buckets was measured first: 18 MiB at a threshold of 50 for less coverage,
 because each position carried 19 weight rows. A rebuild is needed only if D-11's keys change
 (`book.rs`'s fingerprint test fails) or for new months: the book doesn't depend on the engine.
+
+**Refitting** (when `tests/strength_calibration.rs` fails, or for a new net). The labels and the
+book don't depend on Voyager, so only the log, the fit and the fixture are redone:
+
+```sh
+cargo build --release -p voyager --example strength_log
+target/release/examples/strength_log dataset/positions.tsv dataset/voyager-BENCH.jsonl  # ~3 h
+fit.py dataset dataset/voyager-BENCH.jsonl --book crates/voyager/src/search/strength/book.bin \
+    --keys book/dataset-keys.tsv > dataset/fit-BENCH.md          # rows for strength::TABLE
+fixture.py dataset dataset/voyager-BENCH.jsonl dataset/fit-BENCH.json \
+    --book crates/voyager/src/search/strength/book.bin --keys book/dataset-keys.tsv \
+    > crates/voyager/tests/data/strength-fixture.tsv
+```

@@ -90,41 +90,110 @@ pub struct Row {
     pub temperature: u32,
 }
 
-/// The ratings and what they mean: rows in increasing rating, nodes not decreasing,
-/// temperature not increasing.
+/// The ratings and what they mean: rows in increasing rating, nodes not decreasing.
 ///
-/// **These rows are placeholders, not a calibration.** D-46's fit to Lichess Rapid games
-/// replaces them. Until then no UCI option reaches them.
-pub const TABLE: [Row; 6] = [
+/// Fitted 2026-12-06 by `tools/strength/fit.py` to Lichess Rapid games (D-46): one row per
+/// 100-point bucket from 800 to 2600, at its players' mean rating. Off the book, each row's
+/// mean loss of expected score (by Stockfish 19) equals its players' in the same positions, and
+/// its node budget is the cheapest under which their own moves are as likely as under any. A
+/// temperature can rise from one row to the next where the budget jumps: more nodes see more,
+/// and need more temperature to stray as far. Strength rises at every row, which the fit checks
+/// on a common set of positions, and `tests/strength_calibration.rs` re-checks for drift.
+pub const TABLE: [Row; 19] = [
     Row {
-        elo: 800,
-        nodes: 1,
-        temperature: 100_000,
+        elo: 853,
+        nodes: 724,
+        temperature: 74_578,
     },
     Row {
-        elo: 1200,
-        nodes: 400,
-        temperature: 50_000,
+        elo: 953,
+        nodes: 1_024,
+        temperature: 65_355,
     },
     Row {
-        elo: 1600,
-        nodes: 3_000,
-        temperature: 25_000,
+        elo: 1051,
+        nodes: 1_024,
+        temperature: 52_487,
     },
     Row {
-        elo: 2000,
-        nodes: 20_000,
-        temperature: 12_000,
+        elo: 1151,
+        nodes: 2_896,
+        temperature: 57_257,
     },
     Row {
-        elo: 2400,
-        nodes: 120_000,
-        temperature: 6_000,
+        elo: 1251,
+        nodes: 2_896,
+        temperature: 51_451,
     },
     Row {
-        elo: 2600,
-        nodes: 300_000,
-        temperature: 4_000,
+        elo: 1350,
+        nodes: 5_793,
+        temperature: 50_488,
+    },
+    Row {
+        elo: 1450,
+        nodes: 8_192,
+        temperature: 47_498,
+    },
+    Row {
+        elo: 1550,
+        nodes: 8_192,
+        temperature: 42_992,
+    },
+    Row {
+        elo: 1649,
+        nodes: 11_585,
+        temperature: 42_294,
+    },
+    Row {
+        elo: 1749,
+        nodes: 11_585,
+        temperature: 37_469,
+    },
+    Row {
+        elo: 1848,
+        nodes: 11_585,
+        temperature: 33_288,
+    },
+    Row {
+        elo: 1946,
+        nodes: 16_384,
+        temperature: 30_874,
+    },
+    Row {
+        elo: 2044,
+        nodes: 32_768,
+        temperature: 30_267,
+    },
+    Row {
+        elo: 2142,
+        nodes: 46_341,
+        temperature: 29_216,
+    },
+    Row {
+        elo: 2241,
+        nodes: 92_682,
+        temperature: 26_329,
+    },
+    Row {
+        elo: 2341,
+        nodes: 262_144,
+        temperature: 24_786,
+    },
+    Row {
+        elo: 2438,
+        nodes: 370_728,
+        temperature: 21_217,
+    },
+    Row {
+        elo: 2537,
+        nodes: 524_288,
+        temperature: 20_643,
+    },
+    Row {
+        elo: 2629,
+        nodes: 524_288,
+        temperature: 17_892,
     },
 ];
 
@@ -537,27 +606,37 @@ mod tests {
         for pair in TABLE.windows(2) {
             let (low, high) = (pair[0], pair[1]);
             assert!(low.elo < high.elo && low.nodes <= high.nodes);
-            assert!(low.temperature >= high.temperature);
         }
         let row = |r: Row| Settings {
             nodes: r.nodes,
             temperature: r.temperature,
             book: Some(r.elo),
         };
+        let last = TABLE[TABLE.len() - 1];
         let cases = [
             (0, row(TABLE[0])),
             (ELO_MIN, row(TABLE[0])),
-            (1200, row(TABLE[1])),
+            (1251, row(TABLE[4])),
+            // Between 853 (724 nodes, 74,578) and 953 (1,024, 65,355), 47 points in.
             (
-                1400,
+                900,
                 Settings {
-                    nodes: 1_700,
-                    temperature: 37_500,
-                    book: Some(1400),
+                    nodes: 865,
+                    temperature: 70_244,
+                    book: Some(900),
                 },
             ),
-            (ELO_MAX, row(TABLE[5])),
-            (u32::MAX, row(TABLE[5])),
+            // Between 1151 and 1251, at the same budget: only the temperature moves.
+            (
+                1201,
+                Settings {
+                    nodes: 2_896,
+                    temperature: 54_354,
+                    book: Some(1201),
+                },
+            ),
+            (ELO_MAX, row(last)),
+            (u32::MAX, row(last)),
         ];
         for (elo, expected) in cases {
             assert_eq!(Level::Elo(elo).settings(), expected, "{elo}");

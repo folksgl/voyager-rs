@@ -26,17 +26,21 @@ functional (INVARIANT 36) and users will ask which one they have.
    - A major bump marks a protocol or option change a user's setup notices.
    - A minor bump marks a strength release.
    - A patch bump marks a fix with no strength claim.
-2. **Commit** on a branch, ending in `Bench: <N>` as always. The version string isn't part of
+2. **Strength calibration** (D-46): `cargo test --release -p voyager --test strength_calibration
+   -- --ignored --nocapture`. If a level's expected loss moved by more than 10%, refit the table
+   before releasing (`tools/strength/README.md`): rerun `examples/strength_log.rs` and `fit.py`,
+   then `fixture.py`.
+3. **Commit** on a branch, ending in `Bench: <N>` as always. The version string isn't part of
    bench, so N is unchanged and no SPRT is needed. Merge into `main` and push.
-3. **Dry run** (optional, recommended after any change to the release machinery):
+4. **Dry run** (optional, recommended after any change to the release machinery):
    `gh workflow run release.yml`. It builds and checks everything and uploads the files as the
    `release-dry-run` artifact without creating a release.
-4. **Tag and push:** `git tag -a vX.Y.Z -m "Voyager X.Y.Z"` on that commit, then
+5. **Tag and push:** `git tag -a vX.Y.Z -m "Voyager X.Y.Z"` on that commit, then
    `git push origin vX.Y.Z`. `.github/workflows/release.yml` builds the release and creates it
    as a **draft**.
-5. **Review the draft:** its assets, `SHA256SUMS`, and the notes' table of what was checked.
+6. **Review the draft:** its assets, `SHA256SUMS`, and the notes' table of what was checked.
    Publishing it is a person's decision, never the workflow's.
-6. **Mark it** in `docs/sprt.md`: a `Released as X.Y.Z after test N` line under the results
+7. **Mark it** in `docs/sprt.md`: a `Released as X.Y.Z after test N` line under the results
    table, which restarts the count for the next release.
 
 ## What the workflow checks

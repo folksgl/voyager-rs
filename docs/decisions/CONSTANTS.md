@@ -92,7 +92,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | exp((U − U_max) / τ) | A root move's weight in the draw | D-46 |
 | SplitMix64(SplitMix64(seed).next() ⊕ key).next() >> 11, × 2⁻⁵³ | The draw in [0, 1) from the game's seed and the root's Zobrist key | D-46 |
 | 16 MiB | `strength::HASH_MB`: the table size the strength table is fitted at | D-46 |
-| 800 – 2600, default 1500 | `strength::TABLE`'s range and `ELO_DEFAULT`, Lichess Rapid. **Placeholder rows** until the fit | D-46 |
+| 853 – 2629, default 1500 | `strength::TABLE`'s range and `ELO_DEFAULT`, Lichess Rapid: 19 rows fitted 2026-12-06 (`docs/strength.md`) | D-46 |
+| ± 10% | `tests/strength_calibration.rs`'s tolerance on a row's expected loss before the table needs refitting | D-46 |
 | 800, 1100, 1400, 1700, 2000, 2300 – 2699 | The book's rating groups (`book.py --groups`) | D-46, D-32 |
 | 24 plies, 800 games | The book's depth, and how often a group's players must reach a position for it to enter the group's book | D-46 |
 | round(255 · count / top), dropped below 1/510 | A book move's weight | D-46 |
@@ -106,6 +107,8 @@ NNUE accumulator stack: `MAX_PLY + 1` entries per thread in `ThreadData` (D-24, 
 | `Move Overhead` | 10 ms | subtracted from the hard limit (D-31) |
 | `Ponder` | — | |
 | `SyzygyPath` | empty (`<empty>`) | table directories, `:`-separated (`;` on Windows); empty means none (D-33, S7.4, S8.1) |
+| `UCI_LimitStrength` | false | play at `UCI_Elo` (D-46) |
+| `UCI_Elo` | 1500 | 853 – 2629, Lichess Rapid; the fitted table's range (D-46) |
 | `MultiPV` | — | appears only when the feature lands |
 | `UCI_Chess960` | — | never appears (D-3) |
 

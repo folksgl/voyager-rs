@@ -4,6 +4,15 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
 `docs/releasing.md` says when a release is cut. Elo figures are self-play SPRT results from
 `docs/sprt.md`. Gains measured against Voyager's own past overstate gains against other engines.
 
+## Unreleased
+
+- **Strength limiting.** `UCI_LimitStrength` and `UCI_Elo` make Voyager play like a Lichess Rapid
+  player rated 853 to 2629. Each level draws its move from every root move's exact score in a
+  short search, with a node budget and temperature fitted to 446,923 positions from human games,
+  so its mistakes match the size and frequency of its rating's. Each level opens from a book of
+  what players of its rating chose. `docs/strength.md` has the method and the held-out results.
+  Full strength is unchanged.
+
 ## 1.1.0 - 2026-12-04
 
 The first public release. It beats 1.0.0 by **+297.8 ± 6.3** Elo in short games (8 s + 0.08 s) and
