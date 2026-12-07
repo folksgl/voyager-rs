@@ -141,3 +141,22 @@ engine evaluation after every move. `units.py extract` keeps those between estab
 `units.py fit` estimates each rating's expected score from an evaluation (binned, monotone), and
 `units.py check` and `units.py mixed` test whether per-move losses measured in it add up to
 results, in games between equals and between players about 100 points apart.
+
+**Anchor games** (calibration v2, Phase 3). The levels play the verified anchors and the anchors
+play each other, on one Spot machine, since the anchors' engines don't fit OpenBench's build and
+bench. `chess/anchors/run/engines.tsv` names each anchor's command, settings and human rating;
+`openings-4ply.pgn` holds the 4,610 distinct first four plies that 800–2000 players chose at
+least 50 times in November 2026. Launching needs the user's go-ahead:
+
+```sh
+anchor_games.py plan ../anchors/run/engines.tsv --levels 853,900:2000:50 > ../anchors/run/pairings.tsv
+anchor_box.sh up && anchor_box.sh push && anchor_box.sh run   # ~1 h on a c7a/c8a.16xlarge
+anchor_box.sh status; anchor_box.sh pull; anchor_box.sh down  # then `clean` when finished
+anchor_games.py fit ../anchors/run/engines.tsv ../anchors/run/games --json fit.json > fit.md
+```
+
+The local harness check found two faults before any money was spent: lc0's policy output writes
+castling as the king taking its rook, which the dala adapter now converts as the bots' client
+does, and morlock's bernstein sends a null move when it sees no move it wants, which on Lichess
+forfeits too, so it counts as a loss. On the machine, lc0 needs `libz.so` linked to zlib's
+runtime library, which `push` does.
