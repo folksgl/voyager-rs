@@ -164,6 +164,7 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-03 | S4 `7011dc0`: non-pawn correction history, at LTC (test 105) | `9659323` (pinned) | gain `[0, 10]` | 6,164 | −0.4 ± 3.6 | −3.05 | **H0** (fail; parked) | Spot workers |
 | 2026-12-05 | D-46 strength limiting, phase 1 `3e67bda`: inert unless `Limits::strength` is set, bench-identical, and no slower in a local A/B (1.015×, Zen 3) (test 106) | `879c2e0` (pinned) | nonreg `[−10, 0]` | 34,956 | −2.7 ± 1.6 | −3.01 | **H0** (fail; cause unconfirmed, retested as test 107) | Spot workers |
 | 2026-12-05 | D-46 strength limiting, phase 1, retest `82707a0`: the full-strength `root()` is main's again, the strength root is `score_root`, and the root-score buffers are boxed; bench-identical, main's instruction count to 0.001%, 0.997× locally (test 107) | `879c2e0` (pinned) | nonreg `[−10, 0]` | 13,234 | −0.9 ± 2.5 | +3.11 | **H1** (pass) | Spot workers |
+| 2026-12-07 | D-46 strength limiting, phases 2–4 `b1633b3`: the fitted table, `UCI_LimitStrength` and `UCI_Elo`, the strength book; off by default, bench-identical (test 108) | `369fa62` (`main`) | nonreg `[−10, 0]` | 6,592 | +0.4 ± 3.5 | +3.27 | **H1** (pass) | Spot workers |
 
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-cae8d87`, `main`'s engine on
