@@ -166,6 +166,11 @@ recorded in `perf-profile/elo/`, not here.
 | 2026-12-05 | D-46 strength limiting, phase 1, retest `82707a0`: the full-strength `root()` is main's again, the strength root is `score_root`, and the root-score buffers are boxed; bench-identical, main's instruction count to 0.001%, 0.997× locally (test 107) | `879c2e0` (pinned) | nonreg `[−10, 0]` | 13,234 | −0.9 ± 2.5 | +3.11 | **H1** (pass) | Spot workers |
 | 2026-12-07 | D-46 strength limiting, phases 2–4 `b1633b3`: the fitted table, `UCI_LimitStrength` and `UCI_Elo`, the strength book; off by default, bench-identical (test 108) | `369fa62` (`main`) | nonreg `[−10, 0]` | 6,592 | +0.4 ± 3.5 | +3.27 | **H1** (pass) | Spot workers |
 
+**Released as 1.1.0 after test 108** (2026-12-07, `docs/releasing.md`). The next release's ~30 Elo
+count (D-45) starts with the first patch test after it. OpenBench tests 109–136 were D-46's engine
+ladder, fixed-games tests of the strength levels. They tested no patch, so they are recorded in
+`docs/strength.md`, not here.
+
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-cae8d87`, `main`'s engine on
   2026-12-02 (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
