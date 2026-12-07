@@ -2,7 +2,7 @@
     "target_vcpus"    : 288,
     "max_games"       : 200000,
     "price_vcpu_h"    : 0.020,
-    "monthly_cap_usd" : 400,
+    "monthly_cap_usd" : 200,
     "window_cap_usd"  : 1120,
     "window_start"    : "2026-11",
     "alerts_param"    : "/voyager-ob/alerts-topic"
