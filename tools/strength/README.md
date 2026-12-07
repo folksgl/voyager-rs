@@ -14,6 +14,9 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Fit | `fit.py` | the table's rows, and the held-out report (`docs/strength.md`) |
 | Fixture | `fixture.py` | `tests/data/strength-fixture.tsv`, the drift check's positions and expected losses |
 | Ladder | `ladder.py`, `tools/gauntlet/gauntlet` | the levels' engine games: the chain and CCRL Blitz ratings (`docs/strength.md`) |
+| Anchors | `anchors.py` | every rated rapid bot game in the months; each bot's Rapid performance against established humans alone |
+| Replay | `replay.py` | whether a reproduced bot plays the moves the real bot played in its own games |
+| Units | `units.py` | win probability by rating from Lichess's analysed games, and whether losses measured in it add up to results |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -114,3 +117,27 @@ ladder.py ladder/counts.jsonl tools/gauntlet/anchors.tsv "CCRL Blitz" > ladder/l
 
 The 2026-12-07 counts and fit are in `training/data/strength/ladder/`.
 
+
+**Borrowed anchors** (calibration v2). Some open-source Lichess bots earned their Rapid ratings
+in thousands of games against people. Played against the levels, they carry that human scale
+across without Voyager playing anyone. Three steps, all local:
+
+```sh
+anchors.py extract raw/2026-*/…pgn.zst raw/…2026-11.pgn.zst anchors/   # ~17 min, one process a month
+anchors.py rate anchors/ > anchors/rate.md      # each bot's performance against established humans
+anchors.py games anchors/ maia1 anchors/games/maia1.tsv
+replay.py anchors/games/maia1.tsv --set WeightsFile=maia-1100.pb.gz --set Backend=eigen -- lc0
+```
+
+The bots' engines and weights live outside this repository, in `chess/anchors/`: several are
+GPL (lc0, Maia), and they are measuring instruments like Stockfish, never part of Voyager. A copy
+counts as the bot only if `replay.py` shows it playing the bot's moves out of book (a sampled
+bot, with `--policy`, as likely as its own draws). The filter for established humans doesn't
+depend on the result (`anchors.established`): filtering on the rating change itself drops more
+of the games a human won, which inflated a bot by up to 20 points.
+
+**Win probability by rating.** About a fifth of Lichess's rated rapid games carry Lichess's own
+engine evaluation after every move. `units.py extract` keeps those between established humans,
+`units.py fit` estimates each rating's expected score from an evaluation (binned, monotone), and
+`units.py check` and `units.py mixed` test whether per-move losses measured in it add up to
+results, in games between equals and between players about 100 points apart.
