@@ -58,8 +58,8 @@ functional (INVARIANT 36) and users will ask which one they have.
 **Each binary**, wherever the runner's CPU can execute it:
 - **bench:** `voyager bench` must print the node count in the tagged commit's `Bench:` line.
   That makes every runnable binary the same engine as the one the SPRTs tested (D-39).
-- **UCI options:** `uci` must answer `uciok` and list no `type spin` option beyond Hash, Threads
-  and Move Overhead.
+- **UCI options:** `uci` must answer `uciok` and list no `type spin` option beyond Hash, Threads,
+  Move Overhead and `UCI_Elo` (D-46).
 
 **v4 binaries:** a v4 binary runs only on a Linux runner with AVX-512. There it also passes
 voyager-nnue's test vectors under v4. Otherwise it is recorded as "not run", and the notes say

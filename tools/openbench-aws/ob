@@ -379,7 +379,7 @@ spsa_inputs() {
   inputs=$(printf 'uci\nquit\n' | "$dir/voyager" | awk -v div="$SPSA_C_DIVISOR" -v r="$SPSA_R_END" '
     /^option name .* type spin / {
       name = $0; sub(/^option name /, "", name); sub(/ type spin .*/, "", name)
-      if (name == "Hash" || name == "Threads" || name == "Move Overhead") next
+      if (name == "Hash" || name == "Threads" || name == "Move Overhead" || name == "UCI_Elo") next
       for (i = 1; i < NF; i++) value[$i] = $(i + 1)
       c = (value["default"] < 0 ? -value["default"] : value["default"]) / div
       if (c < 0.5) c = 0.5

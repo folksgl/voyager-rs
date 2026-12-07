@@ -5,8 +5,8 @@ also runs locally from the repo root.
     python3 tools/release/package.py verify BINARY --os linux --cpu v3 --out DIR
         Checks one built binary and copies it to DIR with a verified.json record. The checks:
         `bench` equals the `Bench:` line of HEAD's commit message (D-39), and `uci` lists no
-        `type spin` option beyond Hash, Threads and Move Overhead (INVARIANT 31: no tune build
-        ships). A v4 binary is only run where the CPU has AVX-512 (Linux only); otherwise it is
+        `type spin` option beyond Hash, Threads, Move Overhead and UCI_Elo (INVARIANT 31: no
+        tune build ships). A v4 binary is only run where the CPU has AVX-512 (Linux only); otherwise it is
         recorded as not run, never as passed.
 
     python3 tools/release/package.py source OUTDIR
@@ -48,7 +48,7 @@ NET = ROOT / "crates/voyager/net"
 
 # D-36's release options that are spins. Anything else of `type spin` is a D-36 search
 # parameter, which only the `tune` build lists (the rule `ob spsa-inputs` uses too).
-RELEASE_SPINS = {"Hash", "Threads", "Move Overhead"}
+RELEASE_SPINS = {"Hash", "Threads", "Move Overhead", "UCI_Elo"}
 
 # What x86-64-v4 adds to v3, as /proc/cpuinfo spells it.
 V4_FLAGS = {"avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"}
@@ -80,6 +80,10 @@ SyzygyPath      directories holding Syzygy tablebase files, separated by ':' on 
                 Windows (default empty: no tablebases). On Windows, leave out the drive
                 letter: \\syzygy for a folder on the engine's drive, or a path relative to its
                 working directory. Use only checksum-verified tables.
+UCI_LimitStrength  play weaker, at UCI_Elo (default off)
+UCI_Elo         the Lichess Rapid rating to play like, 853 to 2629 (default 1500). Each level
+                opens from what players of its rating chose, then searches a fitted number of
+                nodes and draws its move among the root moves' scores.
 
 Licence
 -------
