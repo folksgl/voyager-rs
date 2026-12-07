@@ -150,9 +150,15 @@ pub(crate) fn play(position: &Position, rating: u32, seed: u64) -> Option<Move> 
     None
 }
 
-/// The legal move a book code names: `from | to << 6 | promotion << 12`.
+/// Where a book code keeps the destination square, above the origin's six bits.
+const TO_SHIFT: u32 = 6;
+/// Where a book code keeps the promotion: 0 for none, then 1 to 4 for knight to queen.
+const PROMOTION_SHIFT: u32 = 12;
+
+/// The legal move a book code names: the origin, then [`TO_SHIFT`] the destination, then
+/// [`PROMOTION_SHIFT`] the promotion (`tools/strength/book.py`'s `uci_code`).
 fn decode(position: &Position, code: u16) -> Option<Move> {
-    let promotion = match code >> 12 {
+    let promotion = match code >> PROMOTION_SHIFT {
         0 => None,
         1 => Some(PieceKind::Knight),
         2 => Some(PieceKind::Bishop),
@@ -160,7 +166,7 @@ fn decode(position: &Position, code: u16) -> Option<Move> {
         4 => Some(PieceKind::Queen),
         _ => return None,
     };
-    let (from, to) = (code & 63, (code >> 6) & 63);
+    let (from, to) = (code & 63, (code >> TO_SHIFT) & 63);
     let mut list = MoveList::new();
     movegen::generate(position, &mut list);
     let check_info = CheckInfo::new(position);
