@@ -61,5 +61,9 @@ Binding here (full list in `docs/decisions/INVARIANTS.md`):
   is the check. The strength root is `score_root`, and `root()` holds no strength code; the
   root-score buffers sit behind a `Box` in `ThreadData`. Test 106 failed its nonreg with both
   inline and test 107 passed once they moved out. The cause wasn't confirmed, but keep them out.
+  A rated level first asks `strength::book` (D-46's and D-32's 2026-12-06 amendments), in
+  `answer_from_tables`: a book move is drawn by the same seed and key and searches nothing.
+  `book.bin` is `tools/strength/book.py`'s output, never hand-edited; nothing at full strength
+  reads it.
 - A selectivity change is one patch and one SPRT (D-22). The `baseline-unpruned` tag is the
   pre-selectivity engine the stage-6 gains were measured from.

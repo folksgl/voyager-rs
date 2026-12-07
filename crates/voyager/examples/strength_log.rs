@@ -187,6 +187,7 @@ fn worker(
             level: Level::Fixed(Settings {
                 nodes,
                 temperature: 0,
+                book: None,
             }),
             seed: 0,
         }),

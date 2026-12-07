@@ -2,28 +2,29 @@
 """Chooses and packs D-46's strength book: what Lichess Rapid players of each rating play in
 common opening positions.
 
-Input: `examples/strength_book.rs count`'s records (key, bucket, move, count per bucket) and its
-`.json` summary. For each 100-point bucket a position enters the book when the bucket's players
-reached it at least `--min` times. A bucket short of games (the top of the range) pools its
-neighbours, a pair at a time (100 points either side, then 200, ...) up to `--reach` pairs, until
-the pool reaches `--min`. The book plays the pool's moves in the proportions its players chose
-them, each move's weight `round(255 * count / top count)`; a move under 1/510 of the top one
-drops out.
+Input: `examples/strength_book.rs count`'s records (key, bucket, move, count per 100-point
+bucket) and its `.json` summary. The book pools the buckets into rating groups (`--groups`, the
+lowest rating of each; the last runs to 2699): move choice changes slowly with rating, and a
+group's games are many more than a bucket's. A position enters a group's book when the group's
+players reached it at least `--min` times. The book plays the moves they chose there in the
+proportions they chose them, each move's weight `round(255 * count / top count)`; a move under
+1/510 of the top one drops out.
 
-    book.py explore CANDIDATES.bin KEYS.tsv DATASET_DIR    coverage and size over a grid
-    book.py pack CANDIDATES.bin OUT.bin [--min N] [--reach R]
+    book.py explore CANDIDATES.bin KEYS.tsv DATASET_DIR    size and coverage over a grid
+    book.py pack CANDIDATES.bin OUT.bin [--min N] [--groups R ...]
 
-`explore` prints, for each (min, reach), the book's size and the share of the dataset's positions
-it covers, by bucket and phase. KEYS.tsv is `strength_book keys` over the dataset's positions.
+`explore` prints, for each `--min`, the book's size and, per group, the share of all opening
+moves (the first 24 plies of every game) it would play and the share of the dataset's positions
+from ply 10 to 19 it covers. KEYS.tsv is `strength_book keys` over the dataset's positions.
 
 **The packed format** (little-endian), read by `search::strength::book`:
 
-    magic "VOYBOOK1"; fingerprint u64 (the start position's key, D-11);
-    low u32 (800), step u32 (100), buckets u32 (19), plies u32;
-    positions u32 P, blob bytes u32, min u32, reach u32;
+    magic "VOYBOOK2"; fingerprint u64 (the start position's key, D-11);
+    plies u32, positions u32 P, blob bytes u32, min u32, groups u32 G;
+    group boundaries u32 x (G + 1): group g holds ratings from bound[g] to bound[g + 1] - 1;
     keys u64 x P, ascending; offsets u32 x (P + 1) into the blob;
-    blob, per position: moves u8 m, buckets u32 mask (bit b: bucket b plays here),
-        moves u16 x m (from | to << 6 | promotion << 12), then for each bucket in the mask,
+    blob, per position: moves u8 m, groups u32 mask (bit g: group g plays here),
+        moves u16 x m (from | to << 6 | promotion << 12), then for each group in the mask,
         lowest first, weights u8 x m.
 """
 
@@ -37,10 +38,11 @@ import sys
 import numpy as np
 
 RECORD = np.dtype([("key", "<u8"), ("bucket", "u1"), ("move", "<u2"), ("count", "<u4")])
-MAGIC = b"VOYBOOK1"
-HEADER = struct.Struct("<8sQ8I")
+MAGIC = b"VOYBOOK2"
+HEADER = struct.Struct("<8sQ5I")
 LOW, STEP, BUCKETS = 800, 100, 19
-PIECE_VALUES = {"n": 3, "b": 3, "r": 5, "q": 9}
+TOP = LOW + STEP * BUCKETS  # 2700: the last group's end
+GROUPS = [800, 1100, 1400, 1700, 2000, 2300]
 
 
 def load(path):
@@ -50,49 +52,43 @@ def load(path):
     return np.fromfile(path, dtype=RECORD), summary
 
 
+def group_of_bucket(groups):
+    """Each bucket index's group index."""
+    ratings = LOW + STEP * np.arange(BUCKETS)
+    return np.searchsorted(np.array(groups), ratings, side="right") - 1
+
+
 class Book:
-    """A chosen book: the positions in it and, per bucket, the weights of their moves.
+    """A chosen book.
 
-    `keys` is ascending. `radius[i, b]` is the pooling radius of position i for bucket b, or -1
-    when bucket b doesn't play there. Position i's moves are `move[start[i]:start[i + 1]]`, and
-    `weight[j, b]` is move j's weight for bucket b (0 where b doesn't play)."""
+    `keys` is ascending. `plays[i, g]` says whether group g plays at position i. Position i's
+    moves are `move[start[i]:start[i + 1]]`, and `weight[j, g]` is move j's weight for group g
+    (0 where g doesn't play)."""
 
-    def __init__(self, records, minimum, reach):
+    def __init__(self, records, minimum, groups):
+        self.groups = list(groups)
+        G = len(groups)
+        group = group_of_bucket(groups)[records["bucket"]]
         keys, position = np.unique(records["key"], return_inverse=True)
-        totals = np.zeros((len(keys), BUCKETS), dtype=np.int64)
-        np.add.at(totals, (position, records["bucket"]), records["count"])
-        cumulative = np.concatenate([np.zeros((len(keys), 1), dtype=np.int64),
-                                     np.cumsum(totals, axis=1)], axis=1)
-        radius = np.full((len(keys), BUCKETS), -1, dtype=np.int64)
-        for b in range(BUCKETS):
-            for r in range(reach, -1, -1):
-                lo, hi = max(0, b - r), min(BUCKETS - 1, b + r)
-                radius[cumulative[:, hi + 1] - cumulative[:, lo] >= minimum, b] = r
-        in_book = (radius >= 0).any(axis=1)
+        totals = np.zeros((len(keys), G), dtype=np.int64)
+        np.add.at(totals, (position, group), records["count"])
+        plays = totals >= minimum
+        in_book = plays.any(axis=1)
         renumber = np.cumsum(in_book) - 1
         self.keys = keys[in_book]
-        self.radius = radius[in_book]
+        self.plays = plays[in_book]
+        self.totals = totals[in_book]
 
         keep = in_book[position]
-        rec, pos = records[keep], renumber[position[keep]]
-        pairs, pair_index = np.unique(pos.astype(np.int64) << 16 | rec["move"],
-                                      return_inverse=True)
-        counts = np.zeros((len(pairs), BUCKETS), dtype=np.int64)
-        np.add.at(counts, (pair_index, rec["bucket"]), rec["count"])
-        cum = np.concatenate([np.zeros((len(pairs), 1), dtype=np.int64),
-                              np.cumsum(counts, axis=1)], axis=1)
+        pos, move = renumber[position[keep]], records["move"][keep]
+        pairs, pair_index = np.unique(pos.astype(np.int64) << 16 | move, return_inverse=True)
+        counts = np.zeros((len(pairs), G), dtype=np.int64)
+        np.add.at(counts, (pair_index, group[keep]), records["count"][keep])
         owner = pairs >> 16
         start = np.searchsorted(owner, np.arange(len(self.keys) + 1))
-        weight = np.zeros((len(pairs), BUCKETS), dtype=np.uint8)
-        rows = np.arange(len(pairs))
-        for b in range(BUCKETS):
-            r = self.radius[owner, b]
-            lo = np.maximum(0, b - np.maximum(r, 0))
-            hi = np.minimum(BUCKETS - 1, b + np.maximum(r, 0))
-            pooled = cum[rows, hi + 1] - cum[rows, lo]
-            top = np.maximum.reduceat(pooled, start[:-1])
-            w = np.rint(255 * pooled / np.maximum(1, top[owner]))
-            weight[:, b] = np.where(r >= 0, w, 0).astype(np.uint8)
+        top = np.maximum.reduceat(counts, start[:-1], axis=0)
+        weight = np.rint(255 * counts / np.maximum(1, top[owner]))
+        weight = np.where(self.plays[owner], weight, 0).astype(np.uint8)
         used = (weight > 0).any(axis=1)
         self.move = (pairs & 0xFFFF).astype(np.uint16)[used]
         self.weight = weight[used]
@@ -101,44 +97,49 @@ class Book:
     def size(self):
         """The packed book's bytes."""
         m = np.diff(self.start)
-        playing = (self.radius >= 0).sum(axis=1)
-        return HEADER.size + 12 * len(self.keys) + 4 + int((5 + 2 * m + playing * m).sum())
+        rows = self.plays.sum(axis=1)
+        return (HEADER.size + 4 * (len(self.groups) + 1) + 12 * len(self.keys) + 4
+                + int((5 + 2 * m + rows * m).sum()))
 
-    def plays(self, keys, buckets):
+    def covers(self, keys, buckets):
         """For each (key, bucket index), whether the book plays there."""
-        i = np.searchsorted(self.keys, keys)
-        found = (i < len(self.keys)) & (self.keys[np.minimum(i, len(self.keys) - 1)] == keys)
-        return found & (self.radius[np.minimum(i, len(self.keys) - 1), buckets] >= 0)
+        g = group_of_bucket(self.groups)[buckets]
+        i = np.minimum(np.searchsorted(self.keys, keys), len(self.keys) - 1)
+        return (self.keys[i] == keys) & self.plays[i, g]
 
 
-def pack(path, summary, plies, minimum, reach, book):
+def pack(path, summary, plies, minimum, book):
     blob = bytearray()
     offsets = [0]
     for i in range(len(book.keys)):
-        moves = book.move[book.start[i]:book.start[i + 1]]
-        playing = np.flatnonzero(book.radius[i] >= 0)
-        blob += struct.pack("<BI", len(moves), sum(1 << int(b) for b in playing))
-        blob += moves.astype("<u2").tobytes()
-        for b in playing:
-            blob += book.weight[book.start[i]:book.start[i + 1], b].tobytes()
+        rows = slice(book.start[i], book.start[i + 1])
+        playing = np.flatnonzero(book.plays[i])
+        blob += struct.pack("<BI", rows.stop - rows.start, sum(1 << int(g) for g in playing))
+        blob += book.move[rows].astype("<u2").tobytes()
+        for g in playing:
+            blob += book.weight[rows, g].tobytes()
         offsets.append(len(blob))
     fingerprint = int(summary["startpos_key"], 16)
+    bounds = book.groups + [TOP]
     with open(path, "wb") as out:
-        out.write(HEADER.pack(MAGIC, fingerprint, LOW, STEP, BUCKETS, plies, len(book.keys),
-                              len(blob), minimum, reach))
+        out.write(HEADER.pack(MAGIC, fingerprint, plies, len(book.keys), len(blob), minimum,
+                              len(book.groups)))
+        out.write(np.array(bounds, dtype="<u4").tobytes())
         out.write(book.keys.astype("<u8").tobytes())
         out.write(np.array(offsets, dtype="<u4").tobytes())
         out.write(bytes(blob))
 
 
 def read(path):
-    """A packed book as {key: (moves, {bucket: weights})}, and its header."""
-    data = open(path, "rb").read()
-    magic, fingerprint, low, step, buckets, plies, count, blob_len, minimum, reach = \
-        HEADER.unpack_from(data)
+    """A packed book as {key: (moves, {group floor: weights})}, and its header."""
+    with open(path, "rb") as fh:
+        data = fh.read()
+    magic, fingerprint, plies, count, blob_len, minimum, groups = HEADER.unpack_from(data)
     if magic != MAGIC:
         sys.exit(f"book: {path} isn't a strength book")
     at = HEADER.size
+    bounds = [int(b) for b in np.frombuffer(data, dtype="<u4", count=groups + 1, offset=at)]
+    at += 4 * (groups + 1)
     keys = np.frombuffer(data, dtype="<u8", count=count, offset=at)
     at += 8 * count
     offsets = np.frombuffer(data, dtype="<u4", count=count + 1, offset=at)
@@ -150,58 +151,62 @@ def read(path):
         m, mask = struct.unpack_from("<BI", rec)
         moves = np.frombuffer(rec, dtype="<u2", count=m, offset=5)
         weights, row = {}, 5 + 2 * m
-        for b in range(buckets):
-            if mask >> b & 1:
-                weights[low + step * b] = np.frombuffer(rec, dtype=np.uint8, count=m, offset=row)
+        for g in range(groups):
+            if mask >> g & 1:
+                weights[bounds[g]] = np.frombuffer(rec, dtype=np.uint8, count=m, offset=row)
                 row += m
         book[int(key)] = (moves, weights)
-    header = {"fingerprint": f"{fingerprint:016x}", "low": low, "step": step, "buckets": buckets,
-              "plies": plies, "positions": count, "min": minimum, "reach": reach}
+    header = {"fingerprint": f"{fingerprint:016x}", "plies": plies, "positions": count,
+              "min": minimum, "bounds": bounds}
     return book, header
+
+
+def group_floor(bounds, rating):
+    """The floor of the group a rating falls in, or None outside the book's range."""
+    for lo, hi in zip(bounds, bounds[1:]):
+        if lo <= rating < hi:
+            return lo
+    return None
 
 
 def uci_code(uci):
     """A UCI move's book code."""
-    square = lambda s: (ord(s[0]) - 97) + 8 * (int(s[1]) - 1)  # noqa: E731
+    def square(s):
+        return (ord(s[0]) - 97) + 8 * (int(s[1]) - 1)
     promotion = {"": 0, "n": 1, "b": 2, "r": 3, "q": 4}[uci[4:]]
     return square(uci[:2]) | square(uci[2:4]) << 6 | promotion << 12
 
 
-def phase_of(fen, ply):
-    """fit.py's phases: opening before ply 20, endgame at 26 points of material or less."""
-    if ply < 20:
-        return 0
-    material = sum(PIECE_VALUES.get(c.lower(), 0) for c in fen.split()[0])
-    return 2 if material <= 26 else 1
-
-
 def explore(args):
     records, summary = load(args.candidates)
+    observed = np.array(summary["bucket_observations"], dtype=np.int64)
     keys_of = {}
     with open(args.keys, encoding="utf-8") as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
             keys_of[row["id"]] = int(row["key"], 16)
-    positions = []
+    keys, buckets, opening = [], [], []
     with open(os.path.join(args.dataset, "positions.tsv"), encoding="utf-8") as fh:
         for row in csv.DictReader(fh, delimiter="\t"):
-            positions.append((keys_of[row["id"]], (int(row["bucket"]) - LOW) // STEP,
-                              row["split"] == "hold", phase_of(row["fen"], int(row["ply"])),
-                              int(row["ply"])))
-    print(f"book: {len(records):,} records, {len(positions):,} dataset positions",
-          file=sys.stderr)
-    print("| min | reach | positions | size (MiB) | covered, ply 10–19, by bucket 800 … 2600 |")
+            keys.append(keys_of[row["id"]])
+            buckets.append((int(row["bucket"]) - LOW) // STEP)
+            opening.append(int(row["ply"]) < 20)
+    keys = np.array(keys, dtype=np.uint64)
+    buckets, opening = np.array(buckets), np.array(opening)
+    group = group_of_bucket(args.groups)
+    group_observed = np.bincount(group, weights=observed, minlength=len(args.groups))
+    print(f"book: {len(records):,} records, groups {args.groups}", file=sys.stderr)
+    names = " / ".join(str(g) for g in args.groups)
+    print(f"| min | positions | size (MiB) | opening moves from the book ({names}) "
+          f"| dataset ply 10–19 covered ({names}) |")
     print("| --- | --- | --- | --- | --- |")
-    keys = np.array([p[0] for p in positions], dtype=np.uint64)
-    buckets = np.array([p[1] for p in positions])
-    opening = np.array([p[3] == 0 for p in positions])
     for minimum in args.min:
-        for reach in args.reach:
-            book = Book(records, minimum, reach)
-            plays = book.plays(keys, buckets)
-            cells = " ".join(f"{plays[opening & (buckets == b)].mean():.0%}"
-                             for b in range(BUCKETS))
-            print(f"| {minimum} | {reach} | {len(book.keys):,} | {book.size() / 2**20:.2f} | "
-                  f"{cells} |", flush=True)
+        book = Book(records, minimum, args.groups)
+        played = (book.totals * book.plays).sum(axis=0) / group_observed
+        covered = book.covers(keys, buckets)
+        cover = [covered[opening & (group[buckets] == g)].mean() for g in range(len(args.groups))]
+        print(f"| {minimum} | {len(book.keys):,} | {book.size() / 2**20:.2f} | "
+              + " / ".join(f"{x:.0%}" for x in played) + " | "
+              + " / ".join(f"{x:.0%}" for x in cover) + " |", flush=True)
 
 
 def main():
@@ -211,21 +216,23 @@ def main():
     e.add_argument("candidates")
     e.add_argument("keys")
     e.add_argument("dataset")
-    e.add_argument("--min", type=int, nargs="+", default=[20, 50, 100, 200])
-    e.add_argument("--reach", type=int, nargs="+", default=[0, 1, 2, 3])
+    e.add_argument("--min", type=int, nargs="+", default=[100, 200, 400, 800, 1600])
+    e.add_argument("--groups", type=int, nargs="+", default=GROUPS)
     p = sub.add_parser("pack")
     p.add_argument("candidates")
     p.add_argument("out")
-    p.add_argument("--min", type=int, default=50)
-    p.add_argument("--reach", type=int, default=2)
+    p.add_argument("--min", type=int, default=400)
+    p.add_argument("--groups", type=int, nargs="+", default=GROUPS)
     p.add_argument("--plies", type=int, default=24, help="the plies book_games.py kept")
     args = parser.parse_args()
+    if args.groups != sorted(set(args.groups)) or args.groups[0] != LOW or len(args.groups) > 32:
+        sys.exit("book: --groups must rise from 800, at most 32 of them")
     if args.command == "explore":
         explore(args)
     else:
         records, summary = load(args.candidates)
-        book = Book(records, args.min, args.reach)
-        pack(args.out, summary, args.plies, args.min, args.reach, book)
+        book = Book(records, args.min, args.groups)
+        pack(args.out, summary, args.plies, args.min, book)
         print(f"book: {len(book.keys):,} positions, {os.path.getsize(args.out):,} bytes, "
               f"in {args.out}", file=sys.stderr)
 

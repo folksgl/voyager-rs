@@ -9,6 +9,7 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Label | `label.py` | Stockfish's win, draw and loss chances for every legal move of each position |
 | Both | `build_data.sh MONTH.pgn.zst OUTDIR` | runs the two, resuming after a stop |
 | Assemble | `assemble.py` | the dataset: buckets taken from several samples, labels reused |
+| Book | `book_games.py`, `examples/strength_book.rs`, `book.py` | the strength book, `search/strength/book.bin` |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -43,3 +44,38 @@ nodes, the hash cleared before each position. A move's expected score is `(w + d
 side to move, and its loss is the best move's expected score minus its own. On this workspace's
 12-thread machine that is about 22 positions a second: November's 431,628 took about 5.5 hours. Stockfish is an external oracle
 here, run as a separate process: none of its code, nets or parameters enter Voyager (D-4).
+
+**The book** (D-46's 2026-12-06 amendment). The openings of every game `sample.py` would keep,
+held-out games excluded, from all five months:
+
+| Month | SHA-256 |
+| --- | --- |
+| `lichess_db_standard_rated_2026-07.pgn.zst` | `68738b1c448f051dc8d42db645d5b01749988a3bc1c24981adfe44ea92060dc7` |
+| `lichess_db_standard_rated_2026-08.pgn.zst` | `6bf6fa8a5dee7bb81d1874ac312160060daf12f18a29dc2740a3bf6f5e5e6248` |
+| `lichess_db_standard_rated_2026-09.pgn.zst` | `1de8eb64fed443f4be310c779e8d60a13bcfc6e3b104bcb39a018eb056edec89` |
+| `lichess_db_standard_rated_2026-10.pgn.zst` | `043906ebfade1bfeb7c00087590fac505370936c028525e4722e2dbd4986ae86` |
+| `lichess_db_standard_rated_2026-11.pgn.zst` | `6e38c29d29932374257debcf3cf8aab1c19d4aa4f5cccb798a370b9771530774` |
+
+```sh
+book_games.py raw/MONTH.pgn.zst book/games-MONTH.txt                 # each month, about 15 min
+strength_book scan book/shards book/games-*.txt                         # under a minute
+strength_book count book/shards book/candidates.bin --min 20
+strength_book keys dataset/positions.tsv book/dataset-keys.tsv
+book.py explore book/candidates.bin book/dataset-keys.tsv dataset       # size against coverage
+book.py pack book/candidates.bin crates/voyager/src/search/strength/book.bin --min 800
+```
+
+44.8 million games gave 1.02 billion moves. `explore`'s table, with the rating groups 800, 1100,
+1400, 1700, 2000 and 2300–2699 (the share of the groups' moves in the first 24 plies that the book
+plays, then the share of the dataset's positions from ply 10 to 19 it covers):
+
+| min | Positions | MiB | Opening moves from the book | Dataset ply 10–19 covered |
+| --- | --- | --- | --- | --- |
+| 100 | 179,499 | 12.82 | 38% / 43% / 45% / 47% / 45% / 36% | 7% / 14% / 18% / 20% / 20% / 10% |
+| 400 | 41,710 | 3.51 | 34% / 38% / 40% / 40% / 38% / 28% | 3% / 7% / 10% / 11% / 10% / 3% |
+| **800** | **20,275** | **1.74** | **31% / 35% / 37% / 37% / 34% / 24%** | **2% / 5% / 7% / 7% / 7% / 1%** |
+| 1600 | 9,713 | 0.83 | 29% / 33% / 34% / 34% / 31% / 21% | 1% / 3% / 5% / 5% / 4% / 0% |
+
+A book of 100-point buckets was measured first: 18 MiB at a threshold of 50 for less coverage,
+because each position carried 19 weight rows. A rebuild is needed only if D-11's keys change
+(`book.rs`'s fingerprint test fails) or for new months: the book doesn't depend on the engine.

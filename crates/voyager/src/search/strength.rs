@@ -14,6 +14,11 @@
 //! The level's temperature τ is how far from the best move it strays. The node budget is how
 //! far it sees. A committed table maps a rating to both ([`TABLE`]).
 //!
+//! **The book.** A rated level opens from a book of what Lichess Rapid players of its rating
+//! chose in common positions, in their proportions ([`Settings::book`]). While the position is
+//! in the book, the level plays a move drawn from it, by the same seed and key, without
+//! searching. A [`Level::Fixed`] level opens from it only if its settings say so.
+//!
 //! **Replay.** The move depends only on the scores of the deepest iteration `d` whose
 //! cumulative node count `C_d` (the `nodes` of its [`Report`](super::Report)) is below the
 //! budget, or of depth 0 when even depth 1 didn't finish, plus the seed and the root's key.
@@ -29,6 +34,8 @@ use crate::board::Key;
 use crate::eval::score::{MATE, MATE_IN_MAX_PLY, TB_WIN, TB_WIN_IN_MAX_PLY};
 use crate::movegen::{Move, MoveList};
 
+pub(crate) mod book;
+
 /// How a search limits its strength (D-46).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Strength {
@@ -43,7 +50,7 @@ pub struct Strength {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     /// A Lichess Rapid rating, clamped to [`ELO_MIN`]`..=`[`ELO_MAX`] and interpolated
-    /// between the table's rows.
+    /// between the table's rows. It opens from the book of its rating's players.
     Elo(u32),
     /// A node budget and temperature, for calibration and tests.
     Fixed(Settings),
@@ -67,6 +74,9 @@ pub struct Settings {
     pub nodes: u64,
     /// The temperature τ, in millionths of a [`utility`] point. 0 always plays the best move.
     pub temperature: u32,
+    /// The rating whose players' book it opens from, or `None` to search every move. The book
+    /// pools ratings into groups (800–1099, …, 2300–2699); a rating outside them has no book.
+    pub book: Option<u32>,
 }
 
 /// One row of [`TABLE`].
@@ -412,6 +422,7 @@ fn interpolate(elo: u32) -> Settings {
         return Settings {
             nodes: low.nodes,
             temperature: low.temperature,
+            book: Some(elo),
         };
     };
     let (offset, span) = (elo - low.elo, high.elo - low.elo);
@@ -424,6 +435,7 @@ fn interpolate(elo: u32) -> Settings {
             span,
         ))
         .unwrap_or(u32::MAX),
+        book: Some(elo),
     }
 }
 
@@ -530,6 +542,7 @@ mod tests {
         let row = |r: Row| Settings {
             nodes: r.nodes,
             temperature: r.temperature,
+            book: Some(r.elo),
         };
         let cases = [
             (0, row(TABLE[0])),
@@ -540,6 +553,7 @@ mod tests {
                 Settings {
                     nodes: 1_700,
                     temperature: 37_500,
+                    book: Some(1400),
                 },
             ),
             (ELO_MAX, row(TABLE[5])),
@@ -551,6 +565,7 @@ mod tests {
         let fixed = Settings {
             nodes: 9,
             temperature: 7,
+            book: None,
         };
         assert_eq!(Level::Fixed(fixed).settings(), fixed);
     }

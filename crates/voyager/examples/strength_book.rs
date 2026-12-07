@@ -19,7 +19,7 @@
 //! is `from | to << 6 | promotion << 12`, squares `a1 = 0 … h8 = 63`, castling as the king's
 //! move (`e1g1`), and the promotion 0 for none, then 1 to 4 for a knight, bishop, rook or queen.
 //! `tools/strength/book.py` reads it, chooses the book and packs it. `OUT.bin.json` beside it
-//! records the start position's key, which the packed book carries so the engine can tell a
+//! records the start position's key and the observations per bucket, which the packed book carries so the engine can tell a
 //! book built with another key scheme (D-11).
 //!
 //! **keys** writes each position of a TSV with `id` and `fen` columns as `id<TAB>key`, the key
@@ -376,12 +376,16 @@ fn count(shards: &Path, out: &Path, min: u64) -> Result<(), Error> {
     });
     let mut writer = BufWriter::new(File::create(out)?);
     let (mut observations, mut positions, mut records) = (0, 0, 0);
+    let mut per_bucket = [0u64; BUCKETS as usize];
     for (shard, slot) in results.into_iter().enumerate() {
         let result = slot
             .into_inner()
             .map_err(|_| "a count worker panicked")?
             .ok_or(format!("shard {shard} wasn't counted"))?;
-        let (bytes, seen, kept) = result?;
+        let (bytes, seen, kept, buckets) = result?;
+        for (total, n) in per_bucket.iter_mut().zip(buckets) {
+            *total += n;
+        }
         writer.write_all(&bytes)?;
         observations += seen;
         positions += kept;
@@ -394,7 +398,7 @@ fn count(shards: &Path, out: &Path, min: u64) -> Result<(), Error> {
         summary,
         format!(
             "{{\"startpos_key\":\"{:016x}\",\"min\":{min},\"observations\":{observations},\
-             \"positions\":{positions},\"records\":{records}}}\n",
+             \"positions\":{positions},\"records\":{records},\"bucket_observations\":{per_bucket:?}}}\n",
             Position::startpos().key().bits()
         ),
     )?;
@@ -406,8 +410,9 @@ fn count(shards: &Path, out: &Path, min: u64) -> Result<(), Error> {
     Ok(())
 }
 
-/// One shard's kept records, its observation count and its kept positions.
-type Shard = (Vec<u8>, u64, u64);
+/// One shard's kept records, its observation count, its kept positions and its observations
+/// per bucket.
+type Shard = (Vec<u8>, u64, u64, [u64; BUCKETS as usize]);
 
 fn count_shard(paths: &[PathBuf], min: u64) -> Result<Shard, String> {
     let mut packed: Vec<u128> = Vec::new();
@@ -426,6 +431,14 @@ fn count_shard(paths: &[PathBuf], min: u64) -> Result<Shard, String> {
     packed.sort_unstable();
     let mut out = Vec::new();
     let mut kept = 0;
+    let mut buckets = [0u64; BUCKETS as usize];
+    for &record in &packed {
+        if let Some(n) =
+            buckets.get_mut(usize::try_from((record >> 16) & 0xFF).unwrap_or(usize::MAX))
+        {
+            *n += 1;
+        }
+    }
     for group in packed.chunk_by(|a, b| a >> 24 == b >> 24) {
         if (group.len() as u64) < min {
             continue;
@@ -442,7 +455,7 @@ fn count_shard(paths: &[PathBuf], min: u64) -> Result<Shard, String> {
             out.extend_from_slice(&u32::try_from(run.len()).unwrap_or(u32::MAX).to_le_bytes());
         }
     }
-    Ok((out, packed.len() as u64, kept))
+    Ok((out, packed.len() as u64, kept, buckets))
 }
 
 fn keys(positions: &Path, out: &Path) -> Result<(), Error> {

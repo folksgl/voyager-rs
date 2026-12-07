@@ -166,5 +166,7 @@ decision is). Changing a rule means amending its record, with a stated reason â€
     single-threaded and without tablebases, gives every root move the full window, and plays a move
     that depends only on the root scores of its last completed iteration (depth 0, its static
     scores, always completes), the game's seed and the root's key. Its draw uses no platform `exp`
-    or other libm function, so native and WebAssembly builds pick the same move. With
-    `Limits::strength` at `None` the search is unchanged and `bench` with it. (D-46, D-39)
+    or other libm function, so native and WebAssembly builds pick the same move. A level whose
+    settings name a book rating plays from `strength::book` while the root is in it, drawn by the
+    same seed and key, without searching; nothing else reads the book. With `Limits::strength` at
+    `None` the search is unchanged and `bench` with it. (D-46, D-39, D-32)

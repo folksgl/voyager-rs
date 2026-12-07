@@ -9,6 +9,7 @@ decided: 2026-12-05
 ratifies_existing_code: false
 amends:
 - D-31
+- D-32
 - D-39
 one_line: A weaker move drawn by softmax over every root move's exact score from a node-limited search, at a rating's fitted node budget and temperature, replayable from one log
 depends_on:
@@ -117,3 +118,35 @@ reports' content and `bench` are what they were: the root takes one extra branch
 Every new net or search change can move what a level plays like; the calibration must be
 re-checked at each release. The table is meaningful only at its fitted transposition-table size
 (`strength::HASH_MB`) and with release `Params`.
+
+**Amended 2026-12-06: a rated level opens from its players' book.** The first fit matched each
+rating's mean loss on held-out games, within noise at every bucket, but by phase the levels lost
+more than their humans from ply 10 to 19 and less in the endgame. Plies 0 to 9 weren't sampled at
+all. Human openings are learned moves, which a node-limited search doesn't reproduce. So a strength
+search first asks a book (`search::strength::book`, `Settings::book`):
+
+- **What it holds.** For each rating group (800–1099, 1100–1399, 1400–1699, 1700–1999,
+  2000–2299, 2300–2699), the positions within the first 24 plies that the group's players
+  reached at least 800 times in Lichess Rapid games from July to November 2026, and the moves
+  they chose there with their frequencies. Move choice changes slowly with rating, so a group
+  pools three 100-point buckets: fewer weight rows, and more positions with well-measured choices.
+  About 20,000 positions in 1.8 MB: they hold about a third of every group's moves in the first 24 plies, essentially the
+  first six to ten. A larger book buys little: 24 MB would add about ten points, because
+  positions from ply 10 on are too varied for any book of a sensible size.
+- **How it plays.** While the root is in the book for the level's rating, the move is drawn with
+  the group's weights by the same stateless draw, from the game's seed and the root's key, and
+  nothing is searched. Out of the book, the strength search takes over. A `Level::Elo` level
+  names its own rating; a `Level::Fixed` one names none unless its settings do, so the
+  calibration log and the replay rule are unchanged. A search restricted by `searchmoves` never
+  uses it.
+- **Provenance (D-4).** `tools/strength/book_games.py` extracts the openings of the games
+  `sample.py` keeps, held-out games excluded, from the five months
+  (`lichess_db_standard_rated_2026-07` … `-11.pgn.zst`, SHA-256 in `tools/strength/README.md`).
+  `examples/strength_book.rs` replays them with Voyager's move generator and keys, and
+  `tools/strength/book.py pack --min 800` writes `book.bin`. The games are CC0.
+- **The fit.** Positions the book covers are left out of matching τ, since the level plays
+  its humans' own choices there. The held-out report gives the book's loss beside its humans'.
+
+Rejected: per-bucket books (the first measurement: 18 MB for coverage below this one's, because
+each position carried 19 weight rows); a lower threshold (noisier frequencies, a much larger
+book); a Polyglot book (D-32: only Voyager reads it, and D-11's keys are already exact).

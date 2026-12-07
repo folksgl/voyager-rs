@@ -347,6 +347,7 @@ mod tests {
                 level: Level::Fixed(Settings {
                     nodes: 5_000,
                     temperature: 30_000,
+                    book: None,
                 }),
                 seed: 11,
             }),

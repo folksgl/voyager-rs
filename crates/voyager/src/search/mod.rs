@@ -98,8 +98,8 @@ pub struct Shared<'a> {
 /// One iteration's progress, borrowed so that reporting allocates nothing (INVARIANT 20).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Report<'a> {
-    /// The iteration's depth. 0 means no iteration completed, or a strength search's static
-    /// depth 0 (D-46).
+    /// The iteration's depth. 0 means no iteration completed, a strength search's static
+    /// depth 0, or a move from a strength level's book (D-46), whose report has no nodes.
     pub depth: u32,
     /// The deepest ply reached.
     pub seldepth: u32,
@@ -338,6 +338,17 @@ fn answer_from_tables(
     if !matches!(role, Role::Single) {
         return None;
     }
+    // A rated strength level plays from its players' book while the position is in it (D-46).
+    if let Some(best) = book_move(root, limits) {
+        report(&Report {
+            score: unsearched_score(root, shared.net),
+            hashfull: shared.tt.hashfull(),
+            pv: &[best],
+            ..Report::EMPTY
+        });
+        wait_for_release(limits, shared);
+        return Some(SearchResult { best, ponder: None });
+    }
     // The move comes from the tables, by distance to zeroing, without a search. It converts,
     // and the fifty-move rule can't intervene.
     let (best, wdl) = tablebase_root(root, limits, shared)?;
@@ -353,6 +364,13 @@ fn answer_from_tables(
     });
     wait_for_release(limits, shared);
     Some(SearchResult { best, ponder: None })
+}
+
+/// The move a strength level's book plays at `root`, if it names a book and the root is in it.
+/// A search restricted by `searchmoves` never uses the book.
+fn book_move(root: &Position, limits: &Limits) -> Option<Move> {
+    let strength = limits.strength.filter(|_| limits.searchmoves.is_empty())?;
+    strength::book::play(root, strength.level.settings().book?, strength.seed)
 }
 
 /// After a completed iteration: its best move becomes the result (the `previous` one stays if
@@ -1288,7 +1306,11 @@ mod tests {
     fn strength_limits(nodes: u64, temperature: u32, seed: u64) -> Limits {
         Limits {
             strength: Some(strength::Strength {
-                level: strength::Level::Fixed(strength::Settings { nodes, temperature }),
+                level: strength::Level::Fixed(strength::Settings {
+                    nodes,
+                    temperature,
+                    book: None,
+                }),
                 seed,
             }),
             ..Limits::default()
@@ -1403,6 +1425,37 @@ mod tests {
             reply: None,
         }));
         assert_eq!(log.result.best, mate);
+    }
+
+    #[test]
+    fn a_rated_level_opens_from_its_book_without_searching() {
+        let start = Position::startpos();
+        let rated = |seed| Limits {
+            strength: Some(strength::Strength {
+                level: strength::Level::Elo(1500),
+                seed,
+            }),
+            ..Limits::default()
+        };
+        for seed in 0..20 {
+            let log = fresh_log(&start, &rated(seed));
+            assert_eq!(log.nodes, 0, "a book move searches nothing");
+            assert_eq!(log.reports.len(), 1);
+            assert_eq!(log.reports[0].depth, 0);
+            assert_eq!(
+                Some(log.result.best),
+                strength::book::play(&start, 1500, seed)
+            );
+        }
+        // Fixed settings without a book search, and so does a search restricted to some moves.
+        assert!(fresh_log(&start, &strength_limits(500, 0, 1)).nodes > 0);
+        let restricted = Limits {
+            searchmoves: vec!["a2a3".parse().unwrap()],
+            ..rated(1)
+        };
+        let log = fresh_log(&start, &restricted);
+        assert!(log.nodes > 0);
+        assert_eq!(log.result.best.to_string(), "a2a3");
     }
 
     #[test]

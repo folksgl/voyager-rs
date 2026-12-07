@@ -6,6 +6,8 @@ group_name: Time management and external knowledge
 hard_to_reverse: false
 status: settled
 decided: 2026-09-04
+amended_by:
+- D-46
 ratifies_existing_code: false
 one_line: No internal book, in any format
 depends_on:
@@ -46,3 +48,16 @@ key definition entirely independent of D-11's.
 ## Constrains
 
 Very little, deliberately.
+
+**Amended 2026-12-06: strength levels open from a book of human games.** D-46's first fit
+(2026-12-06) matched every rating's mistakes overall but not by phase: the levels lost more than
+their humans in the opening, at every rating, and made up for it in the endgame. The fit's data
+starts at ply 10, so the first moves had never been measured at all. People open from what they
+have learned, not from a search. So a strength level now plays the first moves from a book of
+what Lichess Rapid players of its rating chose, in their proportions (D-46's amendment has the
+details). The reasons above all concern full strength, and they still hold: a search without
+`Limits::strength` never reads the book, so testing, rating lists and `bench` see the engine as
+before. The book is Voyager's own, built from CC0 games by tools in this repository (D-4); it
+borrows no one's book. It is keyed by D-11's position key, not Polyglot's, because only Voyager
+reads it. Its header records the start position's key, so a book built under another key scheme
+is never used and a test fails until it is rebuilt.
