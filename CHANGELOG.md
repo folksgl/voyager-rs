@@ -4,21 +4,22 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
 `docs/releasing.md` says when a release is cut. Elo figures are self-play SPRT results from
 `docs/sprt.md`. Gains measured against Voyager's own past overstate gains against other engines.
 
-## Unreleased
-
-- **Strength limiting.** `UCI_LimitStrength` and `UCI_Elo` make Voyager play like a Lichess Rapid
-  player rated 853 to 2629. Each level draws its move from every root move's exact score in a
-  short search, with a node budget and temperature fitted to 446,923 positions from human games,
-  so its mistakes match the size and frequency of its rating's. Each level opens from a book of
-  what players of its rating chose. `docs/strength.md` has the method and the held-out results.
-  In engine games every level beats the one below it, and on CCRL Blitz the levels range from
-  about 500 to 2430. Full strength is unchanged.
-
-## 1.1.0 - 2026-12-04
+## 1.1.0 - 2026-12-07
 
 The first public release. It beats 1.0.0 by **+297.8 ± 6.3** Elo in short games (8 s + 0.08 s) and
 **+244.8 ± 8.4** in longer ones (40 s + 0.4 s). Those were measured on 2 December. Two search changes
-added since then gained a little more.
+added since then gained a little more. It can also play weaker, at a chosen human rating.
+
+**Strength limiting**
+- `UCI_LimitStrength` and `UCI_Elo` make Voyager play like a Lichess Rapid player rated 853 to
+  2629 (default 1500). Full strength is unchanged.
+- Each level draws its move from every root move's exact score in a short search. Its node budget
+  and temperature were fitted to 446,923 positions from human games, so its mistakes match the
+  size and frequency of its rating's. Each level opens from a book of what players of its rating
+  chose.
+- In engine games every level beats the one below it. On CCRL Blitz the levels range from about
+  500 to 2430.
+- `docs/strength.md` has the method, the held-out results and the engine ladder.
 
 **Evaluation**
 - A new NNUE network, `k1m-80`, with eight king buckets. It was trained on 520 million positions:
