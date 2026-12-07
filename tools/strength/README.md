@@ -13,6 +13,7 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Log | `examples/strength_log.rs` | Voyager's strength search over every position, each iteration kept |
 | Fit | `fit.py` | the table's rows, and the held-out report (`docs/strength.md`) |
 | Fixture | `fixture.py` | `tests/data/strength-fixture.tsv`, the drift check's positions and expected losses |
+| Ladder | `ladder.py`, `tools/gauntlet/gauntlet` | the levels' engine games: the chain and CCRL Blitz ratings (`docs/strength.md`) |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -95,3 +96,21 @@ fixture.py dataset dataset/voyager-BENCH.jsonl dataset/fit-BENCH.json \
     --book crates/voyager/src/search/strength/book.bin --keys book/dataset-keys.tsv \
     > crates/voyager/tests/data/strength-fixture.tsv
 ```
+
+**The engine ladder** (D-46's cross-check on OpenBench; needs the user's go-ahead for the fleet).
+Fixed-games tests from `tools/gauntlet/gauntlet create`, with each side's options set:
+
+```sh
+LV="Threads=1 Hash=16 UCI_LimitStrength=true UCI_Elo="
+tools/gauntlet/gauntlet create --dev main --tc 120+1 --scale-nps 2150000 --hash 16 --games 400 \
+    --engine Voyager --repo https://github.com/folksgl/voyager-rs --branch main --bench BENCH \
+    --dev-options "${LV}1051" --base-options "${LV}853"            # one link of the chain
+tools/gauntlet/gauntlet create --dev main --tc 120+1 --scale-nps 2150000 --hash 128 --games 400 \
+    --engine Stockfish --repo https://github.com/folksgl/Stockfish --branch sf19-ob --bench 2497913 \
+    --dev-options "${LV}2044" --base-options "Threads=1 Hash=128 UCI_LimitStrength=true UCI_Elo=1800"
+tools/gauntlet/gauntlet counts ID... > ladder/counts.jsonl
+ladder.py ladder/counts.jsonl tools/gauntlet/anchors.tsv "CCRL Blitz" > ladder/ladder.md
+```
+
+The 2026-12-07 counts and fit are in `training/data/strength/ladder/`.
+

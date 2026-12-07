@@ -5,12 +5,17 @@
 #   gauntlet create --dev BRANCH --engine NAME --repo URL --branch REF --bench N \
 #                   --tc TC --hash MB --games N --scale-nps N \
 #                   [--syzygy OPTIONAL|DISABLED] [--workload N] [--priority N] [--info TEXT]
+#                   [--dev-options TEXT] [--base-options TEXT]
 #   gauntlet counts ID...     one JSON line per test: W/L/D, pentanomial counts, settings
 #   gauntlet machines         each machine's current workload, dev/base bench Mnps, syzygy_max
 #   gauntlet stop ID...       end a fixed-games test early (its games so far stand)
+#   gauntlet events ID...     the errors workers logged for those tests (OpenBench finishes a test
+#                             at its first wrong bench or failed build, with no error flag)
 #
 # NAME must be an engine config the server has imported (tools/openbench-aws/openbench/engines/,
-# `manage.py import_engines`). Both engines play TC with Threads=1 and Hash MB. The clock is
+# `manage.py import_engines`). Both engines play TC with Threads=1 and Hash MB, unless
+# --dev-options or --base-options replaces that side's whole option string ("Threads=1 Hash=16
+# UCI_LimitStrength=true UCI_Elo=1450" for a strength level, D-46). The clock is
 # scaled by Voyager's bench (scale_method DEV): factor = scale_nps / Voyager's bench nps on that
 # machine, the same factor for both engines. Write repeating controls in seconds: 40/900, not
 # 40/15:00, which OpenBench reads as 15 seconds.
@@ -61,13 +66,14 @@ branch_bench() {
 
 create() {
   local dev= engine= repo= branch= bench= tc= hash= games= scale= syzygy=OPTIONAL workload=4
-  local priority=0 info=
+  local priority=0 info= dev_opt= base_opt=
   while [ $# -gt 0 ]; do
     case $1 in
       --dev) dev=$2 ;; --engine) engine=$2 ;; --repo) repo=$2 ;; --branch) branch=$2 ;;
       --bench) bench=$2 ;; --tc) tc=$2 ;; --hash) hash=$2 ;; --games) games=$2 ;;
       --scale-nps) scale=$2 ;; --syzygy) syzygy=$2 ;; --workload) workload=$2 ;;
       --priority) priority=$2 ;; --info) info=$2 ;;
+      --dev-options) dev_opt=$2 ;; --base-options) base_opt=$2 ;;
       *) die "create: unknown option $1" ;;
     esac
     shift 2
@@ -80,16 +86,21 @@ create() {
   local dev_bench
   dev_bench=$(branch_bench "$dev")
   [ -n "$dev_bench" ] || die "the head of $dev has no Bench: line"
+  [ -n "$dev_opt" ] || dev_opt="Threads=1 Hash=$hash"
+  [ -n "$base_opt" ] || base_opt="Threads=1 Hash=$hash"
+  for o in "$dev_opt" "$base_opt"; do
+    [[ " $o " == *" Threads=1 "* ]] || die "create: every option string needs Threads=1 (single-CPU lists): $o"
+  done
   [ -n "$info" ] || info="gauntlet: Voyager $dev vs $engine $branch, $tc, Hash $hash, $games games"
   local form
   form=$(jq -nc --arg dev "$dev" --arg db "$dev_bench" --arg engine "$engine" --arg repo "$repo" \
-    --arg branch "$branch" --arg bb "$bench" --arg tc "$tc" --arg opt "Threads=1 Hash=$hash" \
+    --arg branch "$branch" --arg bb "$bench" --arg tc "$tc" --arg dopt "$dev_opt" --arg bopt "$base_opt" \
     --arg g "$games" --arg scale "$scale" --arg syz "$syzygy" --arg wl "$workload" \
     --arg prio "$priority" --arg info "$info" '{
       dev_engine: "Voyager", dev_repo: "https://github.com/folksgl/voyager-rs", dev_branch: $dev,
-      dev_bench: $db, dev_network: "", dev_options: $opt, dev_time_control: $tc,
+      dev_bench: $db, dev_network: "", dev_options: $dopt, dev_time_control: $tc,
       base_engine: $engine, base_repo: $repo, base_branch: $branch,
-      base_bench: $bb, base_network: "", base_options: $opt, base_time_control: $tc,
+      base_bench: $bb, base_network: "", base_options: $bopt, base_time_control: $tc,
       test_mode: "GAMES", test_max_games: $g,
       test_bounds: "[0.00, 10.00]", test_confidence: "[0.05, 0.05]",
       book_name: "8moves_v3.pgn", upload_pgns: "COMPACT",
@@ -130,7 +141,8 @@ for t in Test.objects.filter(id__in=[$(IFS=,; echo "$*")]).order_by('id'):
         base_bench=t.base.bench, dev_branch=t.dev.name, dev_sha=t.dev.sha, dev_bench=t.dev.bench,
         games=t.games, max_games=t.max_games, W=t.wins, L=t.losses, D=t.draws,
         LL=t.LL, LD=t.LD, DD=t.DD, DW=t.DW, WW=t.WW, finished=t.finished, error=t.error,
-        tc=t.dev_time_control, options=t.dev_options, scale=t.scale_method, scale_nps=t.scale_nps,
+        tc=t.dev_time_control, options=t.dev_options, base_options=t.base_options,
+        scale=t.scale_method, scale_nps=t.scale_nps,
         syzygy_wdl=t.syzygy_wdl, created=str(t.creation))))"
 }
 
@@ -155,6 +167,17 @@ n = Test.objects.filter(id__in=[$(IFS=,; echo "$*")]).update(finished=True)
 print('JSON stopped', n)"
 }
 
+events() {
+  [ $# -gt 0 ] || die "events: give test ids"
+  load
+  django "
+import json
+from OpenBench.models import LogEvent
+for e in LogEvent.objects.filter(test_id__in=[$(IFS=,; echo "$*")]).order_by('id'):
+    print('JSON', json.dumps(dict(test=e.test_id, machine=e.machine_id, created=str(e.created),
+        summary=e.summary)))"
+}
+
 cmd=${1:-}
 shift || true
 case $cmd in
@@ -162,5 +185,6 @@ case $cmd in
   counts) counts "$@" ;;
   machines) machines ;;
   stop) stop "$@" ;;
-  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  events) events "$@" ;;
+  *) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

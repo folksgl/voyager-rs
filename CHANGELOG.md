@@ -11,7 +11,8 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
   short search, with a node budget and temperature fitted to 446,923 positions from human games,
   so its mistakes match the size and frequency of its rating's. Each level opens from a book of
   what players of its rating chose. `docs/strength.md` has the method and the held-out results.
-  Full strength is unchanged.
+  In engine games every level beats the one below it, and on CCRL Blitz the levels range from
+  about 500 to 2430. Full strength is unchanged.
 
 ## 1.1.0 - 2026-12-04
 

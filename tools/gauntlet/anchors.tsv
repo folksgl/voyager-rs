@@ -11,3 +11,14 @@ Stash	v37.0	CEGT 40/20	3276	10	3571	Stash 37.0 x64 1CPU
 akimbo	v1.0.0-ob	CCRL Blitz	3567	9	3399	akimbo 1.0.0 64-bit
 akimbo	v1.0.0-ob	CCRL 40/15	3473	9	2509	akimbo 1.0.0 64-bit
 akimbo	v1.0.0-ob	CEGT 40/20	3403	12	2099	Akimbo 1.0.0 x64 1CPU
+# D-46's strength ladder (docs/strength.md): older Stash versions, CCRL Blitz only, from the 1CPU rows the user
+# pasted on 2026-11-29 (perf-profile/elo/ccrl-blitz-2026-11-29.tsv). Tags v13 and v14 report 13.0.1 and 14.0;
+# v12 and older keep their Makefile outside src/, which the server's Stash config builds from.
+Stash	v25.0	CCRL Blitz	2933	18	874	Stash 25.0 64-bit
+Stash	v21.0	CCRL Blitz	2713	14	1493	Stash 21.0 64-bit
+Stash	v20.0.1	CCRL Blitz	2510	22	615	Stash 20.0.1 64-bit
+Stash	v19.0	CCRL Blitz	2472	18	1052	Stash 19.0 64-bit
+Stash	v17.0	CCRL Blitz	2296	19	955	Stash 17.0 64-bit
+Stash	v15.3	CCRL Blitz	2172	19	982	Stash 15.3 64-bit
+Stash	v14	CCRL Blitz	2057	20	856	Stash 14.0 64-bit
+Stash	v13	CCRL Blitz	1966	20	848	Stash 13.0.1 64-bit

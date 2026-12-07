@@ -8,8 +8,14 @@ as closely as OpenBench allows, then reads Voyager's rating off each opponent's
 
 ## Tools
 
-- `tools/gauntlet/gauntlet create|counts|machines|stop`: creates the tests (`ob test` can't: it
-  is Voyager-only and SPRT-only), dumps their counts, and shows each machine's bench speeds.
+- `tools/gauntlet/gauntlet create|counts|machines|stop|events`: creates the tests (`ob test`
+  can't: it is Voyager-only and SPRT-only), dumps their counts, shows each machine's bench speeds,
+  and lists the errors workers logged.
+  - `--dev-options` and `--base-options` replace one side's option string, so a test can pit
+    strength levels against each other or against Stockfish's `UCI_Elo` (D-46's ladder,
+    `docs/strength.md`). Each must keep `Threads=1`.
+  - **A bench error finishes a test silently.** OpenBench stops a test at a worker's first wrong,
+    unstable or slow bench, with no error flag and 0 games. `events ID` shows why.
 - `tools/gauntlet/fit.py COUNTS.jsonl tools/gauntlet/anchors.tsv LIST`: the rating on one list.
   - Per opponent: score, logistic Elo difference, pentanomial 95% CI.
   - Combined: inverse-variance weighted.
@@ -54,6 +60,19 @@ Voyager's own level.
     170 Elo above it.
   - So far from 50%, the same number of games gives a wider interval, and the implied rating
     is less trustworthy.
+
+**Old Stash versions don't pass OpenBench's bench check** (found 2026-12-07, D-46's ladder). The
+worker runs one bench per core at once and requires identical node counts within 60 s:
+
+| Tags | CCRL Blitz | On the workers |
+| --- | --- | --- |
+| v12 and older | up to 1882 | can't build: the Makefile isn't in `src/`, where the Stash config builds |
+| v13 to v19.0 | 1966–2472 | different counts on every parallel run: the bench sleeps 1 ms, then waits for a search that may not have started (v19 also crashes) |
+| v20.0.1, v21.0 | 2510–2713 | stable here, but the bench exceeds 60 s on the workers (hangs), every time: November's test 24 too |
+| v25.0 and later | 2933 and up | pass |
+
+Below about 2900, Stockfish 19 at `UCI_Elo` stands in: its developers fitted that option to games
+against Stash versions on CCRL Blitz.
 
 ## Conditions
 

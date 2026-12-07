@@ -113,10 +113,71 @@ strength at every step:
 | 2537 | 0.0273 | 2.68% |
 | 2629 | 0.0242 | 2.22% |
 
+## Engine ladder
+
+A cross-check in engine games, played on OpenBench on 2026-12-07 (fixed-games tests 109–136,
+9,700 games, about $4 of AWS), at the gauntlet's CCRL Blitz conditions (`docs/gauntlet.md`):
+2'+1" scaled to the reference machine, one thread, `8moves_v3.pgn`, Syzygy adjudication. The
+levels ran with `Hash` 16 and their opponents with 128. The counts are fitted by
+`tools/strength/ladder.py`.
+
+**Every level beats the one below it**, by far more than chance (400 to 1,000 games a pair):
+
+| Lower | Higher | Higher's score | Elo gap (95% CI) | Higher is stronger |
+| --- | --- | --- | --- | --- |
+| level 853 | level 1051 | 84.0% | +288 (+249, +334) | yes |
+| level 1051 | level 1251 | 72.0% | +164 (+133, +197) | yes |
+| level 1251 | level 1450 | 77.3% | +213 (+181, +250) | yes |
+| level 1450 | level 1649 | 70.6% | +152 (+130, +175) | yes |
+| level 1649 | level 1848 | 76.0% | +200 (+168, +235) | yes |
+| level 1848 | level 2044 | 83.8% | +285 (+259, +315) | yes |
+| level 2044 | level 2241 | 83.7% | +284 (+250, +324) | yes |
+| level 2241 | level 2438 | 92.3% | +432 (+391, +483) | yes |
+| level 2438 | level 2629 | 75.5% | +195 (+161, +233) | yes |
+
+Two hundred human rating points is a 76% expected score, so the levels are a little further apart
+against each other than people are. Part of that is self-play: levels that share an evaluation and
+a search exploit each other's blind spots, and against other engines the gaps shrink by about 15%
+(below). The largest step, 2241 to 2438, is where the node budget quadruples; the human fit puts
+the two rows 200 points apart, and the engine games see a bigger jump there.
+
+**On CCRL Blitz**, the engine list, the levels sit 190 to 470 points below their Lichess numbers:
+
+| Level (Lichess Rapid) | CCRL Blitz | 95% CI |
+| --- | --- | --- |
+| 853 | 503 | ± 119 |
+| 1051 | 754 | ± 101 |
+| 1251 | 896 | ± 89 |
+| 1450 | 1080 | ± 78 |
+| 1649 | 1209 | ± 75 |
+| 1848 | 1375 | ± 72 |
+| 2044 | 1619 | ± 71 |
+| 2241 | 1862 | ± 70 |
+| 2438 | 2249 | ± 66 |
+| 2629 | 2432 | ± 61 |
+
+- **The anchors.** Stockfish 19 at `UCI_Elo` 1320, 1500, 1800, 2200, 2400 and 2600, and Stash 25.0
+  (CCRL Blitz 2933 ± 18). Stockfish's own strength levels were fitted by its developers to games
+  against Stash versions and "cover CCRL Blitz Elo from 1320 to 3190, approximately"; the fit
+  treats each as ± 100.
+- **Why not old Stash versions directly.** Their benches can't pass OpenBench's check, which runs
+  one per core at once and demands identical node counts. v13 to v19 race between starting a
+  search and waiting for it (different counts on every parallel run, and v19 crashes), and v20.0.1
+  and v21.0 hang on the workers. Stash 25 is the weakest version known to pass there.
+- **The fit.** All pairings at once: level-against-level differences divided by a fitted
+  self-play factor (1.15), anchors held at their ratings with their errors. The anchors disagree
+  somewhat (χ² 26.6 on 9 degrees of freedom; Stockfish's 2200 and 2600 played only about 150
+  points apart against level 2629), so the intervals are widened by 1.72. Without Stash 25 every
+  rating moves by 54 points or less.
+- **What it means.** Human and engine pools are different scales, so the offset says nothing about
+  the human calibration. It gives each level a figure on the list engine authors use. Levels below
+  about 1300 on CCRL Blitz are rated through the chain alone, since no anchor reaches that low.
+
 ## Limits of the evidence
 
 - Matching how much a level loses per move isn't proof that it scores 50% against people of its
-  rating. No games against people have been played; expect an error of perhaps 100 to 150 points,
+  rating. The engine ladder confirms the order and spacing, not the human scale. No games against
+  people have been played; expect an error of perhaps 100 to 150 points,
   of unknown sign, until they are.
 - The top two levels use the full 2^19 nodes, separated only by τ: about 2 s a move in a desktop
   browser's WebAssembly build. More nodes would make them more human, and slower.
