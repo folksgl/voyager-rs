@@ -4,10 +4,14 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
 `docs/releasing.md` says when a release is cut. Elo figures are self-play SPRT results from
 `docs/sprt.md`. Gains measured against Voyager's own past overstate gains against other engines.
 
-## Unreleased
+## 1.2.0 - 2026-12-08
+
+Strength limiting, recalibrated. Full strength is unchanged: the search and the net are 1.1.0's, and
+`bench` gives the same node count.
 
 **Strength limiting**
-- `UCI_Elo` now runs from 800 to 2347, with a level every 50 points. Each level's rating was
+- `UCI_Elo` now runs from 800 to 2347 (1.1.0: 853 to 2629), with a level every 50 points. A saved
+  setting above 2347 is now refused, and the level stays where it was. Each level's rating was
   measured in 168,000 games against 13 bots that people have rated on Lichess, instead of being
   read off the human moves it imitates. 1.1.0's levels were too close together: its weakest
   played about 30 points above its label and its 1900 about 200 below.

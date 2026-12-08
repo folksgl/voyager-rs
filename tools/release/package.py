@@ -81,7 +81,7 @@ SyzygyPath      directories holding Syzygy tablebase files, separated by ':' on 
                 letter: \\syzygy for a folder on the engine's drive, or a path relative to its
                 working directory. Use only checksum-verified tables.
 UCI_LimitStrength  play weaker, at UCI_Elo (default off)
-UCI_Elo         the Lichess Rapid rating to play like, 853 to 2629 (default 1500). Each level
+UCI_Elo         the Lichess Rapid rating to play like, 800 to 2347 (default 1500). Each level
                 opens from what players of its rating chose, then searches a fitted number of
                 nodes and draws its move among the root moves' scores.
 
