@@ -175,6 +175,9 @@ ladder, fixed-games tests of the strength levels. They tested no patch, so they 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-08 | D-46 calibration v2 `f08bceb` (tested as `b600eeb`, before a rebase over the CI-only `1872277`): the strength table relabelled from anchor games, `UCI_Elo` 800 to 2347; off by default, bench-identical (test 137) | `1872277` (`main`) | nonreg `[−10, 0]` | 9,368 | −0.5 ± 2.9 | +2.97 | **H1** (pass) | Spot workers |
 
+**Released as 1.2.0 after test 137** (2026-12-08, `docs/releasing.md`). The next release's ~30 Elo
+count (D-45) starts with the first patch test after it.
+
 **A.1: `main` against v1.0.0, directly** (tests 89 and 90, the user's go-ahead on 2026-12-02).
 - **What played.** Both sides are pinned branches: `base-cae8d87`, `main`'s engine on
   2026-12-02 (net k1m-80, bench 6,722,040), and `base-v1.0.0` (net v1a-40, bench
