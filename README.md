@@ -1,14 +1,19 @@
 # Voyager
 
-Voyager is a chess engine written in Rust. It speaks UCI, so it works in any chess GUI
-that supports UCI engines, such as Cute Chess or En Croissant.
+[![Release](https://img.shields.io/github/v/release/folksgl/voyager-rs)](https://github.com/folksgl/voyager-rs/releases/latest)
+[![CI](https://github.com/folksgl/voyager-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/folksgl/voyager-rs/actions/workflows/ci.yml)
+[![Licence](https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-blue)](#licence)
 
-- **Strength:** about **3560** on CCRL Blitz and **3480** on CCRL 40/15. These are estimates from
-  8,004 games against engines the lists already rate, with one thread
-  ([how they were measured](docs/gauntlet.md)). Voyager isn't on a rating list yet.
-- **Evaluation:** its own neural network (NNUE), embedded in the binary.
+Voyager is a chess engine written in Rust. It speaks UCI, so it works in any chess GUI
+that supports UCI engines, such as Cute Chess or En Croissant. You can also play it in your
+browser at [voyager-chess.com](https://voyager-chess.com).
+
+- **Strength:** about **3560** on CCRL Blitz and **3480** on CCRL 40/15 ([details](#strength)).
+- **Evaluation:** its own neural network (NNUE), trained on 520 million positions and embedded
+  in the binary.
 - **Search:** alpha-beta with Lazy SMP, so it uses as many threads as you give it.
 - **Endgames:** Syzygy tablebases, if you point it at them.
+- **Human levels:** it can play like a Lichess Rapid player rated 800 to 2347.
 
 ## Download
 
@@ -21,6 +26,19 @@ Voyager runs on 64-bit Intel and AMD CPUs:
 | Has AVX-512 (recent AMD Zen 4/5, Intel server chips) | `x86-64-v4`, which is faster |
 
 In your chess GUI, add the `voyager` program as a new UCI engine.
+
+## Strength
+
+Voyager isn't on a rating list yet. These are estimates from 8,004 games against engines the
+lists already rate, played under the lists' conditions with one thread
+([how they were measured](docs/gauntlet.md)):
+
+| List | Voyager | 1.0.0 |
+| --- | --- | --- |
+| CCRL Blitz | 3560 ± 11 | 3304 |
+| CCRL 40/15 | 3483 ± 11 | 3266 |
+
+3560 would place it about 58th of the 635 engines on CCRL Blitz's best-versions list.
 
 ## Build from source
 
@@ -47,6 +65,46 @@ target/release/voyager
 | `SyzygyPath` | empty | Folders holding Syzygy tablebases |
 | `UCI_LimitStrength` | off | Plays weaker, at `UCI_Elo` |
 | `UCI_Elo` | 1500 | The Lichess Rapid rating to play at, 800 to 2347 ([how it's calibrated](docs/strength.md)) |
+
+## How it's developed
+
+**Every change is measured.** A change that affects play merges only after it passes an SPRT, a
+sequential test that keeps playing games until the statistics show whether the change gains Elo,
+or at least doesn't lose any. The tests run on a self-hosted
+[OpenBench](https://github.com/AndyGrant/OpenBench) server on AWS. Its workers are Spot instances
+that exist only while a test is running. The fleet grows to 288 cores when a test is queued and
+goes back to zero when it's done, so a typical test finishes in about 40 minutes and the setup
+costs about $2 a month when idle. It's defined in Terraform, with spend caps that the server
+enforces ([tools/openbench-aws](tools/openbench-aws/README.md)). Every result is in
+[docs/sprt.md](docs/sprt.md).
+
+**Move generation is checked against independent sources.** Perft counts come from three
+separate sources, and Voyager's legal moves are compared with python-chess's on 200,000 real and
+random positions. CI runs the short checks on every push, and a nightly job runs the full ones.
+
+**Releases are reproducible and checked.** Pushing a version tag builds profile-guided Linux and
+Windows binaries for two CPU levels. Each binary's `bench` node count has to match the one
+committed with the tag before the release is drafted. CI fails on a dependency whose licence
+isn't on the allowlist, and every GitHub Action is pinned to a full commit SHA.
+
+**The code has firm rules, and CI checks them.**
+
+- The only `unsafe` code is in one small leaf crate (`crates/voyager-sys`).
+- Only `main.rs` does I/O.
+- Modules depend on each other in one direction.
+- Errors are typed.
+
+The design is written down as [46 decision records](docs/decisions/INDEX.md). Each one says what
+was chosen, what lost and why.
+
+**It's built with AI agents.** Voyager is developed with Claude Code. The repository carries the
+setup that makes that work, in `.claude/`:
+
+- rules for each module that load when an agent opens its files;
+- hooks that run fmt, clippy and the tests before an agent can finish;
+- a chess-reviewer agent.
+
+The agents' work goes through the same CI and SPRT gates as any other change.
 
 ## Learn more
 
