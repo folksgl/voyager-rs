@@ -6,7 +6,7 @@ resolver = "3"
 version = "1.2.0"
 edition = "2024"
 rust-version = "1.99"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 repository = "https://github.com/folksgl/voyager-rs"
 authors = ["Garrett Folks"]
 

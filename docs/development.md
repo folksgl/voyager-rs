@@ -268,5 +268,5 @@ release changed.
 
 ## License
 
-MIT OR Apache-2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`). Releases carry
+MIT (`LICENSE`). Releases carry
 `THIRD-PARTY-NOTICES.txt` for the dependencies the binary contains (`tools/release/notices.py`).

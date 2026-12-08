@@ -21,7 +21,7 @@ recommendation it was made against; the record says what the departure costs.
 | D-1 | [Purpose and target strength](D-01-purpose-and-target-strength.md) | Competitive engine, staged — v1 ≈ 2500 Elo single-threaded with NNUE, v2 adds Lazy SMP |
 | D-2†→ | [Language, toolchain, unsafe policy, and CPU baseline](D-02-language-toolchain-cpu-baseline.md) | Rust stable edition 2024, confined unsafe behind an allowlist, x86-64-v3 baseline with optional v4 |
 | D-3†→ | [Rules scope and draw adjudication](D-03-rules-scope-and-draws.md) | Standard chess only; all three draw types adjudicated in-engine |
-| D-4 | [License and originality policy](D-04-license-and-originality.md) | MIT OR Apache-2.0 dual, with a written read-and-reimplement rule |
+| D-4 | [License and originality policy](D-04-license-and-originality.md) | MIT (dual MIT OR Apache-2.0 until 1.2.0), with a written read-and-reimplement rule |
 | D-5 | [Module boundaries and crate layout](D-05-module-boundaries-crate-layout.md) | One `voyager` crate holds the engine as modules; separate packages only for tools with dependencies the engine must not link |
 
 ## B. Board representation

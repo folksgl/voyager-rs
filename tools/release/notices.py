@@ -142,7 +142,7 @@ def notices(packages: list[dict]) -> str:
         "Voyager third-party notices",
         "===========================",
         "",
-        "Voyager is licensed MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). Its binaries also",
+        "Voyager is licensed MIT (LICENSE). Its binaries also",
         "contain the following packages, each under the licence shown:",
         "",
         *rows,

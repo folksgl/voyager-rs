@@ -2,7 +2,7 @@
 
 [![Release](https://img.shields.io/github/v/release/folksgl/voyager-rs)](https://github.com/folksgl/voyager-rs/releases/latest)
 [![CI](https://github.com/folksgl/voyager-rs/actions/workflows/ci.yml/badge.svg)](https://github.com/folksgl/voyager-rs/actions/workflows/ci.yml)
-[![Licence](https://img.shields.io/badge/licence-MIT%20or%20Apache--2.0-blue)](#licence)
+[![Licence](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
 Voyager is a chess engine written in Rust. It speaks UCI, so it works in any chess GUI
 that supports UCI engines, such as Cute Chess or En Croissant. You can also play it in your
@@ -127,4 +127,4 @@ Voyager contains no Stockfish or Leela code, and no network from either.
 
 ## Licence
 
-MIT or Apache-2.0, at your option ([MIT](LICENSE-MIT), [Apache-2.0](LICENSE-APACHE)).
+MIT ([LICENSE](LICENSE)). Releases up to 1.2.0 were also offered under Apache-2.0.
