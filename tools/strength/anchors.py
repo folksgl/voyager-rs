@@ -50,13 +50,12 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from sample import DROPPED_TERMINATIONS, RESULTS, month as rapid_games  # noqa: E402
+from sample import DROPPED_TERMINATIONS, ESTABLISHED, RESULTS, established, month as rapid_games  # noqa: E402
 
 COMMENT = re.compile(rb"\{[^}]*\}")
 MOVE_NUMBER = re.compile(rb"\d+\.(?:\.\.)?")
 ANNOTATION = re.compile(rb"[?!]+")
 MONTH_NAME = re.compile(r"(\d{4}-\d{2})")
-ESTABLISHED = 15  # the most a human's rating may change in the game
 
 # Open-source bots that search a fixed depth or number of nodes, so a copy plays the same moves
 # on any hardware. The rest of the table is context.
@@ -134,16 +133,6 @@ def extract(args):
                   f"{summary.get('bot_vs_human', 0):,} bot v human, "
                   f"{summary.get('bot_vs_bot', 0):,} bot v bot, {summary['seconds']} s",
                   file=sys.stderr, flush=True)
-
-
-def established(diff, own, opponent, score):
-    """Whether a player's rating could have moved by at most ESTABLISHED in this game, whatever
-    its result (see the module notes)."""
-    e = 1.0 / (1.0 + 10.0 ** ((opponent - own) / 400.0))
-    surprise = score - e
-    if abs(surprise) < 0.05:  # a near-expected result says little about K: keep small changes
-        return abs(diff) <= 2
-    return abs(diff) / abs(surprise) * max(e, 1 - e) <= ESTABLISHED
 
 
 def as_int(text):

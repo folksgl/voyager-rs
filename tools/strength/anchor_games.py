@@ -7,9 +7,14 @@ games against the other anchors test that the scale carries across engines (the 
 do two anchors score against each other as their human ratings say?).
 
     anchor_games.py plan ENGINES.tsv --levels 853,900:2000:50 [--games 800] [--anchor-games 1000]
+                         [--expect EXPECT.tsv]
         Each level against the anchors within --reach (200) of it and the next two levels, and
-        each anchor against the anchors within --anchor-reach (300) of it. --levels is a comma
-        list of ratings and LOW:HIGH:STEP ranges (853 is UCI_Elo's minimum).
+        each anchor against the anchors within --anchor-reach (300) of it (a negative reach
+        plays none: the fit leaves them out, and they don't change with the table). --levels is a
+        comma list of ratings and LOW:HIGH:STEP ranges (853 is 1.1.0's minimum). A level's
+        reach is measured from its setting, or from its rating in --expect (setting, rating per
+        line): where an earlier run, or a prediction from one, puts it. A setting fitted to
+        players rated 2200 played about 1930: by its setting, no anchor is within reach.
     anchor_games.py run ENGINES.tsv PAIRINGS.tsv OUT_DIR --openings PGN [--parallel P]
                         [--concurrency N] [--games N]
         Plays every pairing not yet finished in OUT_DIR, one fastchess match each, P matches at
@@ -49,7 +54,7 @@ stall are left out; a loss by an illegal move counts, as it would on Lichess.
 ENGINES.tsv (tab-separated, `#` comments): name, rating, ±95 (blank for a level), command, then
 fastchess engine settings (`args=...`, `nodes=N`, `option.X=Y`), any number, one per column.
 Environment variables in the command and settings are expanded ($ANCHORS, $VOYAGER), so one
-table serves this machine and the Spot machine (anchor_box.sh).
+table serves this machine and the Spot machine (strength_box.sh).
 A level is named `level N` and its settings are filled in: the Voyager command in the row named
 `voyager`, with UCI_LimitStrength, UCI_Elo=N, Hash=16 and Threads=1.
 
@@ -121,10 +126,17 @@ def plan(args):
         else:
             ratings.add(int(item))
     levels = [f"level {r}" for r in sorted(ratings)]
+    expected = {}
+    if args.expect:
+        with open(args.expect, encoding="utf-8") as fh:
+            for line in fh:
+                if line.strip() and not line.startswith("#"):
+                    setting, rating = line.split()[:2]
+                    expected[f"level {int(setting)}"] = float(rating)
     anchors = [n for n, row in table.items() if row[0] is not None]
     pairs = []
     for i, level in enumerate(levels):
-        r = rating_of(level, table)
+        r = expected.get(level, rating_of(level, table))
         pairs += [(level, a) for a in anchors if abs(table[a][0] - r) <= args.reach]
         pairs += [(level, above) for above in levels[i + 1:i + 3]]
     for a, b in pairs:
@@ -414,7 +426,10 @@ def main():
     p.add_argument("--games", type=int, default=800)
     p.add_argument("--anchor-games", type=int, default=1000)
     p.add_argument("--reach", type=float, default=200)
-    p.add_argument("--anchor-reach", type=float, default=300)
+    p.add_argument("--anchor-reach", type=float, default=300,
+                   help="anchor-v-anchor pairs within this gap (negative: none; they are left out of the fit)")
+    p.add_argument("--expect", help="a TSV of level settings and the ratings to pair them by, in place of "
+                   "the settings: where an earlier run's fit puts them (a setting of 2200 played about 1930)")
     p = commands.add_parser("run")
     p.add_argument("engines")
     p.add_argument("pairings")

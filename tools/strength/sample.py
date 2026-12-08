@@ -12,7 +12,11 @@ takes more positions from each, up to `--max-per-side`.
 A game is kept when:
 - its Event is "Rated Rapid game" (the rapid pool, not a tournament);
 - both players are humans (no BOT title) with ratings at most 150 apart;
-- both rating changes are at most 15 points, which rules out provisional ratings;
+- both players are established: `established` (below) judges that each rating could have moved
+  by at most 15 points in the game whatever its result, which rules out provisional ratings.
+  (Until December 2026 the rule was "both rating changes are at most 15 points", which depends on
+  the result: a provisional player's big change after an upset was dropped more often than after
+  an expected result. The 1.1.0 fit was sampled under it.)
 - it wasn't abandoned, unterminated or ended for a rules infraction;
 - every move has a clock comment, and it lasted long enough for both sides to move from
   `--min-ply` on.
@@ -48,6 +52,7 @@ import random
 import re
 import sys
 import time
+import zlib
 
 import chess
 import zstandard
@@ -58,6 +63,7 @@ RESULTS = {b"1-0": (1.0, 0.0), b"0-1": (0.0, 1.0), b"1/2-1/2": (0.5, 0.5)}
 # A move, then every comment after it: a draw offer is a comment of its own before the clock's.
 MOVE = re.compile(rb"(?:\d+\.(?:\.\.)?\s*)?([^\s{}]+)\s*((?:\{[^}]*\}\s*)*)")
 CLOCK = re.compile(rb"\[%clk (\d+):(\d+):(\d+(?:\.\d+)?)\]")
+ESTABLISHED = 15  # the most an established player's rating may move in one game
 COLUMNS = ["id", "game", "split", "bucket", "elo", "opp_elo", "tc", "ply", "fen", "move",
            "legal", "clock", "spent", "result"]
 
@@ -108,13 +114,27 @@ def eligible(headers, movetext, min_ply):
     white, black = rating(headers, b"WhiteElo"), rating(headers, b"BlackElo")
     if white is None or black is None or abs(white - black) > 150:
         return None
-    for key in (b"WhiteRatingDiff", b"BlackRatingDiff"):
-        diff = rating(headers, key)
-        if diff is None or abs(diff) > 15:
-            return None
+    diffs = rating(headers, b"WhiteRatingDiff"), rating(headers, b"BlackRatingDiff")
+    if diffs[0] is None or diffs[1] is None:
+        return None
+    score = RESULTS[headers[b"Result"]][0]
+    if not (established(diffs[0], white, black, score) and established(diffs[1], black, white, 1 - score)):
+        return None
     if movetext.count(b"[%clk") < min_ply + 2:
         return None
     return white, black
+
+
+def established(diff, own, opponent, score):
+    """Whether a player's rating could have moved by at most ESTABLISHED in this game, whatever its
+    result. Lichess's change is about K * (score - expected), so |diff| / |surprise| estimates the
+    player's K, and K * max(e, 1 - e), the most any result could have moved them, must be at most
+    ESTABLISHED. A near-expected result says little about K, so then only a small change is kept."""
+    e = 1.0 / (1.0 + 10.0 ** ((opponent - own) / 400.0))
+    surprise = score - e
+    if abs(surprise) < 0.05:
+        return abs(diff) <= 2
+    return abs(diff) / abs(surprise) * max(e, 1 - e) <= ESTABLISHED
 
 
 def held_out(game):
@@ -132,6 +152,7 @@ def seconds(comment):
 def positions(item):
     """The sampled positions of one game side: a list of TSV rows."""
     game, color, bucket, elo, opp_elo, tc, result, movetext, settings = item
+    movetext = zlib.decompress(movetext)
     min_ply, per_side, seed = settings
     try:
         base, increment = (int(x) for x in tc.split("+"))
@@ -210,7 +231,8 @@ def main():
             if bucket not in reservoirs:
                 continue
             seen[bucket] += 1
-            item = (game, color, bucket, elo, opp_elo, tc, result, movetext)
+            # Compressed: a reservoir of millions of sides would otherwise hold gigabytes.
+            item = (game, color, bucket, elo, opp_elo, tc, result, zlib.compress(movetext, 1))
             reservoir = reservoirs[bucket]
             if len(reservoir) < capacity:
                 reservoir.append(item)

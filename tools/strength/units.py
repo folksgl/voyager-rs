@@ -12,7 +12,7 @@ all the fit needs.
 
     units.py extract MONTH.pgn.zst [MONTH ...] OUT_DIR
         One process per month. Writes OUT_DIR/eval-games-YYYY-MM.tsv.gz: every rated rapid game
-        between established humans (no BOT; anchors.established, which doesn't depend on the
+        between established humans (no BOT; sample.established, which doesn't depend on the
         result) with an evaluation after at least 90% of its moves, and a JSON summary beside each.
 
 Rows of eval-games (tab-separated, no header):
@@ -58,12 +58,10 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from anchors import established  # noqa: E402
-from sample import DROPPED_TERMINATIONS, MOVE, RESULTS, month as rapid_games  # noqa: E402
+from sample import DROPPED_TERMINATIONS, MOVE, RESULTS, established, month as rapid_games  # noqa: E402
 
 EVAL = re.compile(rb"\[%eval (#?)(-?[\d.]+)\]")
 MONTH_NAME = re.compile(r"(\d{4}-\d{2})")
-ESTABLISHED = 15
 MIN_EVALUATED = 0.9
 CLIP = 3000  # centipawns; a mate counts as this
 BAND = 50

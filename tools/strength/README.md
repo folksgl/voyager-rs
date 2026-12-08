@@ -17,6 +17,9 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Anchors | `anchors.py` | every rated rapid bot game in the months; each bot's Rapid performance against established humans alone |
 | Replay | `replay.py` | whether a reproduced bot plays the moves the real bot played in its own games |
 | Units | `units.py` | win probability by rating from Lichess's analysed games, and whether losses measured in it add up to results |
+| Spot | `strength_box.sh` | one AWS Spot machine for the labels, the log or the anchor games, watched and relaunched |
+| Anchor games | `anchor_games.py` | the levels against the anchors and each other, and every level's Lichess Rapid rating from them |
+| Fit v2 | `fit2.py` | settings every 50 points, matched to a smooth human target (calibration v2) |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -133,7 +136,7 @@ The bots' engines and weights live outside this repository, in `chess/anchors/`:
 GPL (lc0, Maia), and they are measuring instruments like Stockfish, never part of Voyager. A copy
 counts as the bot only if `replay.py` shows it playing the bot's moves out of book (a sampled
 bot, with `--policy`, as likely as its own draws). The filter for established humans doesn't
-depend on the result (`anchors.established`): filtering on the rating change itself drops more
+depend on the result (`sample.established`, which `sample.py` uses too): filtering on the rating change itself drops more
 of the games a human won, which inflated a bot by up to 20 points.
 
 **Win probability by rating.** About a fifth of Lichess's rated rapid games carry Lichess's own
@@ -143,15 +146,15 @@ engine evaluation after every move. `units.py extract` keeps those between estab
 results, in games between equals and between players about 100 points apart.
 
 **Anchor games** (calibration v2, Phase 3). The levels play the verified anchors and the anchors
-play each other, on one Spot machine, since the anchors' engines don't fit OpenBench's build and
-bench. `chess/anchors/run/engines.tsv` names each anchor's command, settings and human rating;
+play each other, on one Spot machine (`strength_box.sh`, which runs Phase 2's labels and log
+too), since the anchors' engines don't fit OpenBench's build and bench. `chess/anchors/run/engines.tsv` names each anchor's command, settings and human rating;
 `openings-4ply.pgn` holds the 4,610 distinct first four plies that 800–2000 players chose at
 least 50 times in November 2026. Launching needs the user's go-ahead:
 
 ```sh
 anchor_games.py plan ../anchors/run/engines.tsv --levels 853,900:2000:50 > ../anchors/run/pairings.tsv
-anchor_box.sh up && anchor_box.sh push && anchor_box.sh run   # ~1 h on a c7a/c8a.16xlarge
-anchor_box.sh status; anchor_box.sh pull; anchor_box.sh down  # then `clean` when finished
+JOB=anchors strength_box.sh watch   # launch, pull every 3 min, relaunch after interruptions, down
+JOB=anchors strength_box.sh status  # progress; `clean` deletes the key pair and security group
 anchor_games.py fit ../anchors/run/engines.tsv ../anchors/run/games --json fit.json > fit.md
 ```
 
@@ -160,3 +163,24 @@ castling as the king taking its rook, which the dala adapter now converts as the
 does, and morlock's bernstein sends a null move when it sees no move it wants, which on Lichess
 forfeits too, so it counts as a loss. On the machine, lc0 needs `libz.so` linked to zlib's
 runtime library, which `push` does.
+
+**Calibration v2, Phase 2: more positions and the table v2.** A new sample under the
+result-independent filter, from all five months, 600 to 2600, labelled and logged on Spot:
+
+```sh
+sample.py raw/…07 raw/…08 raw/…09 raw/…10 raw/…11 v2/positions.tsv --low 600 --per-bucket 200000   # ~75 min
+awk 'NR == 1 || (NR - 2) % 4 == 0' v2/positions.tsv > v2/log-positions.tsv     # Voyager's log: every 4th
+strength_book keys v2/positions.tsv v2/keys.tsv
+JOB=labels PARTS=2 SLOT=1 strength_box.sh watch   # and SLOT=2: ~2.4 h each at ~225 positions/s
+JOB=log strength_box.sh watch                     # strength_log over log-positions.tsv
+fit2.py v2 units/units.json --book …/book.bin --keys v2/keys.tsv > v2/fit2.md        # human units
+fit2.py v2 units/units.json --units stockfish --rows 600:2600:50 --out fit2-sf-600 \
+    --book … --keys … > v2/fit2-sf-600.md                                            # from 600
+```
+
+The 2026-12-07 sample: 3,959,263 positions from 74.0 million rapid games, about 200,000 in each
+100-point bucket from 600 to 2300, and 226,885, 129,262 and 15,814 in the thin buckets 2400, 2500
+and 2600 (up to eight positions per game side there). Labelling ran at about 225 positions a second
+on a c7a.16xlarge, 3.5 per vCPU: the whole sample cost about $4.50 of Spot time. `fit2.py`'s
+docstring gives its method. Each fit takes about 50 minutes here; the first caches the joined data
+(`fit2-cache.npz`, 1.4 GB).
