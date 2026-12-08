@@ -378,7 +378,7 @@ mod tests {
                 "option name Ponder type check default false",
                 "option name SyzygyPath type string default <empty>",
                 "option name UCI_LimitStrength type check default false",
-                "option name UCI_Elo type spin default 1500 min 853 max 2629",
+                "option name UCI_Elo type spin default 1500 min 800 max 2347",
             ]
         );
     }
@@ -419,8 +419,8 @@ mod tests {
             ("Ponder", Some("maybe")),
             ("Ponder", None),
             ("UCI_LimitStrength", Some("yes")),
-            ("UCI_Elo", Some("852")),
-            ("UCI_Elo", Some("2630")),
+            ("UCI_Elo", Some("799")),
+            ("UCI_Elo", Some("2348")),
             ("UCI_Elo", None),
             ("Nullmove", Some("true")),
         ];

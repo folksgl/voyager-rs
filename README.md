@@ -46,7 +46,7 @@ target/release/voyager
 | `Ponder` | off | Lets the GUI have Voyager think on the opponent's time |
 | `SyzygyPath` | empty | Folders holding Syzygy tablebases |
 | `UCI_LimitStrength` | off | Plays weaker, at `UCI_Elo` |
-| `UCI_Elo` | 1500 | The Lichess Rapid rating to play at, 853 to 2629 ([how it's calibrated](docs/strength.md)) |
+| `UCI_Elo` | 1500 | The Lichess Rapid rating to play at, 800 to 2347 ([how it's calibrated](docs/strength.md)) |
 
 ## Learn more
 

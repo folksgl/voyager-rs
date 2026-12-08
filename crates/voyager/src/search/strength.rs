@@ -92,108 +92,178 @@ pub struct Row {
 
 /// The ratings and what they mean: rows in increasing rating, nodes not decreasing.
 ///
-/// Fitted 2026-12-06 by `tools/strength/fit.py` to Lichess Rapid games (D-46): one row per
-/// 100-point bucket from 800 to 2600, at its players' mean rating. Off the book, each row's
-/// mean loss of expected score (by Stockfish 19) equals its players' in the same positions, and
-/// its node budget is the cheapest under which their own moves are as likely as under any. A
-/// temperature can rise from one row to the next where the budget jumps: more nodes see more,
-/// and need more temperature to stray as far. Strength rises at every row, which the fit checks
-/// on a common set of positions, and `tests/strength_calibration.rs` re-checks for drift.
-pub const TABLE: [Row; 19] = [
+/// Calibration v2, 2026-12-08 (D-46's amendment, `docs/strength.md`). The settings were fitted by
+/// `tools/strength/fit2.py` to 3.96 million positions from Lichess Rapid games: off the book, a
+/// setting's mean loss of expected score (by Stockfish 19) equals that of the players of a given
+/// rating, and its budget is the cheapest under which their moves are as likely as under any,
+/// rising smoothly. The ratings are where those settings measured, not the players they were
+/// matched to: `tools/strength/anchor_games.py` played them against 13 reproduced Lichess bots
+/// rated by people, and `tools/strength/relabel.py` gave each row the rating it played at. A
+/// setting matched to players rated 600 plays at about 800; one matched to 2300 plays at about
+/// 2050. Rows up to 2000 are measured to within about 20 to 35 points (95%). Above that no
+/// bot was rated high enough to measure them, and they carry the offset the strongest measured
+/// settings showed. Strength rises at every row, and `tests/strength_calibration.rs` re-checks
+/// for drift.
+pub const TABLE: [Row; 32] = [
     Row {
-        elo: 853,
+        elo: 800,
+        nodes: 556,
+        temperature: 96_782,
+    },
+    Row {
+        elo: 850,
         nodes: 724,
-        temperature: 74_578,
+        temperature: 88_458,
     },
     Row {
-        elo: 953,
+        elo: 900,
+        nodes: 757,
+        temperature: 76_830,
+    },
+    Row {
+        elo: 950,
         nodes: 1_024,
-        temperature: 65_355,
+        temperature: 71_379,
     },
     Row {
-        elo: 1051,
-        nodes: 1_024,
-        temperature: 52_487,
+        elo: 1000,
+        nodes: 1_351,
+        temperature: 66_690,
     },
     Row {
-        elo: 1151,
-        nodes: 2_896,
-        temperature: 57_257,
+        elo: 1050,
+        nodes: 2_048,
+        temperature: 65_590,
     },
     Row {
-        elo: 1251,
-        nodes: 2_896,
-        temperature: 51_451,
+        elo: 1100,
+        nodes: 2_048,
+        temperature: 59_396,
+    },
+    Row {
+        elo: 1150,
+        nodes: 2_048,
+        temperature: 54_239,
+    },
+    Row {
+        elo: 1200,
+        nodes: 3_099,
+        temperature: 53_813,
+    },
+    Row {
+        elo: 1250,
+        nodes: 4_981,
+        temperature: 53_052,
+    },
+    Row {
+        elo: 1300,
+        nodes: 5_793,
+        temperature: 50_363,
     },
     Row {
         elo: 1350,
-        nodes: 5_793,
-        temperature: 50_488,
+        nodes: 6_912,
+        temperature: 47_666,
+    },
+    Row {
+        elo: 1400,
+        nodes: 8_192,
+        temperature: 45_633,
     },
     Row {
         elo: 1450,
-        nodes: 8_192,
-        temperature: 47_498,
+        nodes: 10_021,
+        temperature: 43_354,
+    },
+    Row {
+        elo: 1500,
+        nodes: 11_585,
+        temperature: 41_007,
     },
     Row {
         elo: 1550,
-        nodes: 8_192,
-        temperature: 42_992,
-    },
-    Row {
-        elo: 1649,
         nodes: 11_585,
-        temperature: 42_294,
+        temperature: 37_893,
     },
     Row {
-        elo: 1749,
-        nodes: 11_585,
-        temperature: 37_469,
+        elo: 1600,
+        nodes: 13_601,
+        temperature: 36_095,
     },
     Row {
-        elo: 1848,
-        nodes: 11_585,
-        temperature: 33_288,
-    },
-    Row {
-        elo: 1946,
+        elo: 1650,
         nodes: 16_384,
-        temperature: 30_874,
+        temperature: 34_401,
     },
     Row {
-        elo: 2044,
-        nodes: 32_768,
-        temperature: 30_267,
+        elo: 1700,
+        nodes: 17_628,
+        temperature: 31_900,
     },
     Row {
-        elo: 2142,
-        nodes: 46_341,
-        temperature: 29_216,
+        elo: 1750,
+        nodes: 26_531,
+        temperature: 31_276,
     },
     Row {
-        elo: 2241,
+        elo: 1800,
+        nodes: 38_562,
+        temperature: 30_681,
+    },
+    Row {
+        elo: 1850,
+        nodes: 54_707,
+        temperature: 30_082,
+    },
+    Row {
+        elo: 1900,
+        nodes: 65_536,
+        temperature: 28_693,
+    },
+    Row {
+        elo: 1950,
+        nodes: 73_545,
+        temperature: 26_888,
+    },
+    Row {
+        elo: 2000,
         nodes: 92_682,
-        temperature: 26_329,
+        temperature: 25_751,
     },
     Row {
-        elo: 2341,
-        nodes: 262_144,
-        temperature: 24_786,
+        elo: 2050,
+        nodes: 94_651,
+        temperature: 23_951,
     },
     Row {
-        elo: 2438,
-        nodes: 370_728,
-        temperature: 21_217,
+        elo: 2100,
+        nodes: 133_856,
+        temperature: 22_544,
     },
     Row {
-        elo: 2537,
+        elo: 2150,
+        nodes: 189_301,
+        temperature: 21_507,
+    },
+    Row {
+        elo: 2200,
+        nodes: 267_712,
+        temperature: 21_012,
+    },
+    Row {
+        elo: 2250,
+        nodes: 378_603,
+        temperature: 20_386,
+    },
+    Row {
+        elo: 2300,
         nodes: 524_288,
-        temperature: 20_643,
+        temperature: 19_934,
     },
     Row {
-        elo: 2629,
+        elo: 2347,
         nodes: 524_288,
-        temperature: 17_892,
+        temperature: 18_571,
     },
 ];
 
@@ -616,23 +686,24 @@ mod tests {
         let cases = [
             (0, row(TABLE[0])),
             (ELO_MIN, row(TABLE[0])),
-            (1251, row(TABLE[4])),
-            // Between 853 (724 nodes, 74,578) and 953 (1,024, 65,355), 47 points in.
+            (1000, row(TABLE[4])),
+            // Between 800 (556 nodes, 96,782) and 850 (724, 88,458), 33 points in: each value
+            // rounds towards the lower row's, up for the nodes and down for the temperature.
             (
-                900,
+                833,
                 Settings {
-                    nodes: 865,
-                    temperature: 70_244,
-                    book: Some(900),
+                    nodes: 666,
+                    temperature: 91_289,
+                    book: Some(833),
                 },
             ),
-            // Between 1151 and 1251, at the same budget: only the temperature moves.
+            // Between 1100 and 1150, at the same budget: only the temperature moves.
             (
-                1201,
+                1120,
                 Settings {
-                    nodes: 2_896,
-                    temperature: 54_354,
-                    book: Some(1201),
+                    nodes: 2_048,
+                    temperature: 57_334,
+                    book: Some(1120),
                 },
             ),
             (ELO_MAX, row(last)),

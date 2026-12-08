@@ -73,6 +73,10 @@ them. A limited search uses a table of its own, of the size its levels were fitt
 (`strength::HASH_MB`), so `Hash` doesn't move the calibration and the main table isn't wiped
 every move. Its game seed advances at `ucinewgame`, so games vary and a fresh process replays them.
 
+**Amended 2026-12-08: `UCI_Elo` spans 800 to 2347.** The range is still the table's
+(`strength::ELO_MIN` and `ELO_MAX`), and D-46's calibration v2 relabelled the table from anchor
+games. The default stays 1500.
+
 ## Why
 
 - Deciding the registry now means new pruning margins are automatically tunable rather than hardcoded

@@ -1,28 +1,22 @@
 #!/usr/bin/env python3
-"""Fits D-46's strength table v2: rows every 50 points, matched in human win-probability units.
+"""Fits D-46's strength settings v2: one every 50 points, matched to a smooth human target.
 
 Calibration v2, Phase 2. fit.py made the 1.1.0 table: one row per 100-point bucket, each matched to
 its humans' mean loss in Stockfish's expected score. This keeps fit.py's level (a node budget and a
-temperature, D-46's replay rule) and its matching (tau set so the policy's mean loss equals the
-humans'), and changes four things:
+temperature, D-46's replay rule), its matching (tau set so the policy's mean loss equals the
+humans') and, by default, its units (Stockfish's expected score), and changes three things:
 
-1. **Units.** A move's loss is measured in the win probability of players of the row's rating
-   (`units.py`: W(x, rating, plies), fitted to Lichess's analysed games), in the frame Phase 1
-   checked against results: loss = W(-x_move) - W(-x_best) for the side to move after the move.
-   Stockfish's WDL calls anything past about two pawns decided; a player rated 800 who is three
-   pawns up scores about 55%. Matching in Stockfish's units let the low levels lose almost nothing
-   for moves people lose with, and overstated loss gaps between ratings by about 1.4x.
-2. **Rows every 50 points, from a continuous target.** For row R, the humans' target is a local
+1. **Rows every 50 points, from a continuous target.** For row R, the humans' target is a local
    linear kernel estimate over exact ratings (Gaussian, --bandwidth 50), from every labelled
    position, so a row borrows strength from its neighbours without the 100-point buckets' steps
    and the top of the range isn't biased toward the bulk below it. Voyager's side is measured on
    the same weights over the logged subset: the positions humans of rating R actually faced. The
    targets are made non-increasing in rating (weighted isotonic regression).
-3. **Budgets that change smoothly.** Each row's budget is chosen as fit.py does (the cheapest
+2. **Budgets that change smoothly.** Each row's budget is chosen as fit.py does (the cheapest
    within one standard error of the most human-like), then made non-decreasing and allowed to
    rise by at most one grid step (half a power of two) per row, tau re-matched. 1.1.0 jumped from
    92k to 262k nodes between two rows, and the ladder saw +432 there.
-4. **Result-independent sampling.** The sample's established-player filter no longer depends on
+3. **Result-independent sampling.** The sample's established-player filter no longer depends on
    the game's result (sample.py).
 
 Inputs, in DATA (README.md, "Calibration v2"):
@@ -32,17 +26,20 @@ Inputs, in DATA (README.md, "Calibration v2"):
                          with each part's .utility.tsv
     keys.tsv             `strength_book keys` over positions.tsv (with --book)
 
-    ../training/.venv/bin/python -I tools/strength/fit2.py DATA UNITS.json \\
+    ../training/.venv/bin/python -I tools/strength/fit2.py DATA UNITS.json --rows 600:2600:50 \\
         --book crates/voyager/src/search/strength/book.bin --keys DATA/keys.tsv > DATA/fit2.md
 writes DATA/fit2.json (the rows and the report's numbers) and prints the report and the Rust
 TABLE rows. The first run caches the joined data as DATA/fit2-cache.npz.
 
-`--units stockfish` matches in Stockfish's expected score instead, as fit.py did, with the rest of
-v2 (rows, target, budgets, sample) unchanged; `--out NAME` names the outputs. The two differ most
-at the ends: matched in human units, the low rows lose less than their humans in Stockfish's
-units and the top rows more. Which one tracks results is for the anchor games to say
-(anchor_games.py), not the units model: the first anchor run found 1.1.0, matched in Stockfish's
-units, about right at the bottom and too weak at the top.
+`--units human` measures each move's loss in the win probability of players of the row's
+rating instead (`units.py`: W(x, rating, plies), fitted to Lichess's analysed games), in the
+frame Phase 1 checked against results: loss = W(-x_move) - W(-x_best) for the side to move after
+the move. Stockfish's WDL calls anything past about two pawns decided, where a player rated 800
+three pawns up scores about 55%, so the units model predicted that this would track results
+better. The anchor games said otherwise: the table matched in human units played its setting for
+800 about 100 points above the Stockfish-units one, and no closer at the top (docs/strength.md).
+`--out NAME` names the outputs. Either way a setting doesn't play at the rating it was matched to:
+relabel.py gives each the rating the anchor games measured.
 """
 
 import argparse
@@ -61,9 +58,6 @@ import book as strength_book  # noqa: E402
 from fit import (INFINITE, PHASES, TAU_HIGH, TAU_LOW, TEMPERATURE_UNIT, Positions,  # noqa: E402
                  budget_grid, phase_of)
 from units import CLIP, load_units, win_probability  # noqa: E402
-
-ROWS = list(range(800, 2601, 50))
-
 
 def score_of(move):
     """A label's score for the mover, in centipawns, a mate counting as CLIP."""
@@ -248,7 +242,7 @@ def main():
     parser.add_argument("--keys", help="strength_book keys over DATA/positions.tsv")
     parser.add_argument("--bandwidth", type=float, default=50.0)
     parser.add_argument("--rows", default="800:2600:50")
-    parser.add_argument("--units", dest="unit_kind", choices=("human", "stockfish"), default="human")
+    parser.add_argument("--units", dest="unit_kind", choices=("human", "stockfish"), default="stockfish")
     parser.add_argument("--out", default="fit2", help="the JSON's name in DATA, without .json")
     args = parser.parse_args()
     low, high, step = (int(v) for v in args.rows.split(":"))

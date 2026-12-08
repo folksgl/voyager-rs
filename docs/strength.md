@@ -1,8 +1,10 @@
 # Strength limiting: how the levels are calibrated
 
 `UCI_LimitStrength` and `UCI_Elo` make Voyager play like a Lichess Rapid player of a given
-rating, from 853 to 2629 (D-46). This page says how the levels were fitted and how well they
-match the people they imitate. The tools and the data's provenance are in `tools/strength/`.
+rating, from 800 to 2347 (D-46). Calibration v2 (2026-12-08) made each level in two steps: its
+settings were fitted to how people of some rating move, and its rating was then measured in games
+against bots that people have rated. This page says how, and how far to trust the result. The
+tools and the data's provenance are in `tools/strength/` (its README).
 
 ## What a level is
 
@@ -13,109 +15,191 @@ move it strays. Before searching, a level plays from a book of what Lichess Rapi
 rating group chose, in their proportions, while the position is in it (about the first 6 to 10
 plies).
 
-## How it was fitted
+## How the settings were fitted
 
-- **Human moves.** Lichess Rapid games (CC0) from November 2026, and July to November 2026 for
-  the thin top of the range: rated rapid-pool games between established human players at most
-  150 points apart. 446,923 positions from ply 10 on, about 25,000 per 100-point bucket from 800
-  to 2600. 20% of games, chosen by a hash of their id, were held out.
+- **Human moves.** Lichess Rapid games (CC0) from July to November 2026: rated rapid-pool games
+  between human players at most 150 points apart, both established (a rating that moved by at
+  most 15 points in the game, whatever its result). 3,959,263 positions from 74.0 million games,
+  from ply 10 on, about 200,000 per 100-point bucket from 600 to 2300 and all there were above
+  (129,262 at 2500, 15,814 at 2600). 20% of games, chosen by a hash of their id, were held out.
 - **What each move cost.** Stockfish 19 scored every legal move of every position (250,000
   nodes, win/draw/loss output). A move's loss is the best move's expected score minus its own.
   Stockfish is only the measuring stick: none of its code, nets or parameters is in Voyager.
-- **What Voyager would play.** One strength search per position at 2^19 nodes, logging every
-  completed iteration. By D-46's replay rule this gives the move at every smaller budget too.
-- **The fit**, per bucket, on the training games and off the book: τ is set so the level's mean
-  loss equals its humans'. Of the budgets that can match it, the cheapest one under which the
-  humans' own moves are about as likely as under any is kept, never below the bucket under it.
-  Where noise made a bucket's humans lose more than the bucket below, the two targets are pooled.
+- **What Voyager would play.** One strength search at 2^19 nodes for every fourth position
+  (989,816), logging every completed iteration. By D-46's replay rule this gives the move at every
+  smaller budget too.
+- **The fit** (`tools/strength/fit2.py`), every 50 points from 600 to 2600, on the training
+  games and off the book. The humans' target is a local linear estimate over exact ratings
+  (Gaussian, bandwidth 50), so neighbouring targets share data and fall smoothly. τ is set so the
+  level's mean loss on the positions those players faced equals theirs. Of the budgets that can
+  match it, the cheapest under which the players' own moves are about as likely as under any is
+  kept, and budgets rise by at most half a power of two from one setting to the next.
+- **The units.** Losses are Stockfish's expected score. A model of win probability by rating,
+  fitted to Lichess's analysed games (`tools/strength/units.py`), predicted that losses in its
+  units would match results better. A table matched in those units was played against the
+  anchors below: its setting matched to players rated 800 played at 990 to 1027, about 100
+  points above the setting matched to the same players in Stockfish's units, and it was no closer
+  at the top. So Stockfish's units were kept.
+
+## How the ratings were measured
+
+A setting matched to players of some rating doesn't play at that rating: in the anchor games
+below, settings 100 points apart played about 65 apart. So the settings were kept, and each row
+was given the rating it measured.
+
+- **The anchors.** Thirteen Lichess bots whose engines and settings are public, rated by their
+  rapid games against established human players only (`tools/strength/anchors.py`, 863 to 1845),
+  each reproduced outside this repository and checked by replaying the bot's own games
+  (`replay.py`): dala-700 and dala-900 (lc0 policy sampling), bernstein-2ply and -4ply,
+  sargon-1ply, -2ply and -3ply, turochamp-1ply and -2ply (the morlock engines), and maia1, maia5,
+  maia9 and maia9_10n (lc0 with the Maia nets). No bot rated above about 1850 has enough games
+  against people to anchor anything: the next, maia9_30n, had 145.
+- **The games** (`tools/strength/anchor_games.py`), 2026-12-08 on one AWS Spot machine:
+  168,000 games in 210 matches, every setting from 600 to 2300 against the anchors near where it
+  was expected to play and against the next two settings, 800 games a match. Every game began
+  from 4 plies that 800 to 2000 players chose, both colours, and both sides searched to a fixed
+  node count or depth, so the time control and the machine don't matter.
+- **The fit.** Every player's rating at once by weighted least squares, the anchors' human
+  ratings counting as measurements with their errors, setting-against-setting differences divided
+  by a fitted self-play factor (1.29), and the intervals widened by 2.09 because the anchors
+  disagree more than their errors allow (χ² 759 on 174 degrees of freedom).
+- **The transfer test.** Each anchor's rating from the games alone, with its own human rating
+  left out. Seven agree with their human ratings within two standard errors. The four lowest all
+  play stronger in the games than people rate them, and the three Maia bots weaker:
+
+| Anchor | Human rating (95%) | From the games alone | Difference |
+| --- | --- | --- | --- |
+| dala-700 | 863 ± 30 | 995 ± 30 | +132 |
+| dala-900 | 1023 ± 30 | 1077 ± 26 | +54 |
+| bernstein-2ply | 1148 ± 21 | 1284 ± 24 | +136 |
+| sargon-1ply | 1228 ± 32 | 1271 ± 22 | +43 |
+| sargon-2ply | 1349 ± 32 | 1383 ± 20 | +34 |
+| turochamp-1ply | 1361 ± 26 | 1357 ± 21 | −4 |
+| bernstein-4ply | 1403 ± 28 | 1402 ± 22 | −1 |
+| maia1 | 1503 ± 20 | 1466 ± 21 | −37 |
+| turochamp-2ply | 1553 ± 25 | 1525 ± 22 | −28 |
+| sargon-3ply | 1633 ± 40 | 1595 ± 22 | −38 |
+| maia5 | 1652 ± 20 | 1565 ± 23 | −87 |
+| maia9 | 1743 ± 20 | 1657 ± 25 | −86 |
+| maia9_10n | 1845 ± 60 | 1800 ± 27 | −45 |
+
+  All thirteen set the scale. Keeping only the seven that agree would leave everything below
+  about 1350 to setting-against-setting games alone, and the four that disagree there disagree
+  in the same direction, which looks like a property of the scale rather than four bad anchors.
+  With only the seven, every setting below 1100 measures 30 to 46 points higher, and the weakest
+  plays at 842 instead of 796.
+
+Where each setting played (`tools/strength/relabel.py` smooths the curve over settings, bandwidth
+75):
+
+| Setting (matched to players rated) | Measured (95%) | Smoothed | Offset |
+| --- | --- | --- | --- |
+| 600 | 796 ± 32 | 796 | +196 |
+| 700 | 835 ± 30 | 839 | +139 |
+| 800 | 893 ± 27 | 896 | +96 |
+| 900 | 957 ± 25 | 969 | +69 |
+| 1000 | 1058 ± 24 | 1050 | +50 |
+| 1100 | 1123 ± 23 | 1122 | +22 |
+| 1200 | 1193 ± 21 | 1194 | −6 |
+| 1300 | 1274 ± 21 | 1267 | −33 |
+| 1400 | 1332 ± 20 | 1335 | −65 |
+| 1500 | 1402 ± 20 | 1400 | −100 |
+| 1600 | 1474 ± 20 | 1465 | −135 |
+| 1700 | 1524 ± 20 | 1525 | −175 |
+| 1800 | 1582 ± 21 | 1586 | −214 |
+| 1900 | 1652 ± 21 | 1654 | −246 |
+| 2000 | 1733 ± 23 | 1734 | −266 |
+| 2100 | 1819 ± 24 | 1828 | −272 |
+| 2200 | 1924 ± 29 | 1933 | −267 |
+| 2300 | 2046 ± 39 | 2047 | −253 |
+
+Above 2300 nothing was measured. The offset held at about −270 from 2000 to 2300, and it is
+carried up to the strongest setting, which is why `UCI_Elo` now stops at 2347.
+
+## The table
+
+Each row is where the smoothed curve reaches its rating, its nodes and τ interpolated between the
+fitted settings as `UCI_Elo` interpolates between rows.
+
+| `UCI_Elo` | Nodes | τ (millionths) | Setting (matched to players rated) | 95% |
+| --- | --- | --- | --- | --- |
+| 800 | 556 | 96,782 | 610 | ± 32 |
+| 850 | 724 | 88,458 | 720 | ± 29 |
+| 900 | 757 | 76,830 | 805 | ± 27 |
+| 950 | 1,024 | 71,379 | 876 | ± 26 |
+| 1000 | 1,351 | 66,690 | 939 | ± 25 |
+| 1050 | 2,048 | 65,590 | 1000 | ± 24 |
+| 1100 | 2,048 | 59,396 | 1068 | ± 23 |
+| 1150 | 2,048 | 54,239 | 1140 | ± 22 |
+| 1200 | 3,099 | 53,813 | 1208 | ± 21 |
+| 1250 | 4,981 | 53,052 | 1276 | ± 21 |
+| 1300 | 5,793 | 50,363 | 1348 | ± 20 |
+| 1350 | 6,912 | 47,666 | 1423 | ± 20 |
+| 1400 | 8,192 | 45,633 | 1500 | ± 20 |
+| 1450 | 10,021 | 43,354 | 1577 | ± 20 |
+| 1500 | 11,585 | 41,007 | 1658 | ± 20 |
+| 1550 | 11,585 | 37,893 | 1742 | ± 20 |
+| 1600 | 13,601 | 36,095 | 1821 | ± 21 |
+| 1650 | 16,384 | 34,401 | 1894 | ± 21 |
+| 1700 | 17,628 | 31,900 | 1959 | ± 22 |
+| 1750 | 26,531 | 31,276 | 2018 | ± 23 |
+| 1800 | 38,562 | 30,681 | 2071 | ± 24 |
+| 1850 | 54,707 | 30,082 | 2122 | ± 26 |
+| 1900 | 65,536 | 28,693 | 2169 | ± 28 |
+| 1950 | 73,545 | 26,888 | 2215 | ± 30 |
+| 2000 | 92,682 | 25,751 | 2259 | ± 34 |
+| 2050 | 94,651 | 23,951 | 2303 | not measured |
+| 2100 | 133,856 | 22,544 | 2353 | not measured |
+| 2150 | 189,301 | 21,507 | 2403 | not measured |
+| 2200 | 267,712 | 21,012 | 2453 | not measured |
+| 2250 | 378,603 | 20,386 | 2503 | not measured |
+| 2300 | 524,288 | 19,934 | 2553 | not measured |
+| 2347 | 524,288 | 18,571 | 2600 | not measured |
+
+On the same 198,189 held-out positions, every row loses less than the one below it, from 0.1476 a
+move at 800 to 0.0235 at 2347.
 
 ## Held-out results
 
-Each bucket's level against that bucket's held-out human moves (about 4,700 positions each). The
-level's figures are exact expectations over its draw, its book included.
+Each fitted setting against the held-out moves of the players it was matched to (about 4,900
+positions a setting, every 100 points shown). The level's figures are exact expectations over its
+draw, its book included.
 
-| Bucket | Level | Nodes | τ (millionths) | Human loss | Level's loss | Moves losing ≥ 0.30, human / level | Level plays the human's move | In book |
+| Matched to | Nodes | τ (millionths) | Human loss | Level's loss | Level plays the human's move | Opening (ply 10–19), human / level | Middlegame | Endgame |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 800 | 853 | 724 | 74,578 | 0.0909 | 0.0904 | 13.1% / 13.4% | 16.5% | 0.6% |
-| 900 | 953 | 1,024 | 65,355 | 0.0858 | 0.0887 | 12.1% / 13.4% | 19.0% | 0.7% |
-| 1000 | 1051 | 1,024 | 52,487 | 0.0855 | 0.0804 | 12.2% / 12.2% | 20.9% | 1.0% |
-| 1100 | 1151 | 2,896 | 57,257 | 0.0747 | 0.0770 | 10.5% / 11.8% | 20.5% | 1.5% |
-| 1200 | 1251 | 2,896 | 51,451 | 0.0767 | 0.0750 | 10.8% / 11.3% | 21.9% | 1.5% |
-| 1300 | 1350 | 5,793 | 50,488 | 0.0777 | 0.0737 | 11.1% / 11.1% | 22.3% | 1.4% |
-| 1400 | 1450 | 8,192 | 47,498 | 0.0741 | 0.0716 | 10.5% / 10.6% | 23.8% | 2.2% |
-| 1500 | 1550 | 8,192 | 42,992 | 0.0686 | 0.0699 | 9.4% / 10.1% | 25.0% | 1.9% |
-| 1600 | 1649 | 11,585 | 42,294 | 0.0670 | 0.0673 | 9.4% / 9.7% | 24.7% | 1.9% |
-| 1700 | 1749 | 11,585 | 37,469 | 0.0649 | 0.0646 | 9.1% / 9.1% | 25.3% | 1.6% |
-| 1800 | 1848 | 11,585 | 33,288 | 0.0601 | 0.0608 | 8.7% / 8.3% | 27.5% | 1.4% |
-| 1900 | 1946 | 16,384 | 30,874 | 0.0601 | 0.0587 | 8.3% / 7.8% | 29.3% | 1.7% |
-| 2000 | 2044 | 32,768 | 30,267 | 0.0554 | 0.0538 | 7.6% / 6.7% | 29.4% | 1.0% |
-| 2100 | 2142 | 46,341 | 29,216 | 0.0513 | 0.0546 | 6.9% / 6.9% | 30.9% | 1.4% |
-| 2200 | 2241 | 92,682 | 26,329 | 0.0475 | 0.0468 | 6.2% / 5.6% | 32.8% | 1.6% |
-| 2300 | 2341 | 262,144 | 24,786 | 0.0423 | 0.0454 | 5.1% / 5.1% | 33.0% | 0.1% |
-| 2400 | 2438 | 370,728 | 21,217 | 0.0376 | 0.0378 | 4.7% / 3.9% | 36.5% | 0.2% |
-| 2500 | 2537 | 524,288 | 20,643 | 0.0352 | 0.0349 | 4.5% / 3.4% | 36.6% | 0.1% |
-| 2600 | 2629 | 524,288 | 17,892 | 0.0322 | 0.0309 | 3.6% / 2.8% | 39.7% | 0.1% |
+| 600 | 512 | 96,547 | 0.0938 | 0.0951 | 13.3% | 0.1390 / 0.1484 | 0.0775 / 0.0753 | 0.0321 / 0.0240 |
+| 700 | 724 | 91,217 | 0.0955 | 0.0936 | 14.3% | 0.1331 / 0.1421 | 0.0862 / 0.0763 | 0.0283 / 0.0230 |
+| 800 | 724 | 77,109 | 0.0897 | 0.0936 | 16.0% | 0.1235 / 0.1379 | 0.0825 / 0.0804 | 0.0297 / 0.0268 |
+| 900 | 1,024 | 68,345 | 0.0856 | 0.0864 | 17.7% | 0.1211 / 0.1316 | 0.0798 / 0.0745 | 0.0245 / 0.0229 |
+| 1000 | 2,048 | 65,618 | 0.0810 | 0.0827 | 19.1% | 0.1171 / 0.1289 | 0.0734 / 0.0713 | 0.0337 / 0.0275 |
+| 1100 | 2,048 | 56,929 | 0.0828 | 0.0810 | 20.1% | 0.1117 / 0.1220 | 0.0837 / 0.0742 | 0.0299 / 0.0283 |
+| 1200 | 2,896 | 53,956 | 0.0786 | 0.0786 | 21.1% | 0.1014 / 0.1170 | 0.0844 / 0.0751 | 0.0274 / 0.0269 |
+| 1300 | 5,793 | 52,996 | 0.0751 | 0.0741 | 21.7% | 0.1067 / 0.1153 | 0.0740 / 0.0697 | 0.0305 / 0.0240 |
+| 1400 | 5,793 | 47,384 | 0.0772 | 0.0718 | 22.5% | 0.1036 / 0.1082 | 0.0784 / 0.0702 | 0.0387 / 0.0279 |
+| 1500 | 8,192 | 45,613 | 0.0695 | 0.0685 | 23.2% | 0.0877 / 0.1009 | 0.0753 / 0.0687 | 0.0293 / 0.0252 |
+| 1600 | 11,585 | 43,388 | 0.0687 | 0.0687 | 24.0% | 0.0834 / 0.0992 | 0.0732 / 0.0667 | 0.0360 / 0.0331 |
+| 1700 | 11,585 | 39,371 | 0.0646 | 0.0680 | 24.3% | 0.0756 / 0.0958 | 0.0712 / 0.0696 | 0.0317 / 0.0293 |
+| 1800 | 11,585 | 36,028 | 0.0619 | 0.0633 | 26.0% | 0.0685 / 0.0908 | 0.0702 / 0.0655 | 0.0313 / 0.0269 |
+| 1900 | 16,384 | 34,148 | 0.0605 | 0.0604 | 27.9% | 0.0691 / 0.0869 | 0.0672 / 0.0613 | 0.0323 / 0.0291 |
+| 2000 | 23,170 | 31,496 | 0.0583 | 0.0580 | 29.0% | 0.0637 / 0.0799 | 0.0662 / 0.0615 | 0.0312 / 0.0260 |
+| 2100 | 46,341 | 30,430 | 0.0548 | 0.0531 | 30.3% | 0.0551 / 0.0748 | 0.0653 / 0.0560 | 0.0262 / 0.0238 |
+| 2200 | 65,536 | 27,210 | 0.0510 | 0.0499 | 31.5% | 0.0512 / 0.0709 | 0.0597 / 0.0525 | 0.0286 / 0.0218 |
+| 2300 | 92,682 | 24,024 | 0.0437 | 0.0470 | 34.1% | 0.0375 / 0.0605 | 0.0518 / 0.0509 | 0.0290 / 0.0234 |
+| 2400 | 185,364 | 21,532 | 0.0408 | 0.0421 | 35.4% | 0.0347 / 0.0555 | 0.0496 / 0.0473 | 0.0261 / 0.0213 |
+| 2500 | 370,728 | 20,406 | 0.0362 | 0.0376 | 36.6% | 0.0307 / 0.0465 | 0.0429 / 0.0447 | 0.0264 / 0.0164 |
+| 2600 | 524,288 | 18,571 | 0.0313 | 0.0324 | 38.8% | 0.0301 / 0.0472 | 0.0371 / 0.0358 | 0.0204 / 0.0151 |
 
-Every level is within two standard errors of its humans' mean loss; the human figures are only
-accurate to about ±3–5% per bucket. The level spreads its mistakes a little differently: slightly
-more small ones, and at the top fewer large ones.
+A 50-point step in rating changes the humans' loss by only about 2%, so each setting's own
+held-out figure is accurate to a few of those steps; the fit's targets, which pool neighbouring
+ratings, are accurate to about one. The levels still lose more than their humans in the opening
+past the book, and less in the endgame, at every rating: the main known gap in how they play.
 
-By phase, on the same games:
+## Engine ladder (1.1.0's table)
 
-| Bucket | Opening (ply 10–19), human / level | Middlegame | Endgame |
-| --- | --- | --- | --- |
-| 800 | 0.1253 / 0.1348 | 0.0817 / 0.0772 | 0.0421 / 0.0314 |
-| 900 | 0.1085 / 0.1294 | 0.0857 / 0.0808 | 0.0367 / 0.0247 |
-| 1000 | 0.1112 / 0.1173 | 0.0838 / 0.0725 | 0.0394 / 0.0305 |
-| 1100 | 0.1048 / 0.1155 | 0.0692 / 0.0683 | 0.0386 / 0.0352 |
-| 1200 | 0.0985 / 0.1126 | 0.0761 / 0.0695 | 0.0438 / 0.0305 |
-| 1300 | 0.1065 / 0.1083 | 0.0782 / 0.0708 | 0.0307 / 0.0280 |
-| 1400 | 0.0928 / 0.1027 | 0.0751 / 0.0671 | 0.0418 / 0.0356 |
-| 1500 | 0.0767 / 0.0982 | 0.0775 / 0.0716 | 0.0342 / 0.0286 |
-| 1600 | 0.0840 / 0.1017 | 0.0731 / 0.0662 | 0.0284 / 0.0278 |
-| 1700 | 0.0824 / 0.0965 | 0.0705 / 0.0636 | 0.0259 / 0.0262 |
-| 1800 | 0.0746 / 0.0883 | 0.0656 / 0.0611 | 0.0269 / 0.0277 |
-| 1900 | 0.0606 / 0.0821 | 0.0676 / 0.0609 | 0.0359 / 0.0243 |
-| 2000 | 0.0554 / 0.0745 | 0.0627 / 0.0563 | 0.0350 / 0.0247 |
-| 2100 | 0.0537 / 0.0762 | 0.0592 / 0.0580 | 0.0274 / 0.0231 |
-| 2200 | 0.0467 / 0.0650 | 0.0585 / 0.0511 | 0.0210 / 0.0202 |
-| 2300 | 0.0325 / 0.0615 | 0.0540 / 0.0493 | 0.0206 / 0.0200 |
-| 2400 | 0.0286 / 0.0503 | 0.0464 / 0.0420 | 0.0243 / 0.0174 |
-| 2500 | 0.0243 / 0.0463 | 0.0425 / 0.0396 | 0.0263 / 0.0156 |
-| 2600 | 0.0256 / 0.0446 | 0.0376 / 0.0330 | 0.0250 / 0.0160 |
-
-The levels still lose more than their humans in the opening past the book, and less in the
-endgame, at every rating. Positions from ply 10 on are too varied for a book of reasonable size
-to cover (`tools/strength/README.md` has the measurements), so this is the main known gap.
-
-Every level's search on the same 89,190 held-out positions, which shows the levels rise in
-strength at every step:
-
-| Level | Loss | Moves losing ≥ 0.30 |
-| --- | --- | --- |
-| 853 | 0.1304 | 19.98% |
-| 953 | 0.1179 | 18.05% |
-| 1051 | 0.1040 | 15.74% |
-| 1151 | 0.0981 | 14.90% |
-| 1251 | 0.0915 | 13.77% |
-| 1350 | 0.0849 | 12.70% |
-| 1450 | 0.0778 | 11.49% |
-| 1550 | 0.0727 | 10.58% |
-| 1649 | 0.0690 | 9.95% |
-| 1749 | 0.0633 | 8.94% |
-| 1848 | 0.0582 | 8.04% |
-| 1946 | 0.0529 | 7.09% |
-| 2044 | 0.0484 | 6.31% |
-| 2142 | 0.0455 | 5.79% |
-| 2241 | 0.0392 | 4.69% |
-| 2341 | 0.0342 | 3.82% |
-| 2438 | 0.0291 | 2.97% |
-| 2537 | 0.0273 | 2.68% |
-| 2629 | 0.0242 | 2.22% |
-
-## Engine ladder
-
-A cross-check in engine games, played on OpenBench on 2026-12-07 (fixed-games tests 109–136,
+These games were played with 1.1.0's table, whose 19 rows were labelled by the human fit
+alone (853 to 2629): a level here is named by its 1.1.0 label, not by today's `UCI_Elo`. They
+still show what the anchor games later confirmed, that the human fit spread the levels too far
+apart. A cross-check in engine games, played on OpenBench on 2026-12-07 (fixed-games tests 109–136,
 9,700 games, about $4 of AWS), at the gauntlet's CCRL Blitz conditions (`docs/gauntlet.md`):
 2'+1" scaled to the reference machine, one thread, `8moves_v3.pgn`, Syzygy adjudication. The
 levels ran with `Hash` 16 and their opponents with 128. The counts are fitted by
@@ -175,12 +259,20 @@ the two rows 200 points apart, and the engine games see a bigger jump there.
 
 ## Limits of the evidence
 
-- Matching how much a level loses per move isn't proof that it scores 50% against people of its
-  rating. The engine ladder confirms the order and spacing, not the human scale. No games against
-  people have been played; expect an error of perhaps 100 to 150 points,
-  of unknown sign, until they are.
-- The top two levels use the full 2^19 nodes, separated only by τ: about 2 s a move in a desktop
-  browser's WebAssembly build. More nodes would make them more human, and slower.
+- **The scale is borrowed from bots.** The ratings rest on bots that people rated, not on games
+  between people and Voyager. The anchors' own disagreement (above) is the best measure of that
+  borrowing's error: about ±100 points below 1350, where the four lowest bots differ from the
+  rest of the scale by 40 to 140 points, and perhaps ±50 to ±75 from 1350 to 2000.
+- **Nothing above 2000 is measured.** No bot rated above about 1850 by people could anchor them,
+  so rows 2050 to 2347 carry the offset measured from 2000 to 2300. They could be off by 100 to
+  150 points either way.
+- **What the games didn't play.** A row between two played settings is interpolated, and a level
+  now opens from its own rating's book group, not its setting's. Both effects are small beside the
+  intervals above.
+- **How people play against Voyager**, the website's untimed games, and whether its players are
+  like Lichess's pool can only be learned from real games.
+- The top rows use the full 2^19 nodes: about 2 s a move in a desktop browser's WebAssembly
+  build.
 - The levels were fitted at a 16 MiB table (`strength::HASH_MB`) and Voyager's release search. A
   new net or search change can move them. `tests/strength_calibration.rs` catches drift beyond
   10%, and is run at each release.

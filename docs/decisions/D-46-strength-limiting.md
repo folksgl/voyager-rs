@@ -178,3 +178,40 @@ re-runs 380 held-out positions that no level plays from the book and fails when 
 loss moves by more than 10%. At the fit it reproduced every row to six decimals. It runs at each
 release (`docs/releasing.md`). When it fails, the log and the fit are rerun; the Stockfish labels
 and the book don't depend on Voyager.
+
+**Amended 2026-12-08: calibration v2, the table relabelled from anchor games.** The mechanism,
+the replay rule (INVARIANT 41) and the book are unchanged; `TABLE` is new. The reason is a
+measurement: borrowed anchors, reproduced Lichess bots rated by people (`tools/strength/anchors.py`,
+`replay.py`), played 1.1.0's levels on Spot and found them compressed: the level labelled 853
+played about 885, the one labelled 1900 about 1697 (all anchors, the scale chosen below). Matching a rating's mean loss doesn't put a
+level at that rating, and 100-point buckets were too noisy to place rows 50 points apart (a
+50-point step moves the humans' loss by about 2%, and 1.1.0's targets were good to about ±1.7%).
+What changed:
+
+- **More positions, fitted every 50 points.** 3,959,263 positions from five months, 600 to 2600,
+  sampled with an established-player filter that no longer depends on the game's result.
+  `tools/strength/fit2.py` matches a setting every 50 points to a local linear target over exact
+  ratings, with budgets rising at most half a power of two a step. Losses stay in Stockfish's
+  expected score: a table matched in a win-probability model by rating (`units.py`) played
+  about 100 points stronger at the bottom in the anchor games, and no closer at the top.
+- **Each row's rating is measured.** `tools/strength/anchor_games.py` played every setting
+  from 600 to 2300 against 13 anchors (863 to 1845 by people) and its neighbours, 168,000 games,
+  fitted jointly with a self-play factor and widened for the anchors' disagreement.
+  `tools/strength/relabel.py` keeps the settings, smooths the measured curve and gives each row
+  the rating it played at: 32 rows, every 50 from 800 to 2300, and 2347, the strongest setting.
+- **All thirteen anchors set the scale** (the user's choice). Seven agree with their human ratings
+  within two standard errors. The four lowest all play stronger in the games than people rate
+  them, so keeping only the seven would have left the bottom to setting-against-setting games
+  alone, 30 to 46 points higher.
+- **Above 2000 the rows are not measured.** No anchor reaches there. The offset measured from
+  settings 2000 to 2300 (about −270) is carried to the strongest setting, so `UCI_Elo`'s maximum
+  falls from 2629 to 2347 (the user's choice, over blending back to the human fit).
+
+Rejected: keeping 1.1.0's labels (the anchors measured them about 30 points too high at the
+bottom and 200 too low at 1900); matching in the win-probability units (measured worse); labels from
+the seven consistent anchors only (above); blending back to the human fit above the anchors (it
+would label the top rows about 250 points too high, against the trend the games showed). The
+report is `docs/strength.md`; the error is about ±100 below 1350 and ±50 to ±75 from 1350 to 2000,
+from the anchors' disagreement, and the rows above 2000 could be off by 100 to 150 either way.
+`tests/strength_calibration.rs` was rebuilt for the new rows and reproduces every one to six
+decimals.

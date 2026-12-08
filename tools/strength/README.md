@@ -20,6 +20,7 @@ build that data. Nothing here is linked into the engine or shipped with it.
 | Spot | `strength_box.sh` | one AWS Spot machine for the labels, the log or the anchor games, watched and relaunched |
 | Anchor games | `anchor_games.py` | the levels against the anchors and each other, and every level's Lichess Rapid rating from them |
 | Fit v2 | `fit2.py` | settings every 50 points, matched to a smooth human target (calibration v2) |
+| Relabel | `relabel.py` | the table: fit2's settings, each given the rating the anchor games measured |
 
 The data lives outside the repository, in `../training/data/strength/`: the month in `raw/` and
 the outputs beside it. Run the tools with the training virtualenv's Python, isolated (`-I`), as
@@ -173,9 +174,9 @@ awk 'NR == 1 || (NR - 2) % 4 == 0' v2/positions.tsv > v2/log-positions.tsv     #
 strength_book keys v2/positions.tsv v2/keys.tsv
 JOB=labels PARTS=2 SLOT=1 strength_box.sh watch   # and SLOT=2: ~2.4 h each at ~225 positions/s
 JOB=log strength_box.sh watch                     # strength_log over log-positions.tsv
-fit2.py v2 units/units.json --book …/book.bin --keys v2/keys.tsv > v2/fit2.md        # human units
-fit2.py v2 units/units.json --units stockfish --rows 600:2600:50 --out fit2-sf-600 \
-    --book … --keys … > v2/fit2-sf-600.md                                            # from 600
+fit2.py v2 units/units.json --units human --book …/book.bin --keys v2/keys.tsv > v2/fit2.md
+fit2.py v2 units/units.json --rows 600:2600:50 --out fit2-sf-600 \
+    --book … --keys … > v2/fit2-sf-600.md                                            # the one kept
 ```
 
 The 2026-12-07 sample: 3,959,263 positions from 74.0 million rapid games, about 200,000 in each
@@ -184,3 +185,25 @@ and 2600 (up to eight positions per game side there). Labelling ran at about 225
 on a c7a.16xlarge, 3.5 per vCPU: the whole sample cost about $4.50 of Spot time. `fit2.py`'s
 docstring gives its method. Each fit takes about 50 minutes here; the first caches the joined data
 (`fit2-cache.npz`, 1.4 GB).
+
+**Calibration v2, Phase 3: the table.** Each candidate table was built into its own Voyager, in a
+worktree whose `TABLE` held the fit's rows (`fit2.md` prints them), and played the anchors on its
+own Spot machine, two at once (`SLOT` names the machine, `RUN` its directory):
+
+```sh
+anchor_games.py plan $RUN/engines.tsv --levels 600:2300:50 --anchor-reach -1 --expect $RUN/expect.tsv > $RUN/pairings.tsv
+RUN=../anchors/run-v2-sf VOYAGER=../anchors/run-v2-sf/voyager JOB=anchors SLOT=1 strength_box.sh watch
+anchor_games.py fit $RUN/engines.tsv $RUN/games --json $RUN/fit.json > $RUN/fit.md   # all 13 anchors
+relabel.py v2/fit2-sf-600.json ../anchors/run-v2-sf/fit.json --json v2/relabel.json > v2/relabel.md
+fixture.py dataset dataset/voyager-6485777.jsonl v2/relabel.json --book … --keys book/dataset-keys.tsv \
+    > crates/voyager/tests/data/strength-fixture.tsv
+```
+
+`expect.tsv` paired each setting with the anchors near where it would play, not near its nominal
+rating: each setting's mean loss on the held-out positions, matched to 1.1.0's levels' and read
+off where the first anchor run measured those. It was within about 40 points of what the games
+then measured. Anchor-against-anchor matches weren't replayed (`--anchor-reach -1`): the fit
+leaves them out, and they don't depend on the table. On 2026-12-08 the runs took 1.7 hours each
+(about 165,000 games on a c7a.16xlarge). The table matched in human units played its setting
+matched to 800 at about 1000, about 100 points above the other's, and was dropped;
+`docs/strength.md` has the kept table's measurements.
