@@ -207,3 +207,9 @@ leaves them out, and they don't depend on the table. On 2026-12-08 the runs took
 (about 165,000 games on a c7a.16xlarge). The table matched in human units played its setting
 matched to 800 at about 1000, about 100 points above the other's, and was dropped;
 `docs/strength.md` has the kept table's measurements.
+
+A last run played the shipped table (`../anchors/run-v2-final`, plain `plan --levels 800:2300:50`,
+since the labels are now the expected ratings). Levels above 2000 search 94,000 to 524,288 nodes a
+move: their matches against each other take hours, and ten were still running when the machine
+powered itself off at six hours, which cost about $5.50 instead of $2. Run such levels on their own
+machine with a larger HOURS, or leave them out: no anchor reaches them.

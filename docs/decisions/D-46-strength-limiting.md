@@ -214,4 +214,5 @@ would label the top rows about 250 points too high, against the trend the games 
 report is `docs/strength.md`; the error is about ±100 below 1350 and ±50 to ±75 from 1350 to 2000,
 from the anchors' disagreement, and the rows above 2000 could be off by 100 to 150 either way.
 `tests/strength_calibration.rs` was rebuilt for the new rows and reproduces every one to six
-decimals.
+decimals. A last anchor run played the shipped table itself (120,800 games): every level from 800
+to 2050 measured within 11 points of its label.

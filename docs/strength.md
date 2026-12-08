@@ -159,6 +159,16 @@ fitted settings as `UCI_Elo` interpolates between rows.
 On the same 198,189 held-out positions, every row loses less than the one below it, from 0.1476 a
 move at 800 to 0.0235 at 2347.
 
+**The table, played.** A last run played the shipped table itself against the same anchors
+(2026-12-08, 120,800 games in 151 matches, every `UCI_Elo` from 800 to 2300 in steps of 50, fitted
+the same way). It tests what the first games didn't play: rows between the measured settings, and
+each level opening from its own rating's book. Every level from 800 to 2050 measured within 11
+points of its label (800 at 811 ± 33, 1500 at 1498 ± 21, 2000 at 1995 ± 36), and every level up to 2050 beat
+the one 50 below it in their own match, by 39 to 100 points before the self-play factor. The
+matches among levels 2000 to 2300, which search up to 2^19 nodes a move on both sides, didn't
+finish in the machine's six hours. No anchor reaches them, so they would only have extended the
+chain.
+
 ## Held-out results
 
 Each fitted setting against the held-out moves of the players it was matched to (about 4,900
