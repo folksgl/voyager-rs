@@ -9,7 +9,7 @@ decided: 2026-09-04
 amended_by:
 - D-25
 ratifies_existing_code: true
-one_line: MIT OR Apache-2.0 dual, with a written read-and-reimplement rule
+one_line: MIT (dual MIT OR Apache-2.0 until 1.2.0), with a written read-and-reimplement rule
 depends_on:
 - D-45
 constrains:
@@ -24,7 +24,7 @@ refs:
 
 ## Decision
 
-**MIT OR Apache-2.0** (dual, already declared in `voyager-rs/Cargo.toml`), plus a written
+**MIT** (amended 2026-12-08; it was MIT OR Apache-2.0 until then), plus a written
 originality rule:
 
 - Algorithms and ideas may be read from any engine and **reimplemented** from the wiki description
@@ -33,9 +33,16 @@ originality rule:
 - The provenance of any net, book, or tuned parameter set that ships is recorded in-repo. For the
   net (amended 2026-10-02 by D-25), a provenance file is committed beside the net file. It names the
   source project and commit, the training data's origin, the net's license, and the file's hash.
-  The inference crate it ships with must be licensed compatibly with MIT OR Apache-2.0.
+  The inference crate it ships with must be licensed compatibly with MIT.
 - The vendored Stockfish binary under `test-chess-positions/stockfish/` is **GPLv3** and is a
   **test fixture only** — never linked into Voyager, never bundled with a release (see INVARIANTS).
+
+**Amended 2026-12-08: MIT only.** The author chose a single licence over the dual one, so
+`Cargo.toml` says `license = "MIT"`, the repository holds one `LICENSE` file, and release archives
+ship it in place of `LICENSE-MIT` and `LICENSE-APACHE`. Releases up to 1.2.0 stay available under
+MIT OR Apache-2.0, as they were published. The embedded net and `voyager-nnue` are MIT OR Apache-2.0
+(`PROVENANCE.json`), which is compatible: Voyager uses them under MIT. The reasoning below is
+unchanged, since MIT is as permissive as the dual licence.
 
 ## Why
 

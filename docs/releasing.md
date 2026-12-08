@@ -76,7 +76,7 @@ permissive-licence allowlist (INVARIANT 6; `ci.yml` runs the same gate on every 
 - It writes `THIRD-PARTY-NOTICES.txt` for the binary's dependencies.
 - It adds the Pyrrhic and Fathom copyright lines that pyrrhic-rs's own LICENSE leaves out.
 
-**What each archive holds:** the binary, `LICENSE-MIT`, `LICENSE-APACHE`, the notices, the
+**What each archive holds:** the binary, `LICENSE`, the notices, the
 net's `PROVENANCE.json` and a short `README.txt` covering which binary to pick and the options.
 
 Every step runs locally too: `python3 tools/release/package.py --help`.

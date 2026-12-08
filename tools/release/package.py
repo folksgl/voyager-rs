@@ -87,7 +87,7 @@ UCI_Elo         the Lichess Rapid rating to play like, 800 to 2347 (default 1500
 
 Licence
 -------
-MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE). THIRD-PARTY-NOTICES.txt lists the packages the
+MIT (LICENSE). THIRD-PARTY-NOTICES.txt lists the packages the
 binary contains; PROVENANCE.json describes the embedded network.
 """
 
@@ -299,8 +299,7 @@ def cmd_assemble(args) -> None:
         heading = f"Voyager {ver}"
         readme.write_text(README.format(version=ver, underline="=" * len(heading), bench=expected))
         extras = [
-            (ROOT / "LICENSE-MIT", "LICENSE-MIT"),
-            (ROOT / "LICENSE-APACHE", "LICENSE-APACHE"),
+            (ROOT / "LICENSE", "LICENSE"),
             (notices, "THIRD-PARTY-NOTICES.txt"),
             (NET / "PROVENANCE.json", "PROVENANCE.json"),
             (readme, "README.txt"),

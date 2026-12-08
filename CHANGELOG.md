@@ -4,6 +4,12 @@ Each release's section is also its GitHub Release notes (`tools/release/package.
 `docs/releasing.md` says when a release is cut. Elo figures are self-play SPRT results from
 `docs/sprt.md`. Gains measured against Voyager's own past overstate gains against other engines.
 
+## Unreleased
+
+**Licence**
+- Voyager is now licensed MIT only (`LICENSE`). Releases up to 1.2.0 remain available under
+  MIT OR Apache-2.0.
+
 ## 1.2.0 - 2026-12-08
 
 Strength limiting, recalibrated. Full strength is unchanged: the search and the net are 1.1.0's, and
