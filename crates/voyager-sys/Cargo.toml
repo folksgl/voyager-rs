@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+keywords = ["chess", "prefetch", "huge-pages"]
+categories = ["memory-management"]
 
 # Huge pages are asked for with `madvise`, on Linux only. libc is already in the engine's
 # closure through pyrrhic-rs, so this adds no package and no licence (INVARIANT 6).
