@@ -7,6 +7,8 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
+keywords = ["chess", "uci", "engine", "nnue"]
+categories = ["games"]
 
 # `cargo bench` builds a libtest bench harness for the lib and bin targets unless
 # told not to, and that harness parses argv before criterion's does — so
